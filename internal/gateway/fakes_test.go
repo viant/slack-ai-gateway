@@ -108,3 +108,7 @@ func (s *fakeSlack) snapshot() []gateway.SlackOutgoingMessage {
 	defer s.mu.Unlock()
 	return append([]gateway.SlackOutgoingMessage(nil), s.messages...)
 }
+
+func (f *fakeAgently) ForIdentity(ctx context.Context, identity gateway.ExecutionIdentity) (gateway.AgentlyClient, error) {
+	return f.ForPrincipal(ctx, identity.PrincipalID)
+}

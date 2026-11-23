@@ -1,0 +1,13 @@
+#package('github.com/viant/slack-ai-gateway/internal/datly/auth/sessions/write')
+
+#setting($_ = $connector('slack'))
+#setting($_ = $internal(true))
+#setting($_ = $route('/internal/gateway/auth/sessions','PATCH'))
+#setting($_ = $input_type('Input'))
+#setting($_ = $output_type('Output'))
+#setting($_ = $case_format('lc'))
+
+#define($_ = $Rows<[]*BackendUserSession>(body/data))
+#define($_ = $Data<[]*BackendUserSession>(output/body))
+
+SELECT records.*, type(records,'BackendUserSession') FROM backend_user_session records

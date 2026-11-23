@@ -3,11 +3,13 @@ package storage
 import (
 	"context"
 
+	"github.com/viant/slack-ai-gateway/internal/authstate"
 	"github.com/viant/slack-ai-gateway/internal/gateway"
 )
 
 // Store includes the runtime and offline operator capabilities of a backend.
 type Store interface {
+	authstate.Store
 	gateway.Store
 	gateway.WorkPlanner
 	ReconcileIntegrations(context.Context, []Integration) ([]Integration, error)
@@ -29,6 +31,7 @@ type Integration struct {
 	AppID, WorkspaceID          string
 	BackendType, BackendURL     string
 	BackendAgentID, PrincipalID string
+	IdentityMode                string
 }
 
 // Status deliberately has no prompt, result, reply text or credential fields.

@@ -343,3 +343,11 @@ func TestBackendOutageAfterCreateSuccessClosesOnlyUnsubmittedQuestion(t *testing
 		t.Fatalf("missing durable local failure reply: %+v", d)
 	}
 }
+
+func (b *attachOnlyBackend) ForIdentity(ctx context.Context, identity gateway.ExecutionIdentity) (gateway.AgentlyClient, error) {
+	return b.ForPrincipal(ctx, identity.PrincipalID)
+}
+
+func (b lateCreateClient) ForIdentity(ctx context.Context, identity gateway.ExecutionIdentity) (gateway.AgentlyClient, error) {
+	return b.ForPrincipal(ctx, identity.PrincipalID)
+}

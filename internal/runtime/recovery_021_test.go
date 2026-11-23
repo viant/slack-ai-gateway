@@ -281,3 +281,7 @@ func TestRemoteAuthRecoveryResumesOriginalRunAndIsolatesIntegrations(t *testing.
 		})
 	}
 }
+
+func (b *recovery021Backend) ForIdentity(ctx context.Context, identity gateway.ExecutionIdentity) (gateway.AgentlyClient, error) {
+	return b.ForPrincipal(ctx, identity.PrincipalID)
+}

@@ -4,6 +4,7 @@ SELECT j.*,
  (SELECT integration.name FROM integration integration WHERE integration.id=j.integration_id) AS integration_name,
  (SELECT integration.active FROM integration integration WHERE integration.id=j.integration_id) AS integration_active,
  (SELECT integration.backend_principal_id FROM integration integration WHERE integration.id=j.integration_id) AS integration_principal_id,
+ (SELECT integration.backend_identity_mode FROM integration integration WHERE integration.id=j.integration_id) AS integration_identity_mode,
  EXISTS(SELECT 1 FROM gateway_job earlier WHERE earlier.integration_id=j.integration_id AND earlier.slack_channel_id=j.slack_channel_id
  AND earlier.slack_thread_root_message_id=j.slack_thread_root_message_id AND earlier.id<>j.id
  AND earlier.gateway_execution_state NOT IN ('completed','rejected')

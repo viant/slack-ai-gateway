@@ -427,6 +427,52 @@ func (index WriterHandlerCurrentWriterGroupedByBackendPrincipalId) Has(key strin
 	_, ok := index[key]
 	return ok
 }
+func WriterHandlerCurrentWriterIndexByBackendIdentityModeKey(value *CurrentWriterView) (string, bool) {
+	var zero string
+	if value == nil {
+		return zero, false
+	}
+	return value.BackendIdentityMode, true
+}
+
+type WriterHandlerCurrentWriterIndexedByBackendIdentityMode map[string]*CurrentWriterView
+
+func (rows WriterHandlerCurrentWriterSlice) IndexByBackendIdentityMode() (WriterHandlerCurrentWriterIndexedByBackendIdentityMode, error) {
+	result := make(WriterHandlerCurrentWriterIndexedByBackendIdentityMode)
+	for _, row := range rows {
+		key, ok := WriterHandlerCurrentWriterIndexByBackendIdentityModeKey(row)
+		if !ok {
+			continue
+		}
+		if _, exists := result[key]; exists {
+			return nil, fmt.Errorf("ambiguous application index WriterHandlerCurrentWriterSlice.IndexByBackendIdentityMode")
+		}
+		result[key] = row
+	}
+	return result, nil
+}
+func (index WriterHandlerCurrentWriterIndexedByBackendIdentityMode) Has(key string) bool {
+	_, ok := index[key]
+	return ok
+}
+
+type WriterHandlerCurrentWriterGroupedByBackendIdentityMode map[string][]*CurrentWriterView
+
+func (rows WriterHandlerCurrentWriterSlice) GroupByBackendIdentityMode() WriterHandlerCurrentWriterGroupedByBackendIdentityMode {
+	result := make(WriterHandlerCurrentWriterGroupedByBackendIdentityMode)
+	for _, row := range rows {
+		key, ok := WriterHandlerCurrentWriterIndexByBackendIdentityModeKey(row)
+		if !ok {
+			continue
+		}
+		result[key] = append(result[key], row)
+	}
+	return result
+}
+func (index WriterHandlerCurrentWriterGroupedByBackendIdentityMode) Has(key string) bool {
+	_, ok := index[key]
+	return ok
+}
 func WriterHandlerCurrentWriterIndexByCreatedAtKey(value *CurrentWriterView) (time.Time, bool) {
 	var zero time.Time
 	if value == nil {
@@ -614,6 +660,9 @@ func BuildWriterHandlerReadIndexes(ctx context.Context, input *Input) (*WriterHa
 			}
 			if (xshape.Runtime{}).IsNil(loaded) || !loaded.Has("BackendPrincipalId") {
 				return nil, fmt.Errorf("application index field was not loaded: CurrentWriter.BackendPrincipalId")
+			}
+			if (xshape.Runtime{}).IsNil(loaded) || !loaded.Has("BackendIdentityMode") {
+				return nil, fmt.Errorf("application index field was not loaded: CurrentWriter.BackendIdentityMode")
 			}
 			if (xshape.Runtime{}).IsNil(loaded) || !loaded.Has("CreatedAt") {
 				return nil, fmt.Errorf("application index field was not loaded: CurrentWriter.CreatedAt")

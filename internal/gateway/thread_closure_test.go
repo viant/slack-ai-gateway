@@ -110,3 +110,7 @@ func TestUnresolvedThreadClosesQueueAndNewRootRemainsIndependent(t *testing.T) {
 		t.Fatalf("closed work replayed or fresh root was blocked: creates=%v queries=%+v", created, queried)
 	}
 }
+
+func (b *closingCreateBackend) ForIdentity(ctx context.Context, identity gateway.ExecutionIdentity) (gateway.AgentlyClient, error) {
+	return b.ForPrincipal(ctx, identity.PrincipalID)
+}

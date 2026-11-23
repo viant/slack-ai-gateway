@@ -423,3 +423,7 @@ func TestWorkflow023OrdinarySuccessUsesOneAttempt(t *testing.T) {
 		})
 	}
 }
+
+func (b *retry023Backend) ForIdentity(ctx context.Context, identity gateway.ExecutionIdentity) (gateway.AgentlyClient, error) {
+	return b.ForPrincipal(ctx, identity.PrincipalID)
+}

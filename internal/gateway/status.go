@@ -89,28 +89,38 @@ func StatusText(s GatewayJobProgress, now time.Time) string {
 		return "This Slack thread is closed for further requests. Start a new thread to continue."
 	}
 	text := map[string]string{
-		"received":            "Received your request. Waiting to start.",
-		"queued":              "Your request is queued behind an earlier request in this thread.",
-		"blocked":             "This request is blocked by an earlier request that needs operator attention.",
-		"contacting":          "Contacting Viant Steward…",
-		"running":             "Viant Steward is working on your request.",
-		"backend_queued":      "Viant Steward has queued your request.",
-		"backend_recovering":  "Connection to Viant Steward is temporarily unavailable. We are checking your existing request; it will not be submitted again.",
-		"backend_blocked":     "Connection to Viant Steward requires administrator attention. Your existing request will not be submitted again.",
-		"not_submitted":       "This question was not submitted to Viant Steward. Please try again after the connection is restored.",
-		"checking":            "Checking your existing request; it will not be submitted again.",
-		"delivering":          "The response is ready. Delivering it to this thread…",
-		"delivered":           "The response has been posted below.",
-		"completed":           "Completed. The response has been posted below.",
-		"failed":              "Viant Steward could not complete this request.",
-		"canceled":            "Viant Steward canceled this request.",
-		"needs_review":        "This request needs operator attention. It will not be retried automatically.",
-		"delivery_uncertain":  "The response could not be fully confirmed as delivered. Operator attention is required.",
-		"integration_changed": IntegrationNotice("integration_changed"),
-		"integration_removed": IntegrationNotice("integration_removed"),
+		"received":                   "Received your request. Waiting to start.",
+		"queued":                     "Your request is queued behind an earlier request in this thread.",
+		"blocked":                    "This request is blocked by an earlier request that needs operator attention.",
+		"contacting":                 "Contacting Viant Steward…",
+		"running":                    "Viant Steward is working on your request.",
+		"backend_queued":             "Viant Steward has queued your request.",
+		"backend_recovering":         "Connection to Viant Steward is temporarily unavailable. We are checking your existing request; it will not be submitted again.",
+		"backend_blocked":            "Connection to Viant Steward requires administrator attention. Your existing request will not be submitted again.",
+		"authentication_required":    "Sign in to Viant Steward using the link in this thread. An existing request will not be submitted again.",
+		"authentication_unavailable": "Your Viant Steward session is temporarily unavailable. An existing request will not be submitted again.",
+		"not_submitted":              "This question was not submitted to Viant Steward. Please try again after the connection is restored.",
+		"checking":                   "Checking your existing request; it will not be submitted again.",
+		"delivering":                 "The response is ready. Delivering it to this thread…",
+		"delivered":                  "The response has been posted below.",
+		"completed":                  "Completed. The response has been posted below.",
+		"failed":                     "Viant Steward could not complete this request.",
+		"canceled":                   "Viant Steward canceled this request.",
+		"needs_review":               "This request needs operator attention. It will not be retried automatically.",
+		"delivery_uncertain":         "The response could not be fully confirmed as delivered. Operator attention is required.",
+		"integration_changed":        IntegrationNotice("integration_changed"),
+		"integration_removed":        IntegrationNotice("integration_removed"),
 	}[s.Phase]
 	if text == "" {
 		text = "Checking the request status."
+	}
+	if !s.Submitted {
+		switch s.Phase {
+		case "authentication_required":
+			text = "This question was not submitted. Sign in to Viant Steward using the link in this thread, then send your question again."
+		case "authentication_unavailable":
+			text = "Your Viant Steward session is temporarily unavailable. This question was not submitted; please try again later."
+		}
 	}
 	elapsed := max(time.Duration(0), now.Sub(s.CreatedAt)).Truncate(time.Second)
 	return RenderText(fmt.Sprintf("%s Elapsed: %s.", text, elapsed))[0].Text

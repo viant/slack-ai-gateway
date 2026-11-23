@@ -17,10 +17,14 @@ var (
 	// Permanent errors close local handling of the affected thread.
 	ErrBackendProtocol = errors.New("backend response requires review")
 	// ErrBackendAuth is handled by the shared backend connection lifecycle.
-	ErrBackendAuth         = errors.New("Backend session or execution identity rejected")
-	ErrBackendUnavailable  = errors.New("The agent backend is temporarily unavailable")
-	ErrSlackAuth           = errors.New("Slack credentials rejected; runtime stopped")
-	ErrMetadataUnavailable = errors.New("Slack policy metadata unavailable")
+	ErrBackendAuth = errors.New("Backend session or execution identity rejected")
+	// User authentication failures affect the original Slack author only. They
+	// never transition the integration-wide backend connection lifecycle.
+	ErrUserAuthenticationRequired    = errors.New("Sign in to Viant Steward to continue")
+	ErrUserAuthenticationUnavailable = errors.New("User authentication is temporarily unavailable")
+	ErrBackendUnavailable            = errors.New("The agent backend is temporarily unavailable")
+	ErrSlackAuth                     = errors.New("Slack credentials rejected; runtime stopped")
+	ErrMetadataUnavailable           = errors.New("Slack policy metadata unavailable")
 )
 
 type ThreadKey struct {
@@ -132,15 +136,17 @@ type DeliveryContext struct {
 	ConversationBinding *ConversationBinding
 	// These facts are reconstructed from the original durable assignment and
 	// job. They are never supplied by Slack or a model.
-	IntegrationActive      bool
-	IntegrationPrincipalID string
-	TerminationReason      string
-	Kind                   string
+	IntegrationActive       bool
+	IntegrationPrincipalID  string
+	IntegrationIdentityMode string
+	TerminationReason       string
+	Kind                    string
 }
 
 const (
-	DeliveryResponse          = "response"
-	DeliveryIntegrationNotice = "integration_notice"
+	DeliveryResponse             = "response"
+	DeliveryIntegrationNotice    = "integration_notice"
+	DeliveryAuthenticationNotice = "authentication_notice"
 )
 
 func IntegrationTermination(reason string) bool {
@@ -207,8 +213,25 @@ type AgentlyClient interface {
 	ReadTurn(context.Context, string, string, func(Turn) error) (Turn, error)
 }
 
+// ExecutionIdentity selects a credential in its original Slack-user namespace.
+// PrincipalID is the already-bound backend subject; two Slack users can have
+// the same subject without sharing their private credential sessions.
+type ExecutionIdentity struct {
+	PrincipalID string
+	SlackUserID string
+}
+
 type AgentlyClientFactory interface {
-	ForPrincipal(context.Context, string) (AgentlyClient, error)
+	ForIdentity(context.Context, ExecutionIdentity) (AgentlyClient, error)
+}
+
+// UserAuthentication is separate from the integration-wide backend lifecycle.
+// RequireLogin atomically records an actionable outbox notice and the job's
+// not-submitted or read-only reconciliation disposition.
+type UserAuthentication interface {
+	Resolve(context.Context, string, string) (string, error)
+	RequireLogin(context.Context, *GatewayJob) error
+	Unavailable(context.Context, *GatewayJob) error
 }
 
 type BackendState string

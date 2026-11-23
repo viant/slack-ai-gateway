@@ -18,6 +18,7 @@ CREATE TABLE integration (
     backend_endpoint TEXT NOT NULL,
     backend_agent_id TEXT NOT NULL DEFAULT '',
     backend_principal_id TEXT NOT NULL,
+    backend_identity_mode TEXT NOT NULL DEFAULT 'shared',
     created_at DATETIME NOT NULL,
     updated_at DATETIME NOT NULL
 );
@@ -57,7 +58,7 @@ CREATE TABLE gateway_job (
     prompt_has_attachments INTEGER NOT NULL CHECK (prompt_has_attachments IN (0, 1)),
     gateway_execution_state TEXT NOT NULL CHECK (gateway_execution_state IN ('pending', 'processing', 'querying', 'completed', 'rejected', 'needs_review')),
     gateway_execution_reason TEXT NOT NULL DEFAULT '',
-    gateway_execution_outcome TEXT NOT NULL DEFAULT '' CHECK (gateway_execution_outcome IN ('','completed','failed','canceled')),
+    gateway_execution_outcome TEXT NOT NULL DEFAULT '' CHECK (gateway_execution_outcome IN ('','completed','failed','canceled','not_submitted')),
     gateway_execution_result_text TEXT NULL,
     gateway_execution_claim_count INTEGER NOT NULL DEFAULT 0,
     backend_submission_started_at DATETIME NULL,
@@ -90,12 +91,47 @@ CREATE TABLE gateway_job (
     FOREIGN KEY (conversation_binding_id) REFERENCES conversation_binding(id)
 );
 
+CREATE TABLE backend_user_session (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    integration_id INTEGER NOT NULL,
+    slack_user_id TEXT NOT NULL,
+    backend_principal_id TEXT NOT NULL DEFAULT '',
+    session_ciphertext TEXT NOT NULL DEFAULT '',
+    session_state TEXT NOT NULL DEFAULT 'required',
+    session_revision INTEGER NOT NULL DEFAULT 0,
+    created_at DATETIME NOT NULL,
+    updated_at DATETIME NOT NULL,
+    UNIQUE (integration_id, slack_user_id),
+    FOREIGN KEY (integration_id) REFERENCES integration(id)
+);
+
+CREATE TABLE backend_login_attempt (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    backend_user_session_id INTEGER NOT NULL,
+    job_id INTEGER NOT NULL,
+    session_revision INTEGER NOT NULL,
+    login_ticket_hash TEXT NOT NULL,
+    oauth_state_hash TEXT NULL,
+    browser_binding_hash TEXT NOT NULL DEFAULT '',
+    login_state TEXT NOT NULL,
+    expires_at DATETIME NOT NULL,
+    created_at DATETIME NOT NULL,
+    updated_at DATETIME NOT NULL,
+    UNIQUE (login_ticket_hash),
+    UNIQUE (oauth_state_hash),
+    FOREIGN KEY (backend_user_session_id) REFERENCES backend_user_session(id),
+    FOREIGN KEY (job_id) REFERENCES gateway_job(id)
+);
+
+CREATE INDEX backend_login_attempt_expiry ON backend_login_attempt(expires_at, id);
+CREATE INDEX backend_login_attempt_job ON backend_login_attempt(job_id, id);
+
 CREATE TABLE slack_outgoing_message (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     job_id INTEGER NOT NULL,
-    slack_message_index INTEGER NOT NULL CHECK (slack_message_index >= 0),
+    slack_message_index INTEGER NOT NULL,
     slack_message_text TEXT NULL,
-    slack_message_kind TEXT NOT NULL DEFAULT 'response' CHECK (slack_message_kind IN ('response','integration_notice')),
+    slack_message_kind TEXT NOT NULL DEFAULT 'response' CHECK (slack_message_kind IN ('response','integration_notice','authentication_notice')),
     slack_delivery_state TEXT NOT NULL CHECK (slack_delivery_state IN ('pending', 'sending', 'delivered', 'delivery_unknown', 'failed')),
     slack_delivery_attempts INTEGER NOT NULL DEFAULT 0,
     slack_delivery_next_attempt_at DATETIME NULL,

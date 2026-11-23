@@ -51,7 +51,7 @@ func TestRuntimeIndexMigrationPreservesVersionOneRowsAndChecksum(t *testing.T) {
 	var versions, indexes int
 	storetest.Must(t, inspection.QueryRowContext(ctx, "SELECT COUNT(*) FROM schema_migrations").Scan(&versions))
 	storetest.Must(t, inspection.QueryRowContext(ctx, "SELECT COUNT(*) FROM sqlite_master WHERE type='index' AND name IN ('gateway_job_state','slack_agent_session_publication_cooldown')").Scan(&indexes))
-	if versions != 2 || indexes != 2 {
+	if versions != len(list) || indexes != 2 {
 		t.Fatalf("incomplete additive migration: versions=%d indexes=%d", versions, indexes)
 	}
 	for _, index := range []struct{ name, columns string }{

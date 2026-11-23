@@ -145,3 +145,7 @@ func TestStatus027ReadinessWakesCleanRecoveryBeforeRefresh(t *testing.T) {
 		}
 	})
 }
+
+func (b *status027Lifecycle) ForIdentity(ctx context.Context, identity gateway.ExecutionIdentity) (gateway.AgentlyClient, error) {
+	return b.ForPrincipal(ctx, identity.PrincipalID)
+}

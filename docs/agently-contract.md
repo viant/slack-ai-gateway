@@ -13,10 +13,13 @@ the Agently CLI or change browser/CLI rendering.
 ## Configuration scope
 
 Current settings belong to an `integrations[]` entry: `backend.base_url`,
-`backend.agent_id`, `backend.principal_id` and `backend.auth`. Each integration
-has its own independent `access.channels` and `access.direct_messages` policies
-and shared backend execution identity. Only complete `integrations[]` entries
-are supported; former top-level `agently` settings are rejected. See
+`backend.agent_id` and `backend.auth`. Shared `oob_session` also requires
+`backend.principal_id`; individual `user_oauth` omits it and uses each DM author's
+verified Agently identity. Individual sign-in supports DMs only; see
+[its configuration and known Core dependency](user-auth.md). Each integration has
+independent `access.channels` and `access.direct_messages` policies. Only complete
+`integrations[]` entries are supported; former top-level `agently` settings are
+rejected. See
 [multiple integrations](integrations.md) and [access policy](access-policy.md).
 
 ## Operations and identities
@@ -25,7 +28,7 @@ are supported; former top-level `agently` settings are rejected. See
 | --- | --- | --- |
 | Discover OAuth configuration | `GET /v1/api/auth/oauth/config` | `configURL`, base `scopes`, `cliScopes`, `webUIScopes`, `mobileUIScopes` |
 | Establish BFF session | `POST /v1/api/auth/session` | Session cookie; token bundle in request, no username override |
-| Verify effective identity | `GET /v1/api/auth/me` | Configured `subject`, `provider: session` |
+| Verify effective identity | `GET /v1/api/auth/me` | Expected execution `subject`, `provider: session` |
 | Verify agent listing | `GET /v1/workspace/metadata` | Configured agent in `agentInfos[].id` |
 | Create conversation | `POST /v1/conversations`, JSON `agentId` | Nonempty conversation ID |
 | Verify ownership and wire mapping | `GET /v1/conversations/{id}?includeTranscript=false` | Matching `id`, `createdByUserId`, `agentId`; optional `aguiThreadId` |
@@ -118,7 +121,13 @@ conversation; it does not automatically replay or inherit queued prompts.
 
 ## Authentication
 
-An Agently integration requires `backend.auth.mode: oob_session`. Login discovers
+An Agently integration explicitly selects `backend.auth.mode: oob_session` for
+a shared execution account or `user_oauth` for individual DM sign-in. Individual
+sign-in uses native OAuth/BFF sessions; see [individual sign-in](user-auth.md)
+for configuration, session attachment, and the unresolved Core OAuth state
+dependency. It never falls back to the shared account.
+
+The remainder of this section describes `oob_session`. Login discovers
 the trusted server's OAuth configuration, loads the configured Scy basic credential
 resource, performs OOB login with PKCE/state, validates the exact callback and
 creates an Agently BFF session. The callback `https://localhost/callback.html`

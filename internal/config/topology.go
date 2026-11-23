@@ -80,13 +80,24 @@ func (c Config) Topology() ([]ResolvedIntegration, error) {
 	apps := map[string]bool{}
 	for _, integration := range c.Integrations {
 		backend := integration.Backend
-		local := Config{OOBLoginMode: c.OOBLoginMode, Storage: c.Storage, Transport: integration.Transport, Access: integration.Access, Slack: integration.Slack,
+		local := Config{OOBLoginMode: c.OOBLoginMode, UserAuth: c.UserAuth, Storage: c.Storage, Transport: integration.Transport, Access: integration.Access, Slack: integration.Slack,
 			Agently: AgentlySettings{BaseURL: backend.BaseURL, AgentID: backend.AgentID, PrincipalID: backend.PrincipalID, Auth: backend.Auth}}
 		if err := local.ValidateSlack(); err != nil {
 			return nil, fmt.Errorf("integration %s: %w", integration.Name, err)
 		}
 		if err := backend.Validate(); err != nil {
 			return nil, fmt.Errorf("integration %s: %w", integration.Name, err)
+		}
+		if backend.Auth.Mode == "user_oauth" {
+			if integration.Name == "." || integration.Name == ".." {
+				return nil, fmt.Errorf("user_oauth integration names cannot be URL dot segments")
+			}
+			if err := c.UserAuth.Validate(); err != nil {
+				return nil, fmt.Errorf("user_auth: %w", err)
+			}
+			if integration.Access != nil && integration.Access.Channels != nil && integration.Access.Channels.Enabled != nil && *integration.Access.Channels.Enabled {
+				return nil, fmt.Errorf("integration %s: user_oauth supports direct messages only", integration.Name)
+			}
 		}
 		if apps[local.Slack.AppID] {
 			return nil, fmt.Errorf("the current Socket Mode runtime requires a distinct Slack app_id for each active integration; shared-bot routing is not implemented")
@@ -99,7 +110,7 @@ func (c Config) Topology() ([]ResolvedIntegration, error) {
 
 // Validate checks the configured backend contract without reading credentials.
 func (b Backend) Validate() error {
-	if strings.TrimSpace(b.PrincipalID) == "" {
+	if b.Auth.Mode != "user_oauth" && strings.TrimSpace(b.PrincipalID) == "" {
 		return fmt.Errorf("principal_id is required")
 	}
 	switch b.Type {

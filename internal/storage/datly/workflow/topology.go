@@ -27,7 +27,7 @@ func identityValue(row *tr.Integration) (storage.Integration, error) {
 		return storage.Integration{}, fmt.Errorf("missing integration assignment")
 	}
 	return storage.Integration{ID: int64(row.Id), Name: row.Name, Active: row.Active != 0, AppID: row.SlackAppId, WorkspaceID: row.SlackWorkspaceId,
-		BackendType: row.BackendType, BackendURL: row.BackendEndpoint, BackendAgentID: row.BackendAgentId, PrincipalID: row.BackendPrincipalId}, nil
+		BackendType: row.BackendType, BackendURL: row.BackendEndpoint, BackendAgentID: row.BackendAgentId, PrincipalID: row.BackendPrincipalId, IdentityMode: row.BackendIdentityMode}, nil
 }
 
 func (x *execution) readIdentity(ctx context.Context, id int64) (*storage.Integration, error) {
@@ -43,7 +43,7 @@ func (x *execution) readIdentity(ctx context.Context, id int64) (*storage.Integr
 }
 
 func sameAssignment(a, b storage.Integration) bool {
-	return a.Name == b.Name && a.AppID == b.AppID && a.WorkspaceID == b.WorkspaceID && a.BackendType == b.BackendType && a.BackendURL == b.BackendURL && a.BackendAgentID == b.BackendAgentID && a.PrincipalID == b.PrincipalID
+	return a.Name == b.Name && a.AppID == b.AppID && a.WorkspaceID == b.WorkspaceID && a.BackendType == b.BackendType && a.BackendURL == b.BackendURL && a.BackendAgentID == b.BackendAgentID && a.PrincipalID == b.PrincipalID && normalizedIdentityMode(a.IdentityMode) == normalizedIdentityMode(b.IdentityMode)
 }
 
 func (x *execution) writeIntegrations(ctx context.Context, rows []*tw.Integration) error {
@@ -97,7 +97,7 @@ func (x *execution) reconcileIntegrations(ctx context.Context, wanted []storage.
 			result = append(result, old)
 			continue
 		}
-		row := &tw.Integration{Name: v.Name, Active: 1, SlackAppId: v.AppID, SlackWorkspaceId: v.WorkspaceID, BackendType: v.BackendType, BackendEndpoint: v.BackendURL, BackendAgentId: v.BackendAgentID, BackendPrincipalId: v.PrincipalID, CreatedAt: now, UpdatedAt: now}
+		row := &tw.Integration{Name: v.Name, Active: 1, SlackAppId: v.AppID, SlackWorkspaceId: v.WorkspaceID, BackendType: v.BackendType, BackendEndpoint: v.BackendURL, BackendAgentId: v.BackendAgentID, BackendPrincipalId: v.PrincipalID, BackendIdentityMode: normalizedIdentityMode(v.IdentityMode), CreatedAt: now, UpdatedAt: now}
 		pending[len(result)] = row
 		updates = append(updates, row)
 		v.ID = 0
@@ -136,4 +136,11 @@ func (x *execution) reconcileIntegrations(ctx context.Context, wanted []storage.
 	}
 	out.Integrations = result
 	return nil
+}
+
+func normalizedIdentityMode(mode string) string {
+	if mode == "" {
+		return "shared"
+	}
+	return mode
 }

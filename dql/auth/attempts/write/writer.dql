@@ -1,0 +1,13 @@
+#package('github.com/viant/slack-ai-gateway/internal/datly/auth/attempts/write')
+
+#setting($_ = $connector('slack'))
+#setting($_ = $internal(true))
+#setting($_ = $route('/internal/gateway/auth/attempts','PATCH'))
+#setting($_ = $input_type('Input'))
+#setting($_ = $output_type('Output'))
+#setting($_ = $case_format('lc'))
+
+#define($_ = $Rows<[]*BackendLoginAttempt>(body/data))
+#define($_ = $Data<[]*BackendLoginAttempt>(output/body))
+
+SELECT records.*, type(records,'BackendLoginAttempt') FROM backend_login_attempt records

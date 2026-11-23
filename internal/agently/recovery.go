@@ -292,13 +292,17 @@ func (m *Manager) valid(generation uint64) error {
 }
 
 func (m *Manager) ForPrincipal(ctx context.Context, principal string) (gateway.AgentlyClient, error) {
+	return m.ForIdentity(ctx, gateway.ExecutionIdentity{PrincipalID: principal})
+}
+
+func (m *Manager) ForIdentity(ctx context.Context, identity gateway.ExecutionIdentity) (gateway.AgentlyClient, error) {
 	m.mu.RLock()
 	factory, generation, state := m.current, m.generation, m.state
 	m.mu.RUnlock()
 	if state != gateway.BackendReady || factory == nil {
 		return nil, gateway.ErrBackendUnavailable
 	}
-	client, err := factory.ForPrincipal(ctx, principal)
+	client, err := factory.ForIdentity(ctx, identity)
 	if err != nil {
 		m.failed(generation, err)
 		if !errors.Is(err, gateway.ErrBackendAuth) && m.valid(generation) != nil {

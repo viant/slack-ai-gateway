@@ -247,3 +247,7 @@ func TestExplicitEmptyIntegrationsValidateAndRunWithoutCredentials(t *testing.T)
 		t.Fatal("empty run did not explain local shutdown")
 	}
 }
+
+func (b integrationBackend) ForIdentity(ctx context.Context, identity gateway.ExecutionIdentity) (gateway.AgentlyClient, error) {
+	return b.ForPrincipal(ctx, identity.PrincipalID)
+}

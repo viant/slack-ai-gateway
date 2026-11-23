@@ -466,3 +466,7 @@ func TestManagerFailedBackendTurnKeepsAuthenticatedConnectionReady(t *testing.T)
 		t.Fatalf("failed native turn changed session readiness or replayed input: state=%s turn=%s", m.State(), turn.State)
 	}
 }
+
+func (f *readinessFactory) ForIdentity(ctx context.Context, identity gateway.ExecutionIdentity) (gateway.AgentlyClient, error) {
+	return f.ForPrincipal(ctx, identity.PrincipalID)
+}

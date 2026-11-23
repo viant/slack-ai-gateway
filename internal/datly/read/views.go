@@ -55,6 +55,7 @@ type GatewayJob struct {
 	IntegrationName                  string                  `json:"integrationName" sqlx:"integration_name"`
 	IntegrationActive                int                     `json:"integrationActive" sqlx:"integration_active"`
 	IntegrationPrincipalId           string                  `json:"integrationPrincipalId" sqlx:"integration_principal_id"`
+	IntegrationIdentityMode          string                  `json:"integrationIdentityMode" sqlx:"integration_identity_mode"`
 	Earlier                          int                     `json:"earlier" sqlx:"earlier"`
 	Blocked                          int                     `json:"blocked" sqlx:"blocked"`
 	ConversationBinding              *ConversationBinding    `json:"conversationBinding" on:"IntegrationId:gateway_jobs.integration_id=IntegrationId:conversation_binding.integration_id,ConversationBindingId:gateway_jobs.conversation_binding_id=Id:conversation_binding.id" sql:"uri=internal_datly_read_reader:sql/conversation_binding.sql" view:"conversation_binding,type=ConversationBinding,table=conversation_binding"`

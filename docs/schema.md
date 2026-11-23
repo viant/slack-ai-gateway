@@ -1,16 +1,17 @@
 # Storage schema
 
-The gateway has six business tables shared by SQLite and MySQL. One request
+The gateway has eight business tables shared by SQLite and MySQL. One request
 represents one accepted Slack prompt, including local execution, backend
 observation and Slack progress. One binding maps an integration's Slack thread to
 its backend conversation. Neither a request nor a progress publication replaces
 that conversation mapping.
 
-The authoritative definitions are `migrations/sqlite/001_initial.sql` and
+The authoritative definitions are the ordered migrations in `migrations/sqlite/` and
 `script/mysql/schema_versioned.ddl`. Generated Datly readers/writers use the same
-physical names on both engines. Version metadata is separate from these six
-tables. Installation uses a fresh development baseline; existing incompatible
-prerelease schemas are rejected rather than migrated or reset automatically.
+physical names on both engines. Version metadata is separate from these eight
+tables. Compatible SQLite databases use the explicit `migrate` command; MySQL
+upgrades use explicit versioned DDL application. Incompatible prerelease schemas
+are rejected rather than reset automatically.
 
 ## Relationships
 
@@ -24,13 +25,19 @@ erDiagram
     integration ||--o{ slack_agent_session_publication : initial_integration_id
     gateway_job ||--o{ slack_agent_session_publication : latest_status_job_id
     gateway_job ||--o{ slack_agent_session_publication : status_source_job_id
+    integration ||--o{ backend_user_session : integration_id
+    backend_user_session ||--o{ backend_login_attempt : backend_user_session_id
+    gateway_job ||--o{ backend_login_attempt : job_id
 ```
 
-All eight foreign keys refer to a single numeric parent ID. A request may not yet
+All eleven foreign keys refer to a single numeric parent ID. A request may not yet
 have a binding, and can also finish locally without creating one. Slack addresses
 on requests remain available before binding creation and during local rejection.
 The workflow checks assignment, thread and author agreement across records;
-foreign keys establish parent existence. There are no automatic delete cascades.
+foreign keys establish parent existence. Two owned leaf relationships use
+`ON DELETE CASCADE`: `gateway_job` → `slack_outgoing_message` →
+`slack_delivery_resolution`. Other foreign keys remain restrictive; deleting a
+binding, integration or user session does not implicitly remove its graph.
 
 ## Identifiers
 
@@ -61,7 +68,8 @@ submission; it is not a receipt from the backend and does not authorize a retry.
 
 Physical table names are singular. Their Go entities use the same roles:
 `Integration`, `ConversationBinding`, `GatewayJob`, `SlackOutgoingMessage`,
-`SlackDeliveryResolution` and `SlackAgentSessionPublication`. Operator metadata
+`SlackDeliveryResolution`, `SlackAgentSessionPublication`, `BackendUserSession`
+and `BackendLoginAttempt`. Operator execution metadata
 uses the corresponding `...Metadata` types. JSON collections stay plural:
 `integrations`, `gateway_jobs`, `conversation_bindings`, `slack_outgoing_messages`
 and `slack_agent_session_publications`. State-count keys use the physical table
@@ -98,10 +106,12 @@ configuration, not that Slack or the backend is healthy.
 |---|---|
 | Identity and configuration | `id`, `name`, `active` |
 | Slack installation | `slack_app_id`, `slack_workspace_id` |
-| Backend assignment | `backend_type`, `backend_endpoint`, `backend_agent_id`, `backend_principal_id` |
+| Backend assignment | `backend_type`, `backend_endpoint`, `backend_agent_id`, `backend_principal_id`, `backend_identity_mode` |
 | Row dates | `created_at`, `updated_at` |
 
-Credentials are not persisted in this table. See [integration lifecycle](integrations.md).
+Credentials are not persisted in this table. `backend_identity_mode` distinguishes
+shared-principal assignments from individual Slack-user assignments. See
+[integration lifecycle](integrations.md).
 
 ### `conversation_binding`
 
@@ -160,9 +170,11 @@ submission date, observation date or first-publication date is SQL `NULL`.
 | Delivery | `slack_delivery_state`, `slack_delivery_attempts`, `slack_delivery_next_attempt_at` |
 | Row dates | `created_at`, `updated_at` |
 
-`slack_message_index` starts at zero within a request; `(job_id,
-slack_message_index)` is unique. Message kinds distinguish answer parts from
-integration-closure notices. A Slack message ID confirms a known send or an
+Answer-part `slack_message_index` values start at zero within a request;
+`authentication_notice` uses negative indices. `(job_id, slack_message_index)` is
+unique. Message kinds distinguish answer parts, authentication notices and
+integration-closure notices. Authentication notices do not count as answer parts
+or block final-answer delivery. A Slack message ID confirms a known send or an
 operator's explicit delivered assertion; it is separate from the prompt ID.
 
 ### `slack_delivery_resolution`
@@ -176,6 +188,8 @@ operator's explicit delivered assertion; it is separate from the prompt ID.
 This is an append-only audit of operator decisions for uncertain delivery. A
 provided Slack ID is an operator assertion, not a separately verified Slack API
 receipt. There is no `updated_at` because existing audit rows are not edited.
+An eligible full graph purge can remove audit rows with their outgoing message;
+append-only does not require retaining them after their parent graph is deleted.
 
 ### `slack_agent_session_publication`
 
@@ -239,6 +253,12 @@ The schema prepares two distinct future operations. Neither has a configured
 age limit, scheduled worker, runtime deletion API or CLI command today. A later
 implementation will define the configurable retention periods and batch policy.
 The database records needed facts now; no age-based deletion occurs implicitly.
+Individual sign-in additionally stores `backend_user_session`, unique by
+`(integration_id, slack_user_id)`, and its single-use `backend_login_attempt`
+records. `backend_user_session.session_value` holds the exact opaque Agently
+session ID without encryption or additional encoding; treat it as a credential.
+Attempts reference their originating jobs. Account-link and credential lifetimes
+are independent of conversation-content retention; see [individual sign-in](user-auth.md).
 
 ### Remove redundant bodies and preserve continuation
 
@@ -254,6 +274,7 @@ resolution audit and binding remain. New questions in the old thread continue
 through the same backend conversation. Work with pending/sending messages,
 uncertain delivery or unresolved intervention must not be treated as redundant
 simply because its creation or execution-completion date is old.
+This cleanup uses `UPDATE`; delete cascades do not affect body redaction.
 
 `backend_protocol_messages` and `backend_protocol_state` remain for both backend
 kinds while continuation is preserved. Agently owns server-side history; generic
@@ -270,26 +291,31 @@ conversation from Slack or the backend.
 
 Deletion must consider the entire physical Slack thread across historical
 assignments, not just one binding. Session publication pointers can reference
-requests from earlier assignments. After verifying that all affected work and
-publication are settled and reviews resolved, the dependency order is:
+requests from earlier assignments. The application must first verify that all
+affected work and publication are settled and reviews resolved. Cascades do not
+decide eligibility or authorize deletion. The dependency order is:
 
 ```text
+backend_login_attempt
+       and
 slack_agent_session_publication
                 ↓
-slack_delivery_resolution
+gateway_job (explicit eligible deletion)
+    └─ CASCADE → slack_outgoing_message
+                    └─ CASCADE → slack_delivery_resolution
                 ↓
-slack_outgoing_message
-                ↓
-gateway_job
-                ↓
-conversation_binding
+conversation_binding (explicit deletion after jobs)
 ```
 
+Remove login attempts referencing the deleted jobs before those jobs. A user's
+`backend_user_session` can serve other conversations and is retained unless
+account-link removal is separately intended. Removing that session requires
+removing all of its remaining login attempts first.
+
 An integration can be removed only when it is no longer active in configuration
-and has no remaining references. No automatic cascade or reassignment of a
-publication's source author is introduced to make cleanup easier. Removing
-unresolved delivery must not silently unblock a thread or change publication
-ordering.
+and has no remaining references. Integration and binding deletion do not cascade;
+publication source authors are not implicitly reassigned. Removing unresolved
+delivery must not silently unblock a thread or change publication ordering.
 
 The prepared indexes support candidate scans by `(content_purged_at,
 gateway_execution_finished_at, id)` and `(last_activity_at, id)`, request lookup

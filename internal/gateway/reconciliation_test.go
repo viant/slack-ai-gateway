@@ -506,3 +506,7 @@ func TestDeliveryResolutionNeverRepeatsQuery(t *testing.T) {
 		})
 	}
 }
+
+func (f *reconcilingBackend) ForIdentity(ctx context.Context, identity gateway.ExecutionIdentity) (gateway.AgentlyClient, error) {
+	return f.ForPrincipal(ctx, identity.PrincipalID)
+}

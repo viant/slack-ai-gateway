@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"log/slog"
 	"reflect"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -18,6 +19,10 @@ import (
 	"github.com/viant/datly/spec"
 	"github.com/viant/datly/standalone"
 	"github.com/viant/datly/standalone/config"
+	ar "github.com/viant/slack-ai-gateway/internal/datly/auth/attempts/read"
+	aw "github.com/viant/slack-ai-gateway/internal/datly/auth/attempts/write"
+	ur "github.com/viant/slack-ai-gateway/internal/datly/auth/sessions/read"
+	uw "github.com/viant/slack-ai-gateway/internal/datly/auth/sessions/write"
 	br "github.com/viant/slack-ai-gateway/internal/datly/bindings/read"
 	bw "github.com/viant/slack-ai-gateway/internal/datly/bindings/write"
 	dr "github.com/viant/slack-ai-gateway/internal/datly/deliveries/read"
@@ -43,6 +48,7 @@ import (
 )
 
 type Store struct {
+	authMu          sync.Mutex
 	server          *standalone.Server
 	scope           int64
 	scopeName       string
@@ -62,7 +68,7 @@ type Store struct {
 var _ storage.Store = (*Store)(nil)
 
 func Open(ctx context.Context, connection connector.Config) (*Store, error) {
-	server, err := standalone.New(ctx, standalone.Options{RequireLinked: true, Holders: []any{&workflow.Component{}, &br.ReaderComponent{}, &bw.WriterComponent{}, &dr.ReaderComponent{}, &dw.WriterComponent{}, &jr.ReaderComponent{}, &er.ReaderComponent{}, &jw.WriterComponent{}, &sr.ReaderComponent{}, &sw.WriterComponent{}, &ops.ReaderComponent{}, &opc.ReaderComponent{}, &opn.ReaderComponent{}, &opw.ReaderComponent{}, &tr.ReaderComponent{}, &tgw.WriterComponent{}}, Config: &config.Config{
+	server, err := standalone.New(ctx, standalone.Options{RequireLinked: true, Holders: []any{&workflow.Component{}, &ar.ReaderComponent{}, &aw.WriterComponent{}, &ur.ReaderComponent{}, &uw.WriterComponent{}, &br.ReaderComponent{}, &bw.WriterComponent{}, &dr.ReaderComponent{}, &dw.WriterComponent{}, &jr.ReaderComponent{}, &er.ReaderComponent{}, &jw.WriterComponent{}, &sr.ReaderComponent{}, &sw.WriterComponent{}, &ops.ReaderComponent{}, &opc.ReaderComponent{}, &opn.ReaderComponent{}, &opw.ReaderComponent{}, &tr.ReaderComponent{}, &tgw.WriterComponent{}}, Config: &config.Config{
 		Connector: "slack", Connectors: []connector.Config{connection},
 		GoBootstrap: &config.Packages{LinkedOnly: true, Packages: []string{
 			"github.com/viant/slack-ai-gateway/internal/datly/...",
@@ -116,7 +122,7 @@ func (s *Store) call(ctx context.Context, in *workflow.Input) (*workflow.Output,
 	in.PhysicalThread = s.thread
 	if s.thread == nil && s.workOwner().active.Load() {
 		switch in.Action {
-		case "status", "check_bindings", "not_before", "existing_event", "get_binding":
+		case "status", "check_bindings", "not_before", "existing_event", "get_binding", "auth_session", "auth_job", "auth_attempt", "auth_claim", "auth_set_state", "auth_consume", "auth_finish", "auth_fail", "auth_required_session":
 		default:
 			return nil, fmt.Errorf("runtime mutation requires physical thread ownership")
 		}

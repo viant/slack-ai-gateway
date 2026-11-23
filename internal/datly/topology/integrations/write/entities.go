@@ -96,6 +96,16 @@ func (entity *Integration) SetBackendPrincipalId(value string) {
 	}
 	entity.Has.BackendPrincipalId = true
 }
+func (entity *Integration) GetBackendIdentityMode() string {
+	return entity.BackendIdentityMode
+}
+func (entity *Integration) SetBackendIdentityMode(value string) {
+	entity.BackendIdentityMode = value
+	if entity.Has == nil {
+		entity.Has = &IntegrationHas{}
+	}
+	entity.Has.BackendIdentityMode = true
+}
 func (entity *Integration) GetCreatedAt() time.Time {
 	return entity.CreatedAt
 }

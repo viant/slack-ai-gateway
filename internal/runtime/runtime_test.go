@@ -480,3 +480,7 @@ func TestFatalErrorsAreVisibleAndRedacted(t *testing.T) {
 		})
 	}
 }
+
+func (b *backend) ForIdentity(ctx context.Context, identity gateway.ExecutionIdentity) (gateway.AgentlyClient, error) {
+	return b.ForPrincipal(ctx, identity.PrincipalID)
+}

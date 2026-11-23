@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net/http"
 	"strings"
 
 	"github.com/viant/agently-core/sdk"
@@ -16,10 +17,13 @@ import (
 	"github.com/viant/slack-ai-gateway/internal/gateway"
 	runner "github.com/viant/slack-ai-gateway/internal/runtime"
 	"github.com/viant/slack-ai-gateway/internal/storage"
+	"github.com/viant/slack-ai-gateway/internal/userauth"
 )
 
 type policyReport struct {
 	IntegrationName                string                           `json:"integration_name,omitempty"`
+	AuthenticationMode             string                           `json:"backend_auth_mode,omitempty"`
+	Warnings                       []string                         `json:"warnings,omitempty"`
 	ResponseMode                   string                           `json:"response_mode"`
 	StatusMode                     gateway.StatusMode               `json:"status_mode"`
 	MessageRefreshIntervalSec      int64                            `json:"message_refresh_interval_sec"`
@@ -45,7 +49,11 @@ func staticPolicy(c config.Config, integrationName, channelID string) (policyRep
 	for _, id := range ids {
 		policies = append(policies, route.Resolver.Resolve(id))
 	}
-	return policyReport{IntegrationName: integrationName, ResponseMode: string(c.ResponseMode()), StatusMode: c.StatusMode(), MessageRefreshIntervalSec: int64(c.StatusRefreshInterval().Seconds()), AgentSessionRefreshIntervalSec: int64(gateway.AgentSessionRefresh.Seconds()), Valid: true, AppID: route.AppID, WorkspaceID: route.WorkspaceID, Scope: route.Resolver.Scope(), Policies: policies, DirectMessages: route.Resolver.ResolveDirectMessages()}, nil
+	report := policyReport{IntegrationName: integrationName, AuthenticationMode: c.Agently.Auth.Mode, ResponseMode: string(c.ResponseMode()), StatusMode: c.StatusMode(), MessageRefreshIntervalSec: int64(c.StatusRefreshInterval().Seconds()), AgentSessionRefreshIntervalSec: int64(gateway.AgentSessionRefresh.Seconds()), Valid: true, AppID: route.AppID, WorkspaceID: route.WorkspaceID, Scope: route.Resolver.Scope(), Policies: policies, DirectMessages: route.Resolver.ResolveDirectMessages()}
+	if c.Agently.Auth.Mode == "user_oauth" {
+		report.Warnings = []string{"user_oauth is not production-ready while the known Agently Core OAuth state issue remains unresolved"}
+	}
+	return report, nil
 }
 
 func validateTopology(c config.Config, selected, channel string, out io.Writer) error {
@@ -103,6 +111,12 @@ func checkTopologyAgently(ctx context.Context, c config.Config, selected string,
 	}
 	for _, integration := range candidates {
 		backend := integration.Backend
+		if backend.Auth.Mode == "user_oauth" {
+			if _, err := fmt.Fprintf(out, "Integration %s: individual browser login is required. No session was established; run the gateway and connect a permitted Slack account. The known Agently Core OAuth state issue remains unresolved.\n", integration.Name); err != nil {
+				return err
+			}
+			continue
+		}
 		if _, err := deps.login(ctx, backend.BaseURL, backend.PrincipalID, backend.AgentID, backend.Auth.Secret, c.OOBLoginMode); err != nil {
 			return err
 		}
@@ -118,7 +132,11 @@ func integrationIdentity(integration config.ResolvedIntegration) storage.Integra
 	if integration.Backend.Type == "agui" {
 		backendURL = integration.Backend.Endpoint
 	}
-	return storage.Integration{Name: integration.Name,
+	identityMode := "shared"
+	if integration.Backend.Auth.Mode == "user_oauth" {
+		identityMode = "slack_user"
+	}
+	return storage.Integration{Name: integration.Name, IdentityMode: identityMode,
 		AppID: integration.Config.Slack.AppID, WorkspaceID: integration.Config.Slack.WorkspaceID, BackendType: integration.Backend.Type, BackendURL: backendURL,
 		BackendAgentID: integration.Backend.AgentID, PrincipalID: integration.Backend.PrincipalID}
 }
@@ -154,6 +172,8 @@ func runTopology(ctx context.Context, c config.Config, root storage.Store, out i
 	if err != nil {
 		return err
 	}
+	authMux := http.NewServeMux()
+	userIntegrations := 0
 	identities := make([]storage.Integration, 0, len(topology))
 	for _, integration := range topology {
 		identities = append(identities, integrationIdentity(integration))
@@ -194,7 +214,10 @@ func runTopology(ctx context.Context, c config.Config, root storage.Store, out i
 			continue
 		}
 		var login func(context.Context) (gateway.AgentlyClientFactory, error)
-		if integration.Backend.Type == "agently" {
+		if integration.Backend.Auth.Mode == "user_oauth" {
+			// Each Slack author selects a private native BFF session below. A
+			// missing user session must not create an integration-wide manager.
+		} else if integration.Backend.Type == "agently" {
 			var credentialErr error
 			if deps.validateSecret != nil {
 				if credentialErr = deps.validateSecret(ctx, local.Agently.Auth.Secret); credentialErr != nil {
@@ -217,11 +240,14 @@ func runTopology(ctx context.Context, c config.Config, root storage.Store, out i
 				login = func(context.Context) (gateway.AgentlyClientFactory, error) { return factory, nil }
 			}
 		}
-		backend := agently.NewManager(login, func(ctx context.Context, state gateway.BackendState) error {
-			// The shared Store fans out to physical-thread owners. Manager has
-			// already closed readiness and releases its lock before this call.
-			return scope.FailUnstarted(ctx, gateway.BackendReason(state))
-		}, integrationLog)
+		var backend gateway.BackendLifecycle
+		if login != nil {
+			backend = agently.NewManager(login, func(ctx context.Context, state gateway.BackendState) error {
+				// The shared Store fans out to physical-thread owners. Manager has
+				// already closed readiness and releases its lock before this call.
+				return scope.FailUnstarted(ctx, gateway.BackendReason(state))
+			}, integrationLog)
+		}
 		source, sender, err := deps.connect(ctx, tokens, route, integrationLog)
 		if err != nil {
 			integrationLog.Error("integration_unavailable", "reason", "slack_preflight_failed")
@@ -237,10 +263,29 @@ func runTopology(ctx context.Context, c config.Config, root storage.Store, out i
 		runtime := &runner.Runtime{StatusMode: local.StatusMode(), StatusRefreshInterval: local.StatusRefreshInterval(), Store: scope, Route: route, Backend: backend,
 			Source: source, Sender: sender, AgentID: local.Agently.AgentID, Log: integrationLog, ResponseMode: local.ResponseMode(), AgentlyBaseURL: local.Agently.BaseURL,
 			Policy: gateway.ConfiguredPolicy{Route: route, PrincipalID: local.Agently.PrincipalID, Directory: directory}}
+		if integration.Backend.Auth.Mode == "user_oauth" {
+			broker, err := agently.NewBrowserBroker(local.Agently.BaseURL, local.Agently.AgentID, nil)
+			if err != nil {
+				return err
+			}
+			authentication, err := userauth.New(userauth.Options{IntegrationName: integration.Name, IntegrationID: identity.ID, PublicURL: c.UserAuth.PublicURL,
+				Store: scope, Broker: broker})
+			if err != nil {
+				return err
+			}
+			authMux.Handle(authentication.BasePath()+"/", authentication)
+			userIntegrations++
+			runtime.Clients, runtime.UserAuthentication = authentication, authentication
+			runtime.Policy = gateway.UserPolicy{Route: route, Directory: directory, Authentication: authentication}
+		}
 		group.Integrations = append(group.Integrations, runner.Integration{ID: integration.Name, Runtime: runtime})
 	}
 	if len(group.Integrations) == 0 {
 		return fmt.Errorf("no Slack integration could start; verify connection and credential configuration")
+	}
+	if userIntegrations != 0 {
+		log.Warn("user_oauth_core_state_issue", "reason", "native Agently Core OAuth state issue remains unresolved; individual sign-in is not production-ready")
+		return runWithUserAuth(ctx, c.UserAuth.Listen, authMux, group.Run, log)
 	}
 	return group.Run(ctx)
 }

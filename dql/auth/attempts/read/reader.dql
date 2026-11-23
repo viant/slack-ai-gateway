@@ -1,0 +1,24 @@
+#package('github.com/viant/slack-ai-gateway/internal/datly/auth/attempts/read')
+
+#setting($_ = $connector('slack'))
+#setting($_ = $internal(true))
+#setting($_ = $route('/internal/gateway/auth/attempts','GET'))
+#setting($_ = $input_type('Input'))
+#setting($_ = $output_type('Output'))
+#setting($_ = $case_format('lc'))
+
+#define($_ = $IntegrationID<int>(query/IntegrationID))
+#define($_ = $ID<int>(query/ID).Optional().WithPredicate(0,'equal','r','id'))
+#define($_ = $JobID<int>(query/JobID).Optional().WithPredicate(0,'equal','r','job_id'))
+#define($_ = $TicketHash<string>(query/TicketHash).Optional().WithPredicate(0,'equal','r','login_ticket_hash'))
+#define($_ = $StateHash<string>(query/StateHash).Optional().WithPredicate(0,'equal','r','oauth_state_hash'))
+#define($_ = $Data<[]*BackendLoginAttempt>(output/view))
+
+SELECT records.*, type(records,'BackendLoginAttempt'), set_limit(records,0)
+FROM (
+ SELECT r.* FROM backend_login_attempt r
+ JOIN backend_user_session s ON s.id=r.backend_user_session_id
+ WHERE s.integration_id=$IntegrationID
+ AND 1=1 ${predicate.Builder().CombineAnd($predicate.FilterGroup(0,"AND")).Build("AND")}
+ ORDER BY r.id DESC LIMIT 1
+) records

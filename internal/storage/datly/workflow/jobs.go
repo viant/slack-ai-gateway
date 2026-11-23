@@ -388,7 +388,7 @@ func jobValue(j *jr.GatewayJob) *gateway.GatewayJob {
 }
 func contextFromJob(j *jr.GatewayJob) (*gateway.DeliveryContext, error) {
 	job := jobValue(j)
-	out := &gateway.DeliveryContext{Message: gateway.Message{ThreadKey: job.ThreadKey, AppID: j.SlackAppId, AuthorID: j.SlackPromptAuthorId, MessageTS: j.SlackPromptMessageId, Surface: job.Surface, Mentioned: job.Mentioned}, IntegrationActive: j.IntegrationActive != 0, IntegrationPrincipalID: j.IntegrationPrincipalId, TerminationReason: j.GatewayExecutionReason}
+	out := &gateway.DeliveryContext{Message: gateway.Message{ThreadKey: job.ThreadKey, AppID: j.SlackAppId, AuthorID: j.SlackPromptAuthorId, MessageTS: j.SlackPromptMessageId, Surface: job.Surface, Mentioned: job.Mentioned}, IntegrationActive: j.IntegrationActive != 0, IntegrationPrincipalID: j.IntegrationPrincipalId, TerminationReason: j.GatewayExecutionReason, IntegrationIdentityMode: j.IntegrationIdentityMode}
 	if j.ConversationBindingId != nil {
 		b := j.ConversationBinding
 		if b == nil || b.Id != *j.ConversationBindingId || b.IntegrationId != j.IntegrationId {

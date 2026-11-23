@@ -6,6 +6,11 @@ outside version control: resource names and database locations may themselves
 be sensitive. `validate-config` checks the configuration offline; resource
 contents are loaded only by commands that need them.
 
+The account credential steps below apply to shared `oob_session` authentication.
+Individual `user_oauth` omits that account secret and needs no separate session
+key. Its saved Agently session IDs are sensitive database values; see
+[individual sign-in](user-auth.md#session-persistence).
+
 ## Prepare local resources
 
 Install the Scy CLI used by your environment. Check for existing resources
@@ -166,7 +171,8 @@ existing restart procedure after a verified configuration correction.
 ## OOB login concurrency
 
 The optional root setting `oob_login_mode` controls initial OOB login concurrency
-for all Agently integrations in one gateway process. It belongs beside `storage`
+for all `oob_session` Agently integrations in one gateway process. It does not
+control individual browser sign-in. It belongs beside `storage`
 and `integrations`, rather than inside an integration's `backend.auth` block:
 
 ```yaml
@@ -177,8 +183,8 @@ oob_login_mode: serial_per_user
 The default `serial_per_user` prevents simultaneous OOB flows for the
 same OAuth token endpoint and actual username loaded from the credential resource.
 Set `oob_login_mode: parallel` to allow those logins to overlap explicitly. All
-integrations use the same process policy, so an integration cannot bypass a peer's
-serialization. Different usernames or token endpoints can still
+`oob_session` integrations use the same process policy, so an integration cannot
+bypass a peer's serialization. Different usernames or token endpoints can still
 log in concurrently. Slack app IDs, agent IDs, `principal_id` and secret file paths
 do not define this grouping. The grouping identity stays in memory and is not
 written to logs or the gateway database.

@@ -118,3 +118,7 @@ func (b *smokeBackend) Query(_ context.Context, q gateway.Query, _ func(gateway.
 func (*smokeBackend) ReadTurn(context.Context, string, string, func(gateway.Turn) error) (gateway.Turn, error) {
 	return gateway.Turn{State: "unknown"}, nil
 }
+
+func (b *smokeBackend) ForIdentity(ctx context.Context, identity gateway.ExecutionIdentity) (gateway.AgentlyClient, error) {
+	return b.ForPrincipal(ctx, identity.PrincipalID)
+}

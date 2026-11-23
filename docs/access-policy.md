@@ -15,7 +15,8 @@ original message after the invite. See the official
 
 ## Configuration contract
 
-Only the `storage` plus `integrations[]` runtime format is supported. Every
+Runtime connections use the `storage` plus `integrations[]` format; optional root
+settings include `oob_login_mode` and `user_auth`. Every
 present channel/DM block and every exact channel override requires an explicit
 `enabled`. An omitted surface is disabled. A disabled block can contain just
 `enabled: false`, or retain valid prepared settings without all required enabled
@@ -23,9 +24,11 @@ fields. Supplied user policies still need a valid `scope`. `allow_private`
 defaults to false independently in every rule.
 
 An enabled general channel rule requires `scope` and a complete `users` policy.
-An enabled DM or exact channel rule requires a complete `users` policy. Each
-integration uses one shared backend identity; author access does not change
-backend ownership, model/agent selection or downstream data/tool permissions.
+An enabled DM or exact channel rule requires a complete `users` policy. Shared
+`oob_session` integrations use their configured backend identity. Individual
+`user_oauth` integrations use the DM author's verified Agently identity and do not
+support channels; see [individual sign-in and its known Core dependency](user-auth.md).
+Slack access rules do not grant backend tool permissions or select a model/agent.
 
 | Field | Value | Meaning |
 | --- | --- | --- |

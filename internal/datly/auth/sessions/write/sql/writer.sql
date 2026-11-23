@@ -1,0 +1,1 @@
+SELECT records.* FROM backend_user_session records

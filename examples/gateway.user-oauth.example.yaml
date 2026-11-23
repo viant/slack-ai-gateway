@@ -1,0 +1,42 @@
+# Individual sign-in uses native Agently OAuth/BFF and supports DMs only.
+# The known Agently Core OAuth state dependency must be resolved before production.
+storage:
+  driver: sqlite
+  path: gateway-user-oauth.sqlite
+
+user_auth:
+  listen: "127.0.0.1:9188"
+  public_url: "https://gateway.example.test"
+
+integrations:
+  - name: steward-personal
+    transport: socket
+    slack:
+      app_id: A_PERSONAL_STEWARD
+      workspace_id: T_WORKSPACE
+      app_token_secret:
+        URL: file:///absolute/path/slack-app-token.enc
+        Key: blowfish://default
+      bot_token_secret:
+        URL: file:///absolute/path/slack-bot-token.enc
+        Key: blowfish://default
+      response:
+        mode: report_text
+      status:
+        mode: hybrid
+        refresh_interval_sec: 30
+    backend:
+      type: agently
+      base_url: https://steward.example.test
+      agent_id: steward
+      auth:
+        mode: user_oauth
+    access:
+      channels:
+        enabled: false
+      direct_messages:
+        enabled: true
+        users:
+          scope: workspace_members_only
+          # IDs, not Slack display names. Omit to admit eligible workspace members.
+          # allowlist: [U_ALICE, U_BOB]

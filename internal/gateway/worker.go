@@ -15,15 +15,16 @@ import (
 // Worker handles one durably claimed job at a time. Multiple workers can serve
 // different threads; the Store prevents concurrent queries in the same thread.
 type Worker struct {
-	Store          Store
-	Policy         AccessPolicy
-	Clients        AgentlyClientFactory
-	Backend        BackendLifecycle
-	AgentID        string
-	Timing         QueryTiming
-	ResponseMode   slackpresentation.ResponseMode
-	AgentlyBaseURL string
-	Log            *slog.Logger
+	Store              Store
+	Policy             AccessPolicy
+	Clients            AgentlyClientFactory
+	Backend            BackendLifecycle
+	UserAuthentication UserAuthentication
+	AgentID            string
+	Timing             QueryTiming
+	ResponseMode       slackpresentation.ResponseMode
+	AgentlyBaseURL     string
+	Log                *slog.Logger
 	// Execute transfers a durably marked query/attachment to runtime ownership.
 	// When unset, Step executes synchronously (e.g. command and contract tests).
 	Execute func(func() error)
@@ -112,6 +113,9 @@ func (w Worker) step(ctx context.Context, j *GatewayJob) (result error) {
 	}
 	d, err := w.Policy.Authorize(ctx, j.Message, b)
 	if err != nil {
+		if handled, authErr := w.handleUserAuthentication(ctx, j, err); handled {
+			return authErr
+		}
 		if errors.Is(err, ErrSlackAuth) {
 			return errors.Join(err, w.finishBeforeSubmission(ctx, j, func(local Store) error { return w.closeThreadStore(ctx, local, j, "slack_auth_rejected") }))
 		}
@@ -144,13 +148,20 @@ func (w Worker) step(ctx context.Context, j *GatewayJob) (result error) {
 		}
 		return err
 	}
-	client, err := w.Clients.ForPrincipal(ctx, b.PrincipalID)
+	identity := ExecutionIdentity{PrincipalID: b.PrincipalID, SlackUserID: j.AuthorID}
+	client, err := w.Clients.ForIdentity(ctx, identity)
 	if err != nil {
+		if handled, authErr := w.handleUserAuthentication(ctx, j, err); handled {
+			return authErr
+		}
 		if w.Backend != nil && (errors.Is(err, ErrBackendAuth) || errors.Is(err, ErrBackendUnavailable)) {
 			return w.deferUnavailable(ctx, j)
 		}
 		if errors.Is(err, ErrBackendAuth) {
 			return w.authCloseThread(ctx, j, err)
+		}
+		if errors.Is(err, ErrDenied) {
+			return w.closeThread(ctx, j, "policy_denied")
 		}
 		return w.closeThread(ctx, j, "credentials_unavailable")
 	}
@@ -196,16 +207,22 @@ func (w Worker) step(ctx context.Context, j *GatewayJob) (result error) {
 		created = true
 		// Creation may have outlived the authenticated client generation. Obtain
 		// its replacement outside the thread owner before durable submission.
-		client, err = w.Clients.ForPrincipal(ctx, b.PrincipalID)
+		client, err = w.Clients.ForIdentity(ctx, identity)
 		if err != nil {
 			if ctx.Err() != nil {
 				return ctx.Err()
+			}
+			if handled, authErr := w.handleUserAuthentication(persistCtx, j, err); handled {
+				return authErr
 			}
 			if w.Backend != nil && (errors.Is(err, ErrBackendAuth) || errors.Is(err, ErrBackendUnavailable)) {
 				return w.deferUnavailable(persistCtx, j)
 			}
 			if errors.Is(err, ErrBackendAuth) {
 				return w.authCloseThread(persistCtx, j, err)
+			}
+			if errors.Is(err, ErrDenied) {
+				return w.closeThread(persistCtx, j, "policy_denied")
 			}
 			return w.closeThread(persistCtx, j, "credentials_unavailable")
 		}
@@ -309,6 +326,9 @@ func (w Worker) settle(ctx context.Context, j *GatewayJob, conversationID string
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
 	defer cancel()
 	if err != nil {
+		if handled, authErr := w.handleUserAuthentication(ctx, j, err); handled {
+			return authErr
+		}
 		if w.Backend != nil && (errors.Is(err, ErrBackendAuth) || errors.Is(err, ErrBackendUnavailable)) {
 			if saveErr := w.recordObservation(ctx, j, Turn{ID: j.GatewayRequestID, State: "unknown"}); saveErr != nil {
 				return saveErr
@@ -317,6 +337,9 @@ func (w Worker) settle(ctx context.Context, j *GatewayJob, conversationID string
 		}
 		if errors.Is(err, ErrBackendAuth) {
 			return w.authCloseThread(ctx, j, err)
+		}
+		if errors.Is(err, ErrDenied) {
+			return w.closeThread(ctx, j, "policy_denied")
 		}
 		if errors.Is(err, ErrBackendProtocol) {
 			return w.closeThread(ctx, j, "backend_protocol_or_access_error")

@@ -462,3 +462,7 @@ func TestManagerConcurrentFailuresHaveSingleSharedRecovery(t *testing.T) {
 	cancel()
 	storetest.Must(t, <-done)
 }
+
+func (f genericFactory) ForIdentity(ctx context.Context, identity gateway.ExecutionIdentity) (gateway.AgentlyClient, error) {
+	return f.ForPrincipal(ctx, identity.PrincipalID)
+}

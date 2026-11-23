@@ -33,24 +33,7 @@ func TestSchema026ChecksExistingTablesWithoutVersionMetadata(t *testing.T) {
 				_, err = db.Exec("ALTER TABLE gateway_job DROP COLUMN backend_observation_uncertain_since, ADD COLUMN backend_observation_uncertain TINYINT NOT NULL DEFAULT 0")
 				storetest.Must(t, err)
 			}
-			definition, err := os.ReadFile("../../../script/mysql/schema_versioned.ddl")
-			storetest.Must(t, err)
-			// The native client owns DELIMITER and routine processing, as in the
-			// existing fixture and provisioning workflow. No schema parser is added.
-			ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
-			defer cancel()
-			args := []string{"--binary-mode", "--user=" + cfg.User}
-			if cfg.Net == "unix" {
-				args = append(args, "--protocol=SOCKET", "--socket="+cfg.Addr)
-			} else {
-				host, port, err := net.SplitHostPort(cfg.Addr)
-				storetest.Must(t, err)
-				args = append(args, "--protocol=TCP", "--host="+host, "--port="+port)
-			}
-			cmd := exec.CommandContext(ctx, "mysql", args...)
-			cmd.Env = append(os.Environ(), "MYSQL_PWD="+cfg.Passwd)
-			cmd.Stdin = strings.NewReader(strings.ReplaceAll(string(definition), "`slack_ai_gateway`", "`"+cfg.DBName+"`"))
-			output, applyErr := cmd.CombinedOutput()
+			output, applyErr := applyGatewayDefinition(t, cfg)
 			if legacy {
 				if applyErr == nil || !strings.Contains(string(output), "Incompatible gateway schema") {
 					t.Fatalf("obsolete unversioned schema was accepted: err=%v output=%s", applyErr, output)
@@ -68,9 +51,31 @@ func TestSchema026ChecksExistingTablesWithoutVersionMetadata(t *testing.T) {
 			}
 			var version int
 			storetest.Must(t, db.QueryRow("SELECT MAX(version_number) FROM schema_version").Scan(&version))
-			if version != 2 {
-				t.Fatalf("conforming schema version = %d, want 2", version)
+			if version != 5 {
+				t.Fatalf("conforming schema version = %d, want 5", version)
 			}
 		})
 	}
+}
+
+// The native client owns DELIMITER and routine processing, as in explicit
+// provisioning. Tests use only databases created by the owned fixture helper.
+func applyGatewayDefinition(t *testing.T, cfg *driver.Config) ([]byte, error) {
+	t.Helper()
+	definition, err := os.ReadFile("../../../script/mysql/schema_versioned.ddl")
+	storetest.Must(t, err)
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	args := []string{"--binary-mode", "--user=" + cfg.User}
+	if cfg.Net == "unix" {
+		args = append(args, "--protocol=SOCKET", "--socket="+cfg.Addr)
+	} else {
+		host, port, err := net.SplitHostPort(cfg.Addr)
+		storetest.Must(t, err)
+		args = append(args, "--protocol=TCP", "--host="+host, "--port="+port)
+	}
+	cmd := exec.CommandContext(ctx, "mysql", args...)
+	cmd.Env = append(os.Environ(), "MYSQL_PWD="+cfg.Passwd)
+	cmd.Stdin = strings.NewReader(strings.ReplaceAll(string(definition), "`slack_ai_gateway`", "`"+cfg.DBName+"`"))
+	return cmd.CombinedOutput()
 }

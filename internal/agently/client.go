@@ -24,7 +24,8 @@ const maxResponseBytes = 8 << 20
 
 // TokenProvider selects credentials for the execution principal, not the Slack
 // author. Called before every HTTP request to allow future credential refresh.
-// This is the low-level bearer adapter boundary; CLI run uses LoginOOB instead.
+// This is the low-level bearer adapter boundary; CLI Agently integrations use
+// native OOB or individual browser sessions instead.
 type TokenProvider interface {
 	Token(context.Context, string) (string, error)
 }
@@ -34,8 +35,8 @@ type Factory struct {
 	http    *http.Client
 	tokens  TokenProvider
 	session *sessionIdentity
-	// Installed before publication by Manager. It prevents a stale worker from
-	// sending a request after the shared connection generation has changed.
+	// Installed before publication by the shared manager or user-auth service.
+	// It fences requests from credentials that have since been replaced.
 	guard func() error
 }
 
@@ -362,4 +363,8 @@ func (c *Client) readNativeTurn(ctx context.Context, conversationID, requestID, 
 	default:
 		return gateway.Turn{}, gateway.ErrBackendProtocol
 	}
+}
+
+func (f *Factory) ForIdentity(ctx context.Context, identity gateway.ExecutionIdentity) (gateway.AgentlyClient, error) {
+	return f.ForPrincipal(ctx, identity.PrincipalID)
 }

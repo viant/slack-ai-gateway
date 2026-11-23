@@ -28,6 +28,9 @@ func (p statusProjection) phase(now time.Time) (string, bool) {
 	if gateway.IntegrationTermination(p.reason) {
 		return p.reason, true
 	}
+	if p.reason == "authentication_required" || p.reason == "authentication_unavailable" {
+		return p.reason, p.jobState == "completed"
+	}
 	switch p.jobState {
 	case "rejected":
 		return "", true
@@ -121,6 +124,9 @@ func (e *execution) recordObservation(ctx context.Context, in *Input, _ *Output)
 		if previous.BackendObservedState == in.Text && previous.BackendObservationUncertainSince == nil {
 			return nil
 		}
+		if previous.GatewayExecutionReason == "authentication_required" || previous.GatewayExecutionReason == "authentication_unavailable" {
+			status.SetGatewayExecutionReason("")
+		}
 		status.SetBackendObservedState(in.Text)
 		status.SetBackendObservedAt(timePointer(in.At))
 		status.SetBackendObservationUncertainSince(nil)
@@ -183,6 +189,9 @@ func projectMessageStatus(j *graphread.GatewayJob, now time.Time) statusProjecti
 		p.ObservedAt = *s.BackendObservedAt
 	}
 	for _, d := range j.SlackOutgoingMessages {
+		if d.SlackMessageKind == gateway.DeliveryAuthenticationNotice {
+			continue
+		}
 		switch d.SlackDeliveryState {
 		case "pending", "sending":
 			p.pending++

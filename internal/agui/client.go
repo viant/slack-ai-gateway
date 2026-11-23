@@ -197,3 +197,7 @@ func (c *Client) Query(ctx context.Context, q gateway.Query, observe func(gatewa
 		return result, nil
 	}
 }
+
+func (f *Factory) ForIdentity(ctx context.Context, identity gateway.ExecutionIdentity) (gateway.AgentlyClient, error) {
+	return f.ForPrincipal(ctx, identity.PrincipalID)
+}

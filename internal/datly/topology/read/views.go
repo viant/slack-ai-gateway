@@ -8,15 +8,16 @@ import (
 
 // Integration is generated canonical view metadata for reader.
 type Integration struct {
-	Id                 int       `json:"id" sqlx:"id,required=true,primaryKey=true,autoincrement=true"`
-	Name               string    `json:"name" sqlx:"name,required=true"`
-	Active             int       `json:"active" sqlx:"active,required=true"`
-	SlackAppId         string    `json:"slackAppId" sqlx:"slack_app_id,required=true"`
-	SlackWorkspaceId   string    `json:"slackWorkspaceId" sqlx:"slack_workspace_id,required=true"`
-	BackendType        string    `json:"backendType" sqlx:"backend_type,required=true"`
-	BackendEndpoint    string    `json:"backendEndpoint" sqlx:"backend_endpoint,required=true"`
-	BackendAgentId     string    `json:"backendAgentId" sqlx:"backend_agent_id,required=true"`
-	BackendPrincipalId string    `json:"backendPrincipalId" sqlx:"backend_principal_id,required=true"`
-	CreatedAt          time.Time `json:"createdAt" sqlx:"created_at,required=true"`
-	UpdatedAt          time.Time `json:"updatedAt" sqlx:"updated_at,required=true"`
+	Id                  int       `json:"id" sqlx:"id,required=true,primaryKey=true,autoincrement=true"`
+	Name                string    `json:"name" sqlx:"name,required=true"`
+	Active              int       `json:"active" sqlx:"active,required=true"`
+	SlackAppId          string    `json:"slackAppId" sqlx:"slack_app_id,required=true"`
+	SlackWorkspaceId    string    `json:"slackWorkspaceId" sqlx:"slack_workspace_id,required=true"`
+	BackendType         string    `json:"backendType" sqlx:"backend_type,required=true"`
+	BackendEndpoint     string    `json:"backendEndpoint" sqlx:"backend_endpoint,required=true"`
+	BackendAgentId      string    `json:"backendAgentId" sqlx:"backend_agent_id,required=true"`
+	BackendPrincipalId  string    `json:"backendPrincipalId" sqlx:"backend_principal_id,required=true"`
+	BackendIdentityMode string    `json:"backendIdentityMode" sqlx:"backend_identity_mode,required=true"`
+	CreatedAt           time.Time `json:"createdAt" sqlx:"created_at,required=true"`
+	UpdatedAt           time.Time `json:"updatedAt" sqlx:"updated_at,required=true"`
 }

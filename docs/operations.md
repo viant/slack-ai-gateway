@@ -2,7 +2,7 @@
 
 The first release has one complete initial schema for inbox/outbox storage,
 execution observation and progress publications. SQLite schema history and checksums
-are validated; future SQLite changes can use the existing migration runner.
+are validated; additive changes use the existing explicit migration runner.
 MySQL uses an explicitly provisioned versioned DDL; startup performs no DDL or
 schema-version checks. See [MySQL setup](mysql.md).
 See [request status](request-status.md) and [DM setup](direct-messages.md).
@@ -53,8 +53,13 @@ database ready for the next run.
 
 Existing files must have a current, compatible gateway schema. `run` does not
 initialize an existing empty file or upgrade an older schema. Use `migrate` for
-an empty file; earlier development histories require a new database path. `migrate`
-can also create a database offline using only storage configuration. `status` and
+an empty file or a compatible earlier schema. The additive
+`003_leaf_delivery_cascade.sql` migration preserves the existing baseline and
+index-migration history, rows and IDs while changing only the two delivery leaf
+delete rules. `004_session_value.sql` only renames the individual-session value
+column; it does not convert or invalidate session data. Incompatible development
+histories require a new database path.
+`migrate` can also create a database offline using only storage configuration. `status` and
 `resolve-delivery` require an existing current database and never initialize one.
 
 **Stop the gateway or live test before running these commands.** Only one gateway
@@ -245,6 +250,10 @@ time spent in the admission handler; increasing its timeout can delay later even
 
 ## Viant Steward connection recovery
 
+This section describes shared `oob_session` authentication. Individual `user_oauth`
+uses per-user sessions without integration-wide backend readiness; see
+[individual sign-in and recovery](user-auth.md#user-behavior-and-recovery).
+
 The Slack connection and backend readiness have separate lifecycles. A backend
 restart, temporary network failure or IdP outage does not terminate the gateway.
 No configuration switch or schema migration is needed for this behavior.
@@ -405,6 +414,11 @@ action, timestamp, time and risk confirmation, not an authenticated operator ID;
 filesystem access for SQLite, or database credentials and grants for MySQL,
 remain the administrative boundary for these operator commands.
 
+Resolution audit rows are append-only during normal operation. A future eligible
+full graph purge may remove them through the outgoing-message delete cascade;
+body redaction uses `UPDATE` and preserves the audit. No retention command or
+scheduled purge is implemented. See [retention dependencies](schema.md#future-retention-contract).
+
 The gateway rechecks the original author's current policy before sending or retrying a part.
 Policy denial produces `failed` with no POST. Unavailable metadata or rejected
 Slack credentials before sending leave the exact part `pending` and stop the
@@ -481,9 +495,11 @@ pacing and cooldowns. Once Agently confirms completion, progress moves to
 `delivering` while the response is prepared and sent, and reaches `completed`
 only after all response parts are confirmed delivered.
 
-Unlike the storage operator commands, `check-agently` contacts the IdP and Agently
-to create and validate an authentication session. It does not use gateway storage
-or Slack, and does not create/query a conversation. `run` independently connects
+Unlike the storage operator commands, `check-agently` for `oob_session` contacts
+the IdP and Agently to create and validate an authentication session. For
+`user_oauth`, it reports that individual browser sign-in is required without
+establishing a session. It does not use gateway storage or Slack, and does not
+create/query a conversation. For shared authentication, `run` independently connects
 Slack and recovers backend readiness, then executes admitted real queries and
 durable deliveries. Neither command
 connects directly to Agently's database. Agently retains control of its own storage.

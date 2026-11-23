@@ -267,3 +267,7 @@ func assertClosureLiveResult(t *testing.T, view *storage.Status, queries int64) 
 	}
 	t.Logf("LIVE_CLOSURE_RESULT closed_job=%d closed_root=%s local_followup=%d fresh_job=%d fresh_root=%s", closed.ID, closed.ThreadTS, followup.ID, fresh.ID, fresh.ThreadTS)
 }
+
+func (b *closureLiveBackend) ForIdentity(ctx context.Context, identity gateway.ExecutionIdentity) (gateway.AgentlyClient, error) {
+	return b.ForPrincipal(ctx, identity.PrincipalID)
+}

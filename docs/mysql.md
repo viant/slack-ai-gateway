@@ -120,14 +120,37 @@ rows are preserved. The gateway does not apply this upgrade during startup.
 SQLite uses the separate additive migration `002_runtime_indexes.sql`, applied
 by the existing explicit `migrate` command.
 
-The assignment schema requires a fresh database. This development change does
-not migrate the earlier four-table registry or other prerelease initial schemas.
-Directly reapplying a compatible initial DDL definition preserves data; an
-incompatible initial shape is rejected instead of being silently upgraded or
-reset. The explicit local `endly -t=init` workflow drops its database before
-applying that DDL, so it always starts fresh.
+Schema version 3 adds `integration.backend_identity_mode` with the default
+`shared`, plus `backend_user_session` and `backend_login_attempt`. Applying
+`script/mysql/schema_versioned.ddl` directly with the native MySQL client upgrades
+a compatible version-2 database without copying, deleting or renumbering its
+integration, conversation, job or delivery rows. Existing identity modes and
+account links are preserved. Compatible partial authentication additions are
+completed on reapplication; malformed layouts and future versions are rejected.
 
-The [six business tables](schema.md) use eight single-column foreign keys to
+Schema version 4 changes only two delete rules to `ON DELETE CASCADE`:
+`slack_outgoing_message.job_id` → `gateway_job.id`, and
+`slack_delivery_resolution.outgoing_message_id` → `slack_outgoing_message.id`.
+Explicitly reapplying the versioned DDL upgrades compatible older versions while
+preserving existing rows and IDs. Other foreign keys remain restrictive.
+SQLite applies the same two rules through the additive
+`003_leaf_delivery_cascade.sql` migration using the explicit `migrate` command.
+Its existing `001_initial.sql` and `002_runtime_indexes.sql` history is preserved;
+incompatible earlier initial-schema checksums are still rejected.
+
+Schema version 5 only renames `backend_user_session.session_ciphertext` to
+`session_value`. SQLite makes the same change through `004_session_value.sql`;
+the existing migration history stays unchanged. No session data is converted or
+invalidated. Individual sign-in stores the native Agently session ID directly
+and does not require an application session-encryption key.
+
+Stop the gateway before applying this DDL. Use direct DDL application when
+keeping existing data: **`endly -t=init` still drops and recreates its local
+database**. Fresh databases finish at version 5. Older renamed registries and
+incompatible prerelease initial shapes still require a separately prepared
+database; this upgrade does not convert them.
+
+The [eight business tables](schema.md) use eleven single-column foreign keys to
 stable parent IDs. `integration` records Slack app/workspace and backend/agent
 assignments, with a logical name and configuration-derived `active` flag. The
 gateway reconciles assignments at startup; replacing/removing one closes its old
@@ -171,6 +194,11 @@ preserving IDs, metadata and protocol context needed to continue old threads.
 It also supports full graph removal, which forgets the old backend conversation
 mapping and deduplication history. No retention configuration, scheduled cleanup
 or deletion command is implemented. See [retention preparation](schema.md#future-retention-contract).
+Body cleanup uses `UPDATE`, so it does not activate delete cascades. For an
+eligible full purge, the application first removes referencing login attempts
+and settled session publications, then deletes jobs; outgoing messages and their
+resolution audit rows are removed by the two leaf cascades. Bindings, integrations
+and account sessions still require separate eligibility checks and explicit deletion.
 
 Query and delivery authorization continues through the existing policy and
 original author/binding context. Terminal notices can use a still-authorized

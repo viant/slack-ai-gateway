@@ -59,6 +59,9 @@ func projectSession(a *sessionsread.SlackAgentSessionPublication) gateway.Gatewa
 		if live && (state == "needs_review" || j.BindingState == "needs_review" || bad > 0 || (state != "completed" && state != "rejected" && j.BackendObservedState == "waiting_for_user")) {
 			rank = 2
 		}
+		if live && state != "completed" && state != "rejected" && (reason == "authentication_required" || reason == "authentication_unavailable") {
+			rank = 2
+		}
 		if rank == 2 && reason == "backend_auth_or_identity_rejected" {
 			authRejected = true
 		}

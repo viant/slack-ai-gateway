@@ -219,3 +219,7 @@ func TestDMOnlyConfigurationCleanupUsesSDKAfterRestart(t *testing.T) {
 		t.Fatalf("SDK cleanup lifecycle incomplete: notices=%d closed_progress=%d processing=%d active=%d", notices, messageClosed, processing, active)
 	}
 }
+
+func (b *dmCleanupBackend) ForIdentity(ctx context.Context, identity gateway.ExecutionIdentity) (gateway.AgentlyClient, error) {
+	return b.ForPrincipal(ctx, identity.PrincipalID)
+}

@@ -323,6 +323,8 @@ func TestSenderHTTPContractAndClassification(t *testing.T) {
 func TestNativeMarkdownPayloadAndAccessibleFallback(t *testing.T) {
 	for _, text := range []string{
 		"# Heading\n\n**Bold** & [link](https://example.org) <@U123>\n\n```go\nfmt.Println(\"🙂\")\n```",
+		"Your question was not submitted. [Sign in to Viant Steward](http://127.0.0.1:9188/auth/agently/steward-dm/start?ticket=synthetic-ticket), then send it again.",
+		"[Sign in to Viant Steward](https://gateway.example.test/auth/agently/steward-dm/start?ticket=synthetic-ticket) to check your existing request. Your question will not be submitted again.",
 		strings.Repeat("&", gateway.MaxMarkdownCharacters),
 	} {
 		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

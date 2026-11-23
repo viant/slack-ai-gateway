@@ -16,6 +16,7 @@
 #define($_ = $ID<int64>(query/ID).Optional().WithPredicate(0,'equal','j','id'))
 #define($_ = $AppID<string>(query/AppID).Optional().WithPredicate(1,'equal','integration','slack_app_id'))
 #define($_ = $EventID<string>(query/EventID).Optional().WithPredicate(0,'equal','j','slack_event_id'))
+#define($_ = $AuthorID<string>(query/AuthorID).Optional().WithPredicate(0,'equal','j','slack_prompt_author_id'))
 #define($_ = $State<string>(query/State).Optional().WithPredicate(0,'equal','j','gateway_execution_state'))
 #define($_ = $WorkspaceID<string>(query/WorkspaceID).Optional().WithPredicate(1,'equal','integration','slack_workspace_id'))
 #define($_ = $ChannelID<string>(query/ChannelID).Optional().WithPredicate(0,'equal','j','slack_channel_id'))
@@ -25,7 +26,7 @@
 
 SELECT gateway_jobs.*, conversation_binding.*, slack_outgoing_messages.*, slack_delivery_resolutions.*,
        type(gateway_jobs,'GatewayJob'), required(gateway_jobs.slack_app_id), required(gateway_jobs.slack_workspace_id),
-       required(gateway_jobs.integration_name), required(gateway_jobs.integration_active), required(gateway_jobs.integration_principal_id),
+       required(gateway_jobs.integration_name), required(gateway_jobs.integration_active), required(gateway_jobs.integration_principal_id), required(gateway_jobs.integration_identity_mode),
        CAST(gateway_jobs.integration_active AS int), type(conversation_binding,'ConversationBinding'),
        CAST(gateway_jobs.earlier AS int), CAST(gateway_jobs.blocked AS int),
        type(slack_outgoing_messages,'SlackOutgoingMessage'), type(slack_delivery_resolutions,'SlackDeliveryResolution'),

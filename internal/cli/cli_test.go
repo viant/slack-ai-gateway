@@ -541,7 +541,7 @@ func TestMySQLValidationAndMigrationDoNotOpenStorage(t *testing.T) {
 }
 
 type operatorStore struct {
-	gateway.Store
+	storage.Store
 	snapshot *storage.Status
 	closed   bool
 	checked  bool
@@ -931,4 +931,12 @@ func TestCheckAgentlyValidatesSelectedBackendAndNamesBeforeLogin(t *testing.T) {
 			}
 		})
 	}
+}
+
+func (b *routedBackend) ForIdentity(ctx context.Context, identity gateway.ExecutionIdentity) (gateway.AgentlyClient, error) {
+	return b.ForPrincipal(ctx, identity.PrincipalID)
+}
+
+func (f unusedBackend) ForIdentity(ctx context.Context, identity gateway.ExecutionIdentity) (gateway.AgentlyClient, error) {
+	return f.ForPrincipal(ctx, identity.PrincipalID)
 }

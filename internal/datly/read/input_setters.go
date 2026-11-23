@@ -94,6 +94,17 @@ func (input *Input) SetEventID(value string) {
 	input.Has.EventID = true
 }
 
+func (input *Input) SetAuthorID(value string) {
+	if input == nil {
+		return
+	}
+	input.AuthorID = value
+	if input.Has == nil {
+		input.Has = &InputHas{}
+	}
+	input.Has.AuthorID = true
+}
+
 func (input *Input) SetState(value string) {
 	if input == nil {
 		return

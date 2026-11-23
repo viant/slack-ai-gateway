@@ -5,6 +5,7 @@ package workflow
 import (
 	"time"
 
+	"github.com/viant/slack-ai-gateway/internal/authstate"
 	"github.com/viant/slack-ai-gateway/internal/gateway"
 	"github.com/viant/slack-ai-gateway/internal/storage"
 	xdatly "github.com/viant/xdatly"
@@ -17,6 +18,11 @@ type Component struct {
 
 // Input is a trusted in-process command, never an HTTP or model-controlled body.
 type Input struct {
+	AuthRequest          authstate.RequireRequest
+	AuthSelector         authstate.Selector
+	AuthBrowserHash      string
+	AuthStateHash        string
+	AuthRevision         int64
 	Action               string
 	PhysicalThread       *gateway.PhysicalThreadKey
 	Scope                int64
@@ -43,6 +49,9 @@ type Input struct {
 }
 
 type Output struct {
+	UserSession          *authstate.Session
+	LoginAttempt         *authstate.Attempt
+	AuthThread           *gateway.PhysicalThreadKey
 	Inserted             bool
 	Duplicate            bool
 	ThreadClosed         bool

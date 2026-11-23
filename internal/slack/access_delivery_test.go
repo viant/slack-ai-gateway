@@ -235,3 +235,7 @@ func TestDisabledDMSenderRetainsPreparedUserPolicyWithoutPublishing(t *testing.T
 		}
 	}
 }
+
+func (b *dmAccessBackend) ForIdentity(ctx context.Context, identity gateway.ExecutionIdentity) (gateway.AgentlyClient, error) {
+	return b.ForPrincipal(ctx, identity.PrincipalID)
+}

@@ -247,3 +247,7 @@ func TestWorkerLatePolicyCannotReviveLocallyClosedQuestion(t *testing.T) {
 		t.Fatalf("late policy revived work: worked=%t calls=%d starts=%d refs=%d err=%v", worked, backend.calls, s.started, s.retained, err)
 	}
 }
+
+func (b *epochWorkerBackend) ForIdentity(ctx context.Context, identity ExecutionIdentity) (AgentlyClient, error) {
+	return b.ForPrincipal(ctx, identity.PrincipalID)
+}

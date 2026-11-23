@@ -16,6 +16,7 @@ type Input struct {
 	ID                       int64     `parameter:"ID,kind=query,in=ID,dataType=int64,required=false" predicate:"equal,j,id"`
 	AppID                    string    `parameter:"AppID,kind=query,in=AppID,dataType=string,required=false" predicate:"equal,group=1,integration,slack_app_id"`
 	EventID                  string    `parameter:"EventID,kind=query,in=EventID,dataType=string,required=false" predicate:"equal,j,slack_event_id"`
+	AuthorID                 string    `parameter:"AuthorID,kind=query,in=AuthorID,dataType=string,required=false" predicate:"equal,j,slack_prompt_author_id"`
 	State                    string    `parameter:"State,kind=query,in=State,dataType=string,required=false" predicate:"equal,j,gateway_execution_state"`
 	WorkspaceID              string    `parameter:"WorkspaceID,kind=query,in=WorkspaceID,dataType=string,required=false" predicate:"equal,group=1,integration,slack_workspace_id"`
 	ChannelID                string    `parameter:"ChannelID,kind=query,in=ChannelID,dataType=string,required=false" predicate:"equal,j,slack_channel_id"`
@@ -33,6 +34,7 @@ type InputHas struct {
 	ID                       bool
 	AppID                    bool
 	EventID                  bool
+	AuthorID                 bool
 	State                    bool
 	WorkspaceID              bool
 	ChannelID                bool

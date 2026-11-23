@@ -1,0 +1,1 @@
+SELECT r.id, r.backend_user_session_id, r.job_id, r.session_revision, r.login_ticket_hash, r.oauth_state_hash, r.browser_binding_hash, r.login_state, r.expires_at, r.created_at, r.updated_at FROM backend_login_attempt r WHERE $criteria.CompositeIn("r", $WriterKeys)

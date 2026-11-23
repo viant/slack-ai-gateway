@@ -6,7 +6,8 @@ Agently and protocol-only AG-UI backends can run in the same process. SQLite and
 MySQL use the same native Datly storage workflow.
 
 See the [complete multi-integration example](../examples/gateway.multi.example.yaml).
-Runtime configuration uses only `storage` plus `integrations[]`. The former
+Runtime connections use `storage` plus `integrations[]`, with optional root settings
+such as `oob_login_mode` and `user_auth`. The former
 single-integration syntax, its top-level connection/access fields and the earlier
 four-dictionary prerelease format are rejected. A single bot still uses a list
 with one complete entry; `default` remains a valid ordinary name, not an implicit
@@ -24,10 +25,12 @@ Each item in `integrations` has:
   `enabled` and complete user policies. Channel routing belongs here, not under
   `slack`. Exact `channel_overrides` replace complete channel rules, including
   routing/privacy and users. See [access policy](access-policy.md).
-- `backend`: `type`, execution connection, `principal_id`, authentication and
-  backend agent selector where needed. `type: agently` uses `base_url`, required
-  `agent_id`, and the existing `oob_session` credential resource. `type: agui`
-  uses `endpoint`, a local `principal_id`, and explicit `auth.mode: bearer` with a
+- `backend`: `type`, execution connection, authentication and backend agent selector
+  where needed. `type: agently` uses `base_url` and required `agent_id`.
+  Shared `oob_session` requires `principal_id` and an account credential resource;
+  individual `user_oauth` omits both, supports DMs only, and requires root
+  `user_auth` settings. See [individual sign-in and its known Core dependency](user-auth.md).
+  `type: agui` uses `endpoint`, a local `principal_id`, and explicit `auth.mode: bearer` with a
   Scy secret, or `auth.mode: none` on loopback. Generic AG-UI need not specify an
   Agently agent ID.
 
@@ -61,14 +64,15 @@ Storage-only operator commands may omit integrations without deactivating them.
 
 The `integration` table stores non-secret snapshots with an automatically
 assigned numeric `id`, logical `name`, `active`, Slack app/workspace, backend
-connection, backend agent selector and execution principal.
+connection, backend agent selector and identity mode. Shared assignments also
+record their configured execution principal.
 
 At startup the gateway validates the whole configuration, then reconciles it in
 one storage transaction before intake or execution workers start:
 
 - An unchanged, currently active assignment keeps its numeric ID.
-- A changed agent, backend, execution principal or Slack app/workspace creates a
-  new assignment. The previous row becomes inactive.
+- A changed agent, backend, identity mode, execution principal or Slack app/workspace
+  creates a new assignment. The previous row becomes inactive.
 - Removing a name deactivates its previous assignment.
 - Returning to an inactive historical assignment creates a new row rather than
   reviving old conversations.
@@ -144,7 +148,8 @@ access and presentation settings. `--integration NAME` selects a logical name;
 `--channel-id` reports the effective general/override/disabled rule for that
 candidate, even outside a general selected-channel list. `check-agently` checks the
 selected configured Agently entry, or all configured Agently entries when omitted.
-It does not submit a prompt.
+For `user_oauth`, it reports that individual browser sign-in is required without
+establishing a user session. It does not submit a prompt.
 
 `status --integration NAME` includes recorded history for that name, including
 inactive assignments. Diagnostics distinguish logical name, numeric assignment ID
@@ -154,9 +159,12 @@ An old uncertain delivery can be confirmed for audit; retrying an ordinary respo
 must not reactivate an inactive conversation. Stop the runtime before operator
 commands.
 
-Each active entry has its own backend readiness, access policy and lifecycle.
-A Slack connection or credential failure stops that integration while others
-continue. A common storage failure stops the process.
+Each active entry has its own access policy and lifecycle. Shared `oob_session`
+entries have integration-wide backend readiness; `user_oauth` resolves sessions
+per Slack user without an integration-wide backend readiness state. An individual
+user's missing session does not block other users. A Slack connection or credential
+failure stops that integration while others continue. A common storage failure
+stops the process.
 
 Work scheduling is shared by the process. Four admission-step slots and four
 separate outbound-step slots serve the configured integrations in rotation.

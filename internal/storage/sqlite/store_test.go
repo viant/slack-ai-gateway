@@ -110,8 +110,8 @@ func TestMigrations(t *testing.T) {
 			t.Fatalf("expected each migration once: got %d, want %d", n, len(list))
 		}
 		storetest.Must(t, fixtureDB(t, s).QueryRow("SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'").Scan(&n))
-		if n != 7 {
-			t.Fatalf("expected 7 tables, got %d", n)
+		if n != 9 {
+			t.Fatalf("expected 9 tables including authentication and migration metadata, got %d", n)
 		}
 		info, err := os.Stat(path)
 		storetest.Must(t, err)
@@ -123,7 +123,10 @@ func TestMigrations(t *testing.T) {
 		{"checksum", "UPDATE schema_migrations SET checksum='changed'"},
 		{"future_version", "UPDATE schema_migrations SET version=99 WHERE version=1"},
 		{"missing_table", "DROP TABLE slack_outgoing_message"},
+		{"missing_authentication_table", "DROP TABLE backend_login_attempt"},
 		{"missing_index", "DROP INDEX gateway_job_thread"},
+		{"missing_authentication_index", "DROP INDEX backend_login_attempt_expiry"},
+		{"missing_authentication_job_index", "DROP INDEX backend_login_attempt_job"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s := fixture(t).Store.(*scopedFixture)

@@ -110,11 +110,12 @@ execution ordering, observation and delivery share the normal durable storage pa
 See [request status](request-status.md) and [operations](operations.md).
 
 Access lists govern invocation, not app visibility in Slack's catalog/sidebar or
-who can read a channel answer. Every admitted author uses the integration's
-configured backend identity. For Agently it is `backend.principal_id`; there is
-no per-Slack-user backend login. Generic AG-UI uses its configured identity too.
-DM policy cannot select a different model/agent or grant backend tool permissions.
-See [the Agently contract](agently-contract.md).
+who can read a channel answer. With Agently `oob_session`, every admitted author
+uses the configured `backend.principal_id`. The optional `user_oauth` mode uses
+each DM user's verified Agently identity; it supports DMs only and retains a known
+Core dependency. See [individual sign-in](user-auth.md). Generic AG-UI uses its
+configured identity. DM policy cannot select a different model/agent or grant
+backend tool permissions. See [the Agently contract](agently-contract.md).
 
 ## Verify without changing access
 

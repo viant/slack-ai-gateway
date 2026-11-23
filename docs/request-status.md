@@ -45,6 +45,8 @@ Final conversation-closure messages omit elapsed time and are not refreshed.
 | `checking` | The current state cannot be confirmed; the existing request is checked without resubmission |
 | `backend_recovering` | Connection unavailable; existing submitted request will be checked without resubmission |
 | `backend_blocked` | Connection requires administrator attention; existing request will not be resubmitted |
+| `authentication_required` | The affected DM user must sign in; a durable authentication notice provides the link, including in native-only progress mode |
+| `authentication_unavailable` | The affected user's session cannot currently be verified; an existing submitted request remains under observation without resubmission |
 | `not_submitted` | Question finished locally during an outage; it will never execute automatically |
 | `delivering` | A completed backend response is being prepared, or final response parts still await delivery confirmation |
 | `completed` | Agently succeeded and every final part is delivered |
@@ -53,6 +55,8 @@ Final conversation-closure messages omit elapsed time and are not refreshed.
 | `needs_review` | Legacy state finalized by startup recovery; no automatic query replay |
 | `delivery_uncertain` | A final part is uncertain or permanently failed |
 | `conversation_closed` | Local handling ended; queued questions were not submitted; start a new thread |
+
+For individual authentication phases and recovery, see [individual sign-in](user-auth.md#user-behavior-and-recovery).
 
 Messages contain status and elapsed time only. Last confirmed facts and the
 start of uncertainty remain available in diagnostics. Heartbeats are not proof
@@ -190,8 +194,8 @@ never bypasses authorization. See [access policy](access-policy.md).
 | Valid `429` | Persist retry/cooldown across restart |
 | Slack authentication/metadata unavailable | Preserve work and stop safely |
 | Temporary Viant Steward/IdP failure | Keep Slack connected, recover authentication and observe started requests without replay |
-| Remote authentication/readiness refusal | Keep Slack connected; retry after 60–75 seconds or longer `Retry-After`, without replay |
-| Invalid local backend configuration/credential resource, confirmed identity mismatch or security failure | Keep Slack connected in `blocked`; administrator fixes the cause and restarts |
+| Shared `oob_session` authentication/readiness refusal | Keep Slack connected; retry after 60–75 seconds or longer `Retry-After`, without replay |
+| Shared `oob_session` invalid local backend configuration/credential resource, confirmed identity mismatch or security failure | Keep Slack connected in `blocked`; administrator fixes the cause and restarts |
 | New/unstarted question while backend unavailable | Persist a not-submitted reply; never run it automatically later |
 | Continuous uncertainty expired and final verification failed, or execution cannot safely continue | Atomically close local handling and queued work; direct the user to a new thread |
 

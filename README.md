@@ -2,7 +2,7 @@
 
 A Go service connecting Slack channels and opt-in direct messages to Agently or
 protocol-only AG-UI backends.
-Each Slack thread maps to a conversation under one configured execution identity.
+Each Slack thread maps to a conversation under its saved backend execution identity.
 Questions in a channel require a bot mention, including thread follow-ups. Direct
 messages use a separate access policy and do not require mentions.
 
@@ -18,23 +18,25 @@ separate implementation or require regenerating code. Schema installation and
 SQLite file preparation remain specific to the selected database.
 
 The [storage schema](docs/schema.md) groups execution and progress in one
-`gateway_job` table. Six business tables preserve routing, backend conversation
-identity, delivery history and native Slack publication metadata. Dates use UTC
-with millisecond precision. The schema is prepared for future content cleanup
+`gateway_job` table. Eight business tables preserve routing, backend conversation
+identity, delivery history, individual sign-in and native Slack publication
+metadata. Dates use UTC with millisecond precision. The schema is prepared for future content cleanup
 and whole-conversation removal; no retention schedule or cleanup command runs yet.
 
 ## Requirements
 
 - Go 1.26 or newer when building from source.
-- An Agently deployment with OOB/PKCE login, the configured agent and an account
-  permitted to use it, or a compatible AG-UI execution endpoint. Browser login and
-  arbitrary MFA flows are not implemented.
+- An Agently deployment with the configured agent and a permitted account, using
+  shared `oob_session` or individual `user_oauth` sign-in, or a compatible AG-UI
+  execution endpoint. Individual sign-in supports DMs only and has an
+  [unresolved Core dependency](docs/user-auth.md).
 - A Slack app installed in one workspace, with Socket Mode enabled.
 - SQLite storage, or a provisioned MySQL 8.0 database. Socket Mode is the supported transport.
 
-Users of each integration execute through its configured backend identity. Slack
-access rules do not provide separate per-user backend identities or hide responses
-from channel readers. Configure that identity's data and tool permissions accordingly.
+Shared-account integrations execute through their configured backend identity.
+Individual `user_oauth` integrations use each DM user's verified Agently identity.
+Slack access rules govern invocation; they do not grant backend data/tool permissions
+or hide responses from channel readers.
 
 ## Build release archives
 
@@ -72,6 +74,9 @@ reports `dev`. Cross-compilation verifies the target binary can be built; native
 runtime verification on the destination operating system remains separate.
 
 ## Setup
+
+The following setup uses a shared `oob_session` account. For individual DM sign-in,
+follow [individual Agently sign-in](docs/user-auth.md).
 
 1. Create/install the app using the [Slack manifest](examples/slack-app-manifest.yaml).
    Create an app-level token with `connections:write` and obtain the bot token.
@@ -121,7 +126,8 @@ one-shot diagnostic: it logs in and verifies the session identity and protected
 agent listing, without gateway storage, Slack or a conversation/query. It does
 not verify downstream tool permissions.
 
-`run` connects Slack and establishes the Viant Steward session independently.
+For `oob_session`, `run` connects Slack and establishes the Viant Steward session
+independently.
 Wait for both `slack_connection state=ready` and `agently_backend state=ready`
 before testing a new question. Temporary backend or IdP failures keep Slack
 connected while authentication recovers. Questions received before readiness or
@@ -130,9 +136,11 @@ run automatically after recovery. Started requests are observed using their
 original identifiers without submitting another prompt. Invalid configured
 secrets, configuration, storage or Slack setup still prevent normal startup. See
 [connection recovery](docs/operations.md#viant-steward-connection-recovery).
+Individual `user_oauth` sign-in has no integration-wide backend readiness; see
+[user behavior and recovery](docs/user-auth.md#user-behavior-and-recovery).
 
-The bot needs `app_mentions:read`, `chat:write` and `channels:read`. Private channels
-also need `groups:read`. Both `workspace_members_only` and
+Replies require `chat:write`. Channel support also needs `app_mentions:read` and
+`channels:read`; private channels need `groups:read`. Both `workspace_members_only` and
 `workspace_members_and_guests` require `users:read` to verify active local accounts.
 DM needs `im:read`,
 `im:history` and `message.im`. Reinstall the app after changing scopes. The manifest
@@ -219,6 +227,7 @@ through retries. See [response presentation](docs/response-presentation.md).
 | --- | --- |
 | [Access policy](docs/access-policy.md) | Channel/DM scopes, complete overrides and worked examples |
 | [Direct messages](docs/direct-messages.md) | Slack app setup and independent DM authorization |
+| [Individual sign-in](docs/user-auth.md) | Per-user Agently sessions, DM-only configuration and known Core dependency |
 | [Request status](docs/request-status.md) | Progress modes, timing and failure behavior |
 | [Response presentation](docs/response-presentation.md) | Answer modes and rich-content limitations |
 | [Operations](docs/operations.md) | Storage initialization, diagnostics and uncertain-delivery resolution |

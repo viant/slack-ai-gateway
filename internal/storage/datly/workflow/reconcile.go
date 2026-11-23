@@ -111,7 +111,7 @@ func (x *execution) closeInactive(ctx context.Context, previous, current []stora
 				if d.SlackDeliveryState != "pending" {
 					continue
 				}
-				if d.SlackMessageKind == gateway.DeliveryResponse || !available {
+				if d.SlackMessageKind == gateway.DeliveryResponse || d.SlackMessageKind == gateway.DeliveryAuthenticationNotice || !available {
 					p := &jw.SlackOutgoingMessage{}
 					p.SetId(d.Id)
 					p.SetSlackDeliveryState("failed")

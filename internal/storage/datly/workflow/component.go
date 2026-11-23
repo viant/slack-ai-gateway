@@ -3,6 +3,7 @@ package workflow
 import (
 	"context"
 	"fmt"
+	"strings"
 
 	dexec "github.com/viant/datly/exec"
 	rh "github.com/viant/datly/runtime/handler"
@@ -71,6 +72,9 @@ func (*Workflow) Exec(ctx context.Context, session handler.Session, in *Input, o
 			return gateway.ErrConflict
 		}
 		out.appID, out.workspaceID = identity.AppID, identity.WorkspaceID
+		if !identity.Active && strings.HasPrefix(in.Action, "auth_") {
+			return gateway.ErrConflict
+		}
 		if !identity.Active {
 			switch in.Action {
 			case "claim_job":
@@ -105,6 +109,8 @@ func (*Workflow) Exec(ctx context.Context, session handler.Session, in *Input, o
 
 func (x *execution) execute(ctx context.Context, in *Input, out *Output) error {
 	switch in.Action {
+	case "auth_session", "auth_job", "auth_require", "auth_attempt", "auth_claim", "auth_set_state", "auth_consume", "auth_finish", "auth_fail", "auth_required_session":
+		return x.authentication(ctx, in, out)
 	case "reconcile_integrations":
 		return x.reconcileIntegrations(ctx, in.Integrations, out)
 	case "existing_event":

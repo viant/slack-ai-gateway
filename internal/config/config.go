@@ -23,6 +23,7 @@ import (
 
 type Config struct {
 	OOBLoginMode agently.OOBLoginMode `yaml:"oob_login_mode"`
+	UserAuth     *UserAuthSettings    `yaml:"user_auth"`
 	Storage      Storage              `yaml:"storage"`
 	Transport    string               `yaml:"-"`
 	Access       *Access              `yaml:"-"`
@@ -269,10 +270,8 @@ func (c Config) ValidateRun() error {
 
 // ValidateAgently deliberately requires neither Slack nor storage configuration.
 func (c Config) ValidateAgently() error {
-	for _, value := range []string{c.Agently.AgentID, c.Agently.PrincipalID} {
-		if strings.TrimSpace(value) == "" {
-			return fmt.Errorf("Agently requires agent_id and principal_id")
-		}
+	if strings.TrimSpace(c.Agently.AgentID) == "" {
+		return fmt.Errorf("Agently requires agent_id")
 	}
 	u, err := url.Parse(c.Agently.BaseURL)
 	if err != nil || u.Hostname() == "" || (u.Scheme != "http" && u.Scheme != "https") || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
@@ -282,11 +281,20 @@ func (c Config) ValidateAgently() error {
 	if u.Scheme == "http" && u.Hostname() != "localhost" && (ip == nil || !ip.IsLoopback()) {
 		return fmt.Errorf("Agently requires HTTPS outside loopback")
 	}
-	if c.Agently.Auth.Mode != "oob_session" {
-		return fmt.Errorf("agently.auth.mode must explicitly be oob_session")
-	}
-	if c.Agently.Auth.Secret.Validate() != nil {
-		return fmt.Errorf("agently.auth.secret requires a resource URL")
+	switch c.Agently.Auth.Mode {
+	case "oob_session":
+		if strings.TrimSpace(c.Agently.PrincipalID) == "" {
+			return fmt.Errorf("oob_session requires principal_id")
+		}
+		if c.Agently.Auth.Secret.Validate() != nil {
+			return fmt.Errorf("agently.auth.secret requires a resource URL")
+		}
+	case "user_oauth":
+		if c.Agently.PrincipalID != "" || c.Agently.Auth.Secret != nil {
+			return fmt.Errorf("user_oauth does not accept principal_id or an account secret")
+		}
+	default:
+		return fmt.Errorf("agently.auth.mode must explicitly be oob_session or user_oauth")
 	}
 	return nil
 }
