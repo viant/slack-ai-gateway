@@ -298,7 +298,7 @@ type Store interface {
 	// CloseThread ends local handling of unresolved work and its queued questions.
 	// It returns true only when this invocation newly closed the physical thread.
 	CloseThread(context.Context, int64, string) (bool, error)
-	Reject(context.Context, int64, string) error
+	Reject(context.Context, int64, string, ...ReplyPart) error
 	ClaimDelivery(context.Context) (*SlackOutgoingMessage, error)
 	GetDeliveryContext(context.Context, SlackOutgoingMessage) (*DeliveryContext, error)
 	Delivered(context.Context, int64, string) error

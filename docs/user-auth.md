@@ -46,6 +46,13 @@ the existing database and filesystem access controls. The gateway keeps these
 values out of logs and operator diagnostics. Slack, MySQL and shared-account
 credential resources continue using the existing [secret configuration](secrets.md).
 
+`backend_user_session.slack_user_display_name` stores the Slack profile name
+observed at successful sign-in. The gateway uses the existing cached Slack
+directory, preferring `profile.display_name`, then `profile.real_name`, then
+`real_name`. Missing profile names or an unavailable profile lookup leave an
+empty label and do not prevent sign-in. The label is informational; Slack IDs
+and backend subjects remain the authority for access decisions.
+
 ## User behavior and recovery
 
 A permitted user without an available session receives a private sign-in link.
@@ -59,6 +66,22 @@ Slack recipient. Do not forward them. The confirmation page identifies the
 Slack user and integration being connected; browser binding does not independently
 authenticate the visitor to Slack. No matching by display name or email grants
 authority.
+
+If a user signs in with a different backend account and sends another question
+in an existing thread, the gateway rejects that new question and posts a private
+account-mismatch notice naming the original and current subjects. It uses the
+existing `conversation_binding.backend_principal_id` and linked-session subject,
+which are the login names for the configured IdP; it does not infer a login from
+a display name or email. Other providers may use opaque subjects.
+
+For example, a thread owned by `alice-login` cannot be continued by `bob-login`.
+The user can start a new Slack thread under `bob-login`, or sign in as
+`alice-login` and send another question in the original thread. Rejected
+questions are not replayed automatically. The rejection and its plain-text
+`authentication_notice` are recorded atomically without creating a login
+attempt or closing the binding. Normal Slack delivery ordering and cooldowns
+still apply; an earlier failed or uncertain answer does not block this account
+notice. Generic access denials do not disclose account identities.
 
 When authentication is lost after submission, the job remains associated with
 its original owner. The gateway requests sign-in and, after the same identity
@@ -100,6 +123,9 @@ intend to keep.
 The current schema uses `session_value`. MySQL schema version 5 and SQLite
 migration 004 only rename the earlier column; they do not convert or invalidate
 session data.
+MySQL schema version 6 and SQLite migration 005 add the optional
+`slack_user_display_name` label. Existing sessions and account identifiers are
+preserved, and old rows start with an empty label.
 
 Register the exact gateway callback in both Agently's allowed OAuth redirects
 and the existing IdP client registration. Browser clients need access to the

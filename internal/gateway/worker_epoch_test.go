@@ -58,7 +58,7 @@ func (s *epochWorkerStore) BeginQuery(ctx context.Context, _ int64) error {
 	s.started++
 	return nil
 }
-func (s *epochWorkerStore) Reject(_ context.Context, _ int64, reason string) error {
+func (s *epochWorkerStore) Reject(_ context.Context, _ int64, reason string, _ ...ReplyPart) error {
 	if s.rejected != "" {
 		return ErrBackendUnavailable
 	}

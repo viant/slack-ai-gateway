@@ -27,7 +27,7 @@ func (s *interruptedStore) GetBinding(context.Context, ThreadKey) (*Conversation
 	return nil, nil
 }
 func (s *interruptedStore) FailUnstarted(context.Context, string) error { s.sweeps++; return nil }
-func (s *interruptedStore) Reject(_ context.Context, id int64, _ string) error {
+func (s *interruptedStore) Reject(_ context.Context, id int64, _ string, _ ...ReplyPart) error {
 	s.rejected = id
 	return ErrBackendUnavailable
 }

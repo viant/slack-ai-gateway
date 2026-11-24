@@ -107,17 +107,22 @@ func TestAuthentication028DurableLifecycle(t *testing.T) {
 			if _, err = s.ConsumeLogin(ctx, strings.Repeat("f", 64), strings.Repeat("b", 64)); !errors.Is(err, authstate.ErrInvalidAttempt) {
 				t.Fatalf("callback replay allowed: %v", err)
 			}
-			if err = s.FinishLogin(ctx, a.ID, a.SessionRevision+1, "subject-alice", "raw-native-session-id"); !errors.Is(err, authstate.ErrInvalidAttempt) {
+			if err = s.FinishLogin(ctx, a.ID, a.SessionRevision+1, "subject-alice", "raw-native-session-id", "Slack Alice"); !errors.Is(err, authstate.ErrInvalidAttempt) {
 				t.Fatalf("stale session revision accepted: %v", err)
 			}
-			storetest.Must(t, s.FinishLogin(ctx, a.ID, a.SessionRevision, "subject-alice", "raw-native-session-id"))
+			storetest.Must(t, s.FinishLogin(ctx, a.ID, a.SessionRevision, "subject-alice", "raw-native-session-id", "Slack Alice"))
 			session, err := s.UserSession(ctx, "alice")
 			auth028Must(t, err)
-			if session == nil || session.State != "ready" || session.Revision != a.SessionRevision+1 || session.PrincipalID != "subject-alice" || session.SessionValue != "raw-native-session-id" {
+			if session == nil || session.State != "ready" || session.Revision != a.SessionRevision+1 || session.PrincipalID != "subject-alice" || session.SessionValue != "raw-native-session-id" || session.SlackUserDisplayName != "Slack Alice" {
 				t.Fatalf("session not saved atomically: %+v", session)
 			}
-			if err = s.FinishLogin(ctx, a.ID, a.SessionRevision, "subject-bob", "other"); !errors.Is(err, authstate.ErrInvalidAttempt) {
+			if err = s.FinishLogin(ctx, a.ID, a.SessionRevision, "subject-bob", "other", "Stale Name"); !errors.Is(err, authstate.ErrInvalidAttempt) {
 				t.Fatalf("completed callback replaced user: %v", err)
+			}
+			unchanged, err := s.UserSession(ctx, "alice")
+			auth028Must(t, err)
+			if unchanged.SlackUserDisplayName != "Slack Alice" {
+				t.Fatal("stale callback replaced Slack profile metadata")
 			}
 			// Check redaction while a usable raw credential is still persisted.
 			view, err := s.Status(ctx, 100)
@@ -200,7 +205,7 @@ func TestAuthentication028RunningWorkAndNoticeDeduplication(t *testing.T) {
 				t.Fatal("retry duplicated notice or restarted uncertainty")
 			}
 			a = auth028Exchange(t, s, a, "b")
-			storetest.Must(t, s.FinishLogin(ctx, a.ID, a.SessionRevision, "subject-alice", "protected"))
+			storetest.Must(t, s.FinishLogin(ctx, a.ID, a.SessionRevision, "subject-alice", "protected", ""))
 			storetest.Must(t, s.RecordObservation(ctx, j.ID, "completed", time.Now()))
 			storetest.Must(t, s.Complete(ctx, j.ID, j.GatewayRequestID, "answer", []gateway.ReplyPart{{Text: "answer", Format: gateway.ReplyPlain}}))
 			storetest.Must(t, db.QueryRow("SELECT COUNT(*) FROM slack_outgoing_message WHERE job_id=?", j.ID).Scan(&count))

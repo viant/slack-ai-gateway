@@ -19,7 +19,7 @@ func userSessionValue(row *ur.BackendUserSession) *authstate.Session {
 	if row == nil {
 		return nil
 	}
-	return &authstate.Session{ID: int64(row.Id), IntegrationID: int64(row.IntegrationId), SlackUserID: row.SlackUserId, PrincipalID: row.BackendPrincipalId, SessionValue: row.SessionValue, State: row.SessionState, Revision: int64(row.SessionRevision), CreatedAt: row.CreatedAt, UpdatedAt: row.UpdatedAt}
+	return &authstate.Session{ID: int64(row.Id), IntegrationID: int64(row.IntegrationId), SlackUserID: row.SlackUserId, SlackUserDisplayName: row.SlackUserDisplayName, PrincipalID: row.BackendPrincipalId, SessionValue: row.SessionValue, State: row.SessionState, Revision: int64(row.SessionRevision), CreatedAt: row.CreatedAt, UpdatedAt: row.UpdatedAt}
 }
 
 func (x *execution) userSession(ctx context.Context, id int64, user string) (*authstate.Session, error) {
@@ -199,6 +199,7 @@ func (x *execution) authentication(ctx context.Context, in *Input, out *Output) 
 			s := &uw.BackendUserSession{}
 			s.SetId(int(a.SessionID))
 			s.SetBackendPrincipalId(in.Principal)
+			s.SetSlackUserDisplayName(in.SlackUserDisplayName)
 			s.SetSessionValue(in.Text)
 			s.SetSessionState("ready")
 			s.SetSessionRevision(int(a.SessionRevision + 1))

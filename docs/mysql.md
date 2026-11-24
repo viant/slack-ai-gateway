@@ -64,6 +64,13 @@ schema explicitly and configure the gateway's DSN for that database. The gateway
 `run`, `status` and `resolve-delivery` commands do not create, migrate or repair a
 MySQL schema and do not check its version. `migrate` supports SQLite only.
 
+Schema version 6 adds `backend_user_session.slack_user_display_name` as
+unindexed `TEXT NOT NULL DEFAULT ('')`. Applying the current versioned DDL to a
+compatible existing database adds only the missing field, preserves sessions
+and can be repeated. Apply it explicitly before starting this gateway version;
+do not use the destructive E2E initializer for an in-place update.
+The previous version-5 DDL rejects a database already marked version 6.
+
 ## Configure the gateway
 
 Replace the entire `storage` section in the existing runtime configuration:
@@ -146,7 +153,7 @@ and does not require an application session-encryption key.
 
 Stop the gateway before applying this DDL. Use direct DDL application when
 keeping existing data: **`endly -t=init` still drops and recreates its local
-database**. Fresh databases finish at version 5. Older renamed registries and
+database**. Fresh databases finish at version 6. Older renamed registries and
 incompatible prerelease initial shapes still require a separately prepared
 database; this upgrade does not convert them.
 

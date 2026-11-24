@@ -8,41 +8,44 @@ import (
 
 // BackendUserSession is generated canonical view metadata for writer.
 type BackendUserSession struct {
-	Id                 int                    `sqlx:"id,required=true,primaryKey=true,autoincrement=true"`
-	IntegrationId      int                    `sqlx:"integration_id,refTable=integration,refColumn=id,required=true"`
-	SlackUserId        string                 `sqlx:"slack_user_id,required=true"`
-	BackendPrincipalId string                 `sqlx:"backend_principal_id,required=true"`
-	SessionValue       string                 `sqlx:"session_value,required=true"`
-	SessionState       string                 `sqlx:"session_state,required=true"`
-	SessionRevision    int                    `sqlx:"session_revision,required=true"`
-	CreatedAt          time.Time              `sqlx:"created_at,required=true"`
-	UpdatedAt          time.Time              `sqlx:"updated_at,required=true"`
-	Has                *BackendUserSessionHas `diff:"-" format:"-" json:"-" setMarker:"true" sqlx:"-" typeName:"BackendUserSessionHas"`
+	Id                   int                    `sqlx:"id,required=true,primaryKey=true,autoincrement=true"`
+	IntegrationId        int                    `sqlx:"integration_id,refTable=integration,refColumn=id,required=true"`
+	SlackUserId          string                 `sqlx:"slack_user_id,required=true"`
+	SlackUserDisplayName string                 `sqlx:"slack_user_display_name,required=true"`
+	BackendPrincipalId   string                 `sqlx:"backend_principal_id,required=true"`
+	SessionValue         string                 `sqlx:"session_value,required=true"`
+	SessionState         string                 `sqlx:"session_state,required=true"`
+	SessionRevision      int                    `sqlx:"session_revision,required=true"`
+	CreatedAt            time.Time              `sqlx:"created_at,required=true"`
+	UpdatedAt            time.Time              `sqlx:"updated_at,required=true"`
+	Has                  *BackendUserSessionHas `diff:"-" format:"-" json:"-" setMarker:"true" sqlx:"-" typeName:"BackendUserSessionHas"`
 }
 
 type BackendUserSessionHas struct {
-	Id                 bool
-	IntegrationId      bool
-	SlackUserId        bool
-	BackendPrincipalId bool
-	SessionValue       bool
-	SessionState       bool
-	SessionRevision    bool
-	CreatedAt          bool
-	UpdatedAt          bool
+	Id                   bool
+	IntegrationId        bool
+	SlackUserId          bool
+	SlackUserDisplayName bool
+	BackendPrincipalId   bool
+	SessionValue         bool
+	SessionState         bool
+	SessionRevision      bool
+	CreatedAt            bool
+	UpdatedAt            bool
 }
 
 // CurrentWriterView is generated canonical view metadata for writer.
 type CurrentWriterView struct {
-	Id                 int       `json:"id" sqlx:"id,required=true,primaryKey=true,autoincrement=true"`
-	IntegrationId      int       `json:"integrationId" sqlx:"integration_id,refTable=integration,refColumn=id,required=true"`
-	SlackUserId        string    `json:"slackUserId" sqlx:"slack_user_id,required=true"`
-	BackendPrincipalId string    `json:"backendPrincipalId" sqlx:"backend_principal_id,required=true"`
-	SessionValue       string    `json:"sessionValue" sqlx:"session_value,required=true"`
-	SessionState       string    `json:"sessionState" sqlx:"session_state,required=true"`
-	SessionRevision    int       `json:"sessionRevision" sqlx:"session_revision,required=true"`
-	CreatedAt          time.Time `json:"createdAt" sqlx:"created_at,required=true"`
-	UpdatedAt          time.Time `json:"updatedAt" sqlx:"updated_at,required=true"`
+	Id                   int       `json:"id" sqlx:"id,required=true,primaryKey=true,autoincrement=true"`
+	IntegrationId        int       `json:"integrationId" sqlx:"integration_id,refTable=integration,refColumn=id,required=true"`
+	SlackUserId          string    `json:"slackUserId" sqlx:"slack_user_id,required=true"`
+	SlackUserDisplayName string    `json:"slackUserDisplayName" sqlx:"slack_user_display_name,required=true"`
+	BackendPrincipalId   string    `json:"backendPrincipalId" sqlx:"backend_principal_id,required=true"`
+	SessionValue         string    `json:"sessionValue" sqlx:"session_value,required=true"`
+	SessionState         string    `json:"sessionState" sqlx:"session_state,required=true"`
+	SessionRevision      int       `json:"sessionRevision" sqlx:"session_revision,required=true"`
+	CreatedAt            time.Time `json:"createdAt" sqlx:"created_at,required=true"`
+	UpdatedAt            time.Time `json:"updatedAt" sqlx:"updated_at,required=true"`
 }
 
 type WriterKeysRow struct {

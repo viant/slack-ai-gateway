@@ -8,13 +8,14 @@ import (
 
 // BackendUserSession is generated canonical view metadata for reader.
 type BackendUserSession struct {
-	Id                 int       `json:"id" sqlx:"id,required=true,primaryKey=true,autoincrement=true"`
-	IntegrationId      int       `json:"integrationId" sqlx:"integration_id,refTable=integration,refColumn=id,required=true"`
-	SlackUserId        string    `json:"slackUserId" sqlx:"slack_user_id,required=true"`
-	BackendPrincipalId string    `json:"backendPrincipalId" sqlx:"backend_principal_id,required=true"`
-	SessionValue       string    `json:"sessionValue" sqlx:"session_value,required=true"`
-	SessionState       string    `json:"sessionState" sqlx:"session_state,required=true"`
-	SessionRevision    int       `json:"sessionRevision" sqlx:"session_revision,required=true"`
-	CreatedAt          time.Time `json:"createdAt" sqlx:"created_at,required=true"`
-	UpdatedAt          time.Time `json:"updatedAt" sqlx:"updated_at,required=true"`
+	Id                   int       `json:"id" sqlx:"id,required=true,primaryKey=true,autoincrement=true"`
+	IntegrationId        int       `json:"integrationId" sqlx:"integration_id,refTable=integration,refColumn=id,required=true"`
+	SlackUserId          string    `json:"slackUserId" sqlx:"slack_user_id,required=true"`
+	SlackUserDisplayName string    `json:"slackUserDisplayName" sqlx:"slack_user_display_name,required=true"`
+	BackendPrincipalId   string    `json:"backendPrincipalId" sqlx:"backend_principal_id,required=true"`
+	SessionValue         string    `json:"sessionValue" sqlx:"session_value,required=true"`
+	SessionState         string    `json:"sessionState" sqlx:"session_state,required=true"`
+	SessionRevision      int       `json:"sessionRevision" sqlx:"session_revision,required=true"`
+	CreatedAt            time.Time `json:"createdAt" sqlx:"created_at,required=true"`
+	UpdatedAt            time.Time `json:"updatedAt" sqlx:"updated_at,required=true"`
 }

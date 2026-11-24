@@ -36,6 +36,16 @@ func (entity *BackendUserSession) SetSlackUserId(value string) {
 	}
 	entity.Has.SlackUserId = true
 }
+func (entity *BackendUserSession) GetSlackUserDisplayName() string {
+	return entity.SlackUserDisplayName
+}
+func (entity *BackendUserSession) SetSlackUserDisplayName(value string) {
+	entity.SlackUserDisplayName = value
+	if entity.Has == nil {
+		entity.Has = &BackendUserSessionHas{}
+	}
+	entity.Has.SlackUserDisplayName = true
+}
 func (entity *BackendUserSession) GetBackendPrincipalId() string {
 	return entity.BackendPrincipalId
 }

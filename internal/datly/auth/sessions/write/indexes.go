@@ -151,6 +151,52 @@ func (index WriterHandlerCurrentWriterGroupedBySlackUserId) Has(key string) bool
 	_, ok := index[key]
 	return ok
 }
+func WriterHandlerCurrentWriterIndexBySlackUserDisplayNameKey(value *CurrentWriterView) (string, bool) {
+	var zero string
+	if value == nil {
+		return zero, false
+	}
+	return value.SlackUserDisplayName, true
+}
+
+type WriterHandlerCurrentWriterIndexedBySlackUserDisplayName map[string]*CurrentWriterView
+
+func (rows WriterHandlerCurrentWriterSlice) IndexBySlackUserDisplayName() (WriterHandlerCurrentWriterIndexedBySlackUserDisplayName, error) {
+	result := make(WriterHandlerCurrentWriterIndexedBySlackUserDisplayName)
+	for _, row := range rows {
+		key, ok := WriterHandlerCurrentWriterIndexBySlackUserDisplayNameKey(row)
+		if !ok {
+			continue
+		}
+		if _, exists := result[key]; exists {
+			return nil, fmt.Errorf("ambiguous application index WriterHandlerCurrentWriterSlice.IndexBySlackUserDisplayName")
+		}
+		result[key] = row
+	}
+	return result, nil
+}
+func (index WriterHandlerCurrentWriterIndexedBySlackUserDisplayName) Has(key string) bool {
+	_, ok := index[key]
+	return ok
+}
+
+type WriterHandlerCurrentWriterGroupedBySlackUserDisplayName map[string][]*CurrentWriterView
+
+func (rows WriterHandlerCurrentWriterSlice) GroupBySlackUserDisplayName() WriterHandlerCurrentWriterGroupedBySlackUserDisplayName {
+	result := make(WriterHandlerCurrentWriterGroupedBySlackUserDisplayName)
+	for _, row := range rows {
+		key, ok := WriterHandlerCurrentWriterIndexBySlackUserDisplayNameKey(row)
+		if !ok {
+			continue
+		}
+		result[key] = append(result[key], row)
+	}
+	return result
+}
+func (index WriterHandlerCurrentWriterGroupedBySlackUserDisplayName) Has(key string) bool {
+	_, ok := index[key]
+	return ok
+}
 func WriterHandlerCurrentWriterIndexByBackendPrincipalIdKey(value *CurrentWriterView) (string, bool) {
 	var zero string
 	if value == nil {
@@ -504,6 +550,9 @@ func BuildWriterHandlerReadIndexes(ctx context.Context, input *Input) (*WriterHa
 			}
 			if (xshape.Runtime{}).IsNil(loaded) || !loaded.Has("SlackUserId") {
 				return nil, fmt.Errorf("application index field was not loaded: CurrentWriter.SlackUserId")
+			}
+			if (xshape.Runtime{}).IsNil(loaded) || !loaded.Has("SlackUserDisplayName") {
+				return nil, fmt.Errorf("application index field was not loaded: CurrentWriter.SlackUserDisplayName")
 			}
 			if (xshape.Runtime{}).IsNil(loaded) || !loaded.Has("BackendPrincipalId") {
 				return nil, fmt.Errorf("application index field was not loaded: CurrentWriter.BackendPrincipalId")

@@ -3,6 +3,8 @@ package gateway
 import (
 	"context"
 	"errors"
+	"fmt"
+	"strings"
 	"testing"
 	"time"
 )
@@ -13,6 +15,8 @@ type userWorkerStore028 struct {
 	binding                   *ConversationBinding
 	binds, queries, completes int
 	closed                    string
+	rejected                  string
+	notice                    []ReplyPart
 }
 
 func (s *userWorkerStore028) ClaimJob(context.Context) (*GatewayJob, error) { return s.job, nil }
@@ -27,6 +31,10 @@ func (s *userWorkerStore028) BindJob(_ context.Context, _ int64, d Decision) (*C
 	return s.binding, nil
 }
 func (s *userWorkerStore028) BeginQuery(context.Context, int64) error { s.queries++; return nil }
+func (s *userWorkerStore028) Reject(_ context.Context, _ int64, reason string, parts ...ReplyPart) error {
+	s.rejected, s.notice = reason, parts
+	return nil
+}
 func (s *userWorkerStore028) Complete(context.Context, int64, string, string, []ReplyPart, ...ProtocolSnapshot) error {
 	s.completes++
 	return nil
@@ -157,5 +165,72 @@ func TestUserWorkerConfirmedIdentityDenialClosesOnlyTheThread(t *testing.T) {
 	}
 	if s.closed != "policy_denied" || b.readCount != 1 || b.queryCount != 0 || len(a.required) != 0 || s.completes != 0 {
 		t.Fatal("confirmed identity denial was retried, replayed or treated as missing login")
+	}
+}
+
+func TestUserWorkerAccountMismatchRejectsOnlyUnsubmittedPrompt(t *testing.T) {
+	for _, atClient := range []bool{false, true} {
+		t.Run(fmt.Sprintf("client=%t", atClient), func(t *testing.T) {
+			w, s, b, a := workerUserFixture028(t)
+			if atClient {
+				b.err = &BackendAccountMismatchError{ExpectedPrincipalID: "backend-alice", ActualPrincipalID: "backend-other"}
+				// This failure must occur while obtaining the client, before Query.
+				w.Clients = mismatchClientFactory{err: b.err}
+			} else {
+				a.principals["alice"] = "backend-other"
+			}
+			if _, err := w.Step(context.Background()); err != nil {
+				t.Fatal(err)
+			}
+			if s.rejected != BackendAccountMismatchReason || len(s.notice) != 1 || s.notice[0].Format != ReplyPlain || !strings.Contains(s.notice[0].Text, "backend-alice") || !strings.Contains(s.notice[0].Text, "backend-other") {
+				t.Fatal("account mismatch lost its independent explanation")
+			}
+			if s.closed != "" || b.queryCount != 0 || b.createCount != 0 || len(a.required) != 0 || s.binding.PrincipalID != "backend-alice" {
+				t.Fatal("account mismatch changed the conversation or submitted work")
+			}
+			// A later prompt under the original account may reuse the binding.
+			w.Clients = b
+			b.err = nil
+			a.principals["alice"] = "backend-alice"
+			next := *s.job
+			next.ID++
+			next.GatewayRequestID = "next-request"
+			s.job = &next
+			if _, err := w.Step(context.Background()); err != nil {
+				t.Fatal(err)
+			}
+			if b.queryCount != 1 || s.completes != 1 {
+				t.Fatal("returning to the original account could not continue")
+			}
+		})
+	}
+}
+
+type mismatchClientFactory struct{ err error }
+
+func (f mismatchClientFactory) ForIdentity(context.Context, ExecutionIdentity) (AgentlyClient, error) {
+	return nil, f.err
+}
+
+func TestUserWorkerGenericDenialDoesNotDiscloseAccounts(t *testing.T) {
+	w, s, b, a := workerUserFixture028(t)
+	a.errors["alice"] = ErrDenied
+	if _, err := w.Step(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if s.rejected != "policy_denied" || len(s.notice) != 0 || b.queryCount != 0 {
+		t.Fatal("generic denial disclosed account information")
+	}
+}
+
+func TestUserWorkerSubmittedAccountMismatchKeepsExistingClosurePolicy(t *testing.T) {
+	w, s, b, a := workerUserFixture028(t)
+	s.job.BackendSubmissionStartedAt = time.Now().Add(-time.Minute)
+	a.principals["alice"] = "backend-other"
+	if _, err := w.Step(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if s.closed != "policy_denied" || s.rejected != "" || len(s.notice) != 0 || b.queryCount != 0 {
+		t.Fatal("submitted work was treated as a new unsent prompt")
 	}
 }

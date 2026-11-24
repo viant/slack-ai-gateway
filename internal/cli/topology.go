@@ -269,7 +269,7 @@ func runTopology(ctx context.Context, c config.Config, root storage.Store, out i
 				return err
 			}
 			authentication, err := userauth.New(userauth.Options{IntegrationName: integration.Name, IntegrationID: identity.ID, PublicURL: c.UserAuth.PublicURL,
-				Store: scope, Broker: broker})
+				WorkspaceID: route.WorkspaceID, Directory: directory, Store: scope, Broker: broker})
 			if err != nil {
 				return err
 			}

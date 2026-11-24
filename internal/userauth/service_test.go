@@ -138,7 +138,7 @@ func (m *memoryStore) ConsumeLogin(_ context.Context, state, browser string) (*a
 	}
 	return nil, authstate.ErrInvalidAttempt
 }
-func (m *memoryStore) FinishLogin(_ context.Context, id, revision int64, principal, sessionValue string) error {
+func (m *memoryStore) FinishLogin(_ context.Context, id, revision int64, principal, sessionValue, slackUserDisplayName string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	a, err := m.valid(id, "exchanging")
@@ -150,6 +150,7 @@ func (m *memoryStore) FinishLogin(_ context.Context, id, revision int64, princip
 		return authstate.ErrInvalidAttempt
 	}
 	row.PrincipalID = principal
+	row.SlackUserDisplayName = slackUserDisplayName
 	row.SessionValue = sessionValue
 	row.State = "ready"
 	row.Revision++
@@ -729,6 +730,58 @@ func TestUnavailableDoesNotCreateLoginAttempt(t *testing.T) {
 	}
 	if len(store.attempts) != 0 || len(store.requests) != 1 || store.requests[0].Reason != "authentication_unavailable" || store.requests[0].TicketHash != "" {
 		t.Fatal("transient availability triggered login")
+	}
+}
+
+type loginProfileDirectory struct {
+	gateway.SlackDirectory
+	name, workspace, user string
+	err                   error
+	calls                 int
+}
+
+func (d *loginProfileDirectory) User(_ context.Context, workspace, user string) (gateway.UserInfo, error) {
+	d.workspace, d.user = workspace, user
+	d.calls++
+	return gateway.UserInfo{WorkspaceID: workspace, ID: user, DisplayName: d.name}, d.err
+}
+
+func TestLoginStoresOptionalOriginalSlackProfile(t *testing.T) {
+	for _, test := range []struct {
+		name string
+		err  error
+	}{
+		{name: "Slack Alice 🙂"},
+		{},
+		{err: gateway.ErrMetadataUnavailable},
+	} {
+		t.Run(fmt.Sprintf("name=%q/error=%t", test.name, test.err != nil), func(t *testing.T) {
+			store := newMemoryStore()
+			service := testService(t, store, newCoreFixture(t))
+			directory := &loginProfileDirectory{name: test.name, err: test.err}
+			service.options.Directory, service.options.WorkspaceID = directory, "T-original"
+			flow := beginFlow(t, service, store, "alice", 1)
+			if flow.callback(t, flow.state, "code-"+flow.state).Code != http.StatusOK {
+				t.Fatal("optional Slack profile prevented login")
+			}
+			row, err := store.UserSession(context.Background(), "alice")
+			if err != nil || row == nil || row.State != "ready" || row.SlackUserDisplayName != test.name {
+				t.Fatal("login did not publish the original Slack profile")
+			}
+			if directory.calls != 1 || directory.workspace != "T-original" || directory.user != "alice" {
+				t.Fatal("profile lookup used a different Slack identity")
+			}
+			// A later successful login can clear an unavailable/empty label.
+			directory.name, directory.err = "", nil
+			second := beginFlow(t, service, store, "alice", 2)
+			if second.callback(t, second.state, "code-"+second.state).Code != http.StatusOK {
+				t.Fatal("second login failed")
+			}
+			row, err = store.UserSession(context.Background(), "alice")
+			if err != nil || row.SlackUserDisplayName != "" {
+				t.Fatal("empty profile did not replace the earlier label")
+			}
+		})
 	}
 }
 

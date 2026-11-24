@@ -58,7 +58,9 @@ func TestUserPolicyUsesOriginalSlackIdentityAndBoundBackendSubject(t *testing.T)
 		t.Fatalf("wrong credential namespace: %+v", got)
 	}
 	auth.principals["alice"] = "different-account"
-	if _, err := p.Authorize(context.Background(), m, binding); !errors.Is(err, ErrDenied) {
+	_, err = p.Authorize(context.Background(), m, binding)
+	var mismatch *BackendAccountMismatchError
+	if !errors.Is(err, ErrDenied) || !errors.As(err, &mismatch) || mismatch.ExpectedPrincipalID != "backend-shared" || mismatch.ActualPrincipalID != "different-account" {
 		t.Fatalf("changed account took over thread: %v", err)
 	}
 	// The same backend subject never makes another Slack author the owner.

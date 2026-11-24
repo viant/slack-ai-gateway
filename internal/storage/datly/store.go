@@ -339,8 +339,8 @@ func (s *Store) CloseThread(ctx context.Context, id int64, reason string) (bool,
 	}
 	return out.ThreadClosed, nil
 }
-func (s *Store) Reject(ctx context.Context, id int64, text string) error {
-	return s.apply(ctx, &workflow.Input{Action: "reject", ID: id, Text: text})
+func (s *Store) Reject(ctx context.Context, id int64, text string, parts ...gateway.ReplyPart) error {
+	return s.apply(ctx, &workflow.Input{Action: "reject", ID: id, Text: text, Parts: parts})
 }
 func (s *Store) Delivered(ctx context.Context, id int64, text string) error {
 	return s.apply(ctx, &workflow.Input{Action: "delivered", ID: id, Text: text})

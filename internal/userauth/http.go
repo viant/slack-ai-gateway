@@ -225,6 +225,12 @@ func (s *Service) callback(w http.ResponseWriter, r *http.Request) {
 		s.page(w, http.StatusBadRequest, "A newer sign-in replaced this attempt. Return to Slack or request a new link.")
 		return
 	}
+	displayName := ""
+	if s.options.Directory != nil {
+		if profile, profileErr := s.options.Directory.User(r.Context(), s.options.WorkspaceID, user); profileErr == nil {
+			displayName = profile.DisplayName
+		}
+	}
 	publication, err := s.beginPublication(r.Context(), user, a.SessionRevision)
 	if err != nil {
 		s.fail(r.Context(), a.ID)
@@ -233,7 +239,7 @@ func (s *Service) callback(w http.ResponseWriter, r *http.Request) {
 	}
 	var published *cachedSession
 	defer func() { s.finishPublication(user, publication, published) }()
-	if err = s.options.Store.FinishLogin(r.Context(), a.ID, a.SessionRevision, native.Principal, native.ID); err != nil {
+	if err = s.options.Store.FinishLogin(r.Context(), a.ID, a.SessionRevision, native.Principal, native.ID, displayName); err != nil {
 		s.fail(r.Context(), a.ID)
 		// A failed CAS may have a newer durable winner. Restore that winner
 		// through Core rather than re-enabling a stale cached credential.

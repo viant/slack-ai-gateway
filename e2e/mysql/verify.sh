@@ -50,6 +50,7 @@ assert_leaf_cascades() {
 assert_session_value() {
   [ "$(sql "SELECT COUNT(*) FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name='backend_user_session' AND column_name='session_value' AND data_type='longtext' AND is_nullable='NO'")" = 1 ]
   [ "$(sql "SELECT COUNT(*) FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name='backend_user_session' AND column_name='session_ciphertext'")" = 0 ]
+  [ "$(sql "SELECT COUNT(*) FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name='backend_user_session' AND column_name='slack_user_display_name' AND data_type='text' AND is_nullable='NO'")" = 1 ]
 }
 business_checksum() {
   sql 'CHECKSUM TABLE integration,conversation_binding,gateway_job,slack_outgoing_message,slack_delivery_resolution,slack_agent_session_publication,backend_user_session,backend_login_attempt EXTENDED'
@@ -59,7 +60,7 @@ auto_increment_values() {
 }
 
 load_schema
-[ "$(sql 'SELECT get_schema_version()')" = 5 ]
+[ "$(sql 'SELECT get_schema_version()')" = 6 ]
 assert_runtime_indexes
 assert_leaf_cascades
 assert_session_value
@@ -131,6 +132,7 @@ reject "INSERT INTO slack_agent_session_publication(initial_integration_id,slack
 # Version 3 adds individual authentication storage; loading reaches the current version.
 # Version 4 changes only the two owned delivery leaf delete rules to CASCADE.
 # Version 5 renames the native session value column without rewriting rows.
+# Version 6 adds optional Slack display metadata without changing account identity.
 [ "$(docker inspect --format '{{ index .Config.Labels "com.viant.slack-ai-gateway.e2e" }}' "$container")" = schema-test ]
 before_upgrade=$(business_checksum)
 before_auto_increment=$(auto_increment_values)
@@ -138,7 +140,7 @@ sql 'DROP INDEX gateway_job_state ON gateway_job; DROP INDEX slack_agent_session
 [ "$(sql 'SELECT get_schema_version()')" = 1 ]
 [ "$(sql "SELECT COUNT(*) FROM information_schema.statistics WHERE table_schema=DATABASE() AND index_name IN ('gateway_job_state','slack_agent_session_publication_cooldown')")" = 0 ]
 load_schema
-[ "$(sql 'SELECT get_schema_version()')" = 5 ]
+[ "$(sql 'SELECT get_schema_version()')" = 6 ]
 assert_runtime_indexes
 assert_leaf_cascades
 assert_session_value
@@ -147,7 +149,7 @@ assert_session_value
 [ "$(sql "SELECT id=1 AND prompt_text=REPEAT('Unicode 😀 ',10000) AND gateway_request_id=REPEAT('r',255) FROM gateway_job WHERE slack_event_id='E1'")" = 1 ]
 [ "$(sql "SELECT id=1 AND slack_message_text=REPEAT('😀',12000) FROM slack_outgoing_message WHERE job_id=1 AND slack_message_index=0")" = 1 ]
 load_schema
-[ "$(sql 'SELECT get_schema_version()')" = 5 ]
+[ "$(sql 'SELECT get_schema_version()')" = 6 ]
 assert_runtime_indexes
 assert_leaf_cascades
 assert_session_value

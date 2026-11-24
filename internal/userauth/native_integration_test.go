@@ -154,7 +154,7 @@ func TestIndividualLoginThroughNativeCoreAndDurableGatewayRestart(t *testing.T) 
 	storetest.Must(t, err)
 	scope := root.Scope(identities[0].ID)
 	makeService := func() *userauth.Service {
-		s, err := userauth.New(userauth.Options{IntegrationName: "personal", IntegrationID: identities[0].ID, PublicURL: web.URL, Store: scope, Broker: broker})
+		s, err := userauth.New(userauth.Options{IntegrationName: "personal", IntegrationID: identities[0].ID, PublicURL: web.URL, WorkspaceID: "T", Directory: nativeLoginDirectory{}, Store: scope, Broker: broker})
 		storetest.Must(t, err)
 		return s
 	}
@@ -257,6 +257,11 @@ func TestIndividualLoginThroughNativeCoreAndDurableGatewayRestart(t *testing.T) 
 		if actual != subject {
 			t.Fatal("restart mixed user sessions")
 		}
+		row, err := scope.UserSession(ctx, "U_"+subject)
+		storetest.Must(t, err)
+		if row.SlackUserDisplayName != "Shared Slack Name" {
+			t.Fatal("restart lost or mixed Slack display names")
+		}
 		client, err := service.ForIdentity(ctx, gateway.ExecutionIdentity{PrincipalID: subject, SlackUserID: "U_" + subject})
 		storetest.Must(t, err)
 		id, err := client.CreateConversation(ctx, "steward")
@@ -268,4 +273,10 @@ func TestIndividualLoginThroughNativeCoreAndDurableGatewayRestart(t *testing.T) 
 	if createCalls.Load() != 2 {
 		t.Fatal("unexpected number of explicit backend calls")
 	}
+}
+
+type nativeLoginDirectory struct{ gateway.SlackDirectory }
+
+func (nativeLoginDirectory) User(_ context.Context, workspace, user string) (gateway.UserInfo, error) {
+	return gateway.UserInfo{WorkspaceID: workspace, ID: user, DisplayName: "Shared Slack Name"}, nil
 }

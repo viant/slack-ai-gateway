@@ -31,8 +31,18 @@ END $$
 DROP PROCEDURE IF EXISTS schema_upgrade_1 $$
 CREATE PROCEDURE schema_upgrade_1()
 BEGIN
-    IF get_schema_version() > 5 THEN
+    IF get_schema_version() > 6 THEN
         SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Installed gateway schema is newer than this DDL';
+    END IF;
+    IF EXISTS (SELECT 1 FROM information_schema.columns
+               WHERE table_schema=DATABASE() AND table_name='backend_user_session'
+                 AND column_name='slack_user_display_name') AND
+       (SELECT COUNT(*) FROM information_schema.columns
+        WHERE table_schema=DATABASE() AND table_name='backend_user_session'
+          AND column_name='slack_user_display_name' AND data_type='text' AND is_nullable='NO'
+          AND BINARY column_default IN (BINARY QUOTE(''), BINARY CONCAT('_utf8mb4',QUOTE('')),
+                                        BINARY CONCAT('_utf8mb4',CHAR(92,39,92,39)))) <> 1 THEN
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Incompatible gateway Slack user display name column';
     END IF;
     IF (get_schema_version() >= 1 OR EXISTS (SELECT 1 FROM information_schema.tables
         WHERE table_schema=DATABASE() AND table_name='gateway_job')) AND (
@@ -249,7 +259,7 @@ END $$
 DROP PROCEDURE IF EXISTS schema_upgrade_3 $$
 CREATE PROCEDURE schema_upgrade_3()
 BEGIN
-    IF get_schema_version() IN (2,3,4,5) THEN
+    IF get_schema_version() IN (2,3,4,5,6) THEN
         IF EXISTS (SELECT 1 FROM information_schema.columns
                    WHERE table_schema=DATABASE() AND table_name='integration'
                      AND column_name='backend_identity_mode') AND
@@ -299,6 +309,7 @@ CREATE TABLE IF NOT EXISTS backend_user_session (
     id BIGINT NOT NULL PRIMARY KEY AUTO_INCREMENT,
     integration_id BIGINT NOT NULL,
     slack_user_id VARCHAR(255) NOT NULL,
+    slack_user_display_name TEXT NOT NULL DEFAULT (''),
     backend_principal_id VARCHAR(255) NOT NULL DEFAULT '',
     session_value LONGTEXT NOT NULL DEFAULT (''),
     session_state VARCHAR(128) NOT NULL DEFAULT 'required',
@@ -357,7 +368,7 @@ BEGIN
         SELECT 'slack_outgoing_message','job_id','gateway_job'
         UNION ALL SELECT 'slack_delivery_resolution','outgoing_message_id','slack_outgoing_message';
     DECLARE CONTINUE HANDLER FOR NOT FOUND SET leaf_done=TRUE;
-    IF get_schema_version() IN (3,4,5) THEN
+    IF get_schema_version() IN (3,4,5,6) THEN
         SET leaf_statements=JSON_ARRAY();
         OPEN leaf_cursor;
         leaf_validation: LOOP
@@ -408,7 +419,7 @@ END $$
 DROP PROCEDURE IF EXISTS schema_upgrade_5 $$
 CREATE PROCEDURE schema_upgrade_5()
 BEGIN
-    IF get_schema_version() IN (4,5) THEN
+    IF get_schema_version() IN (4,5,6) THEN
         IF EXISTS (SELECT 1 FROM information_schema.columns
                    WHERE table_schema=DATABASE() AND table_name='backend_user_session'
                      AND column_name='session_ciphertext') THEN
@@ -417,14 +428,30 @@ BEGIN
         IF get_schema_version() = 4 THEN CALL set_schema_version(5); END IF;
     END IF;
 END $$
+-- Keep Slack's human-readable name beside its immutable account identifier.
+DROP PROCEDURE IF EXISTS schema_upgrade_6 $$
+CREATE PROCEDURE schema_upgrade_6()
+BEGIN
+    IF get_schema_version() IN (5,6) THEN
+        IF NOT EXISTS (SELECT 1 FROM information_schema.columns
+                       WHERE table_schema=DATABASE() AND table_name='backend_user_session'
+                         AND column_name='slack_user_display_name') THEN
+            ALTER TABLE backend_user_session ADD COLUMN slack_user_display_name
+                TEXT NOT NULL DEFAULT ('') AFTER slack_user_id;
+        END IF;
+        IF get_schema_version() = 5 THEN CALL set_schema_version(6); END IF;
+    END IF;
+END $$
 CALL schema_upgrade_1() $$
 CALL schema_upgrade_2() $$
 CALL schema_upgrade_3() $$
 CALL schema_upgrade_4() $$
 CALL schema_upgrade_5() $$
+CALL schema_upgrade_6() $$
 DROP PROCEDURE schema_upgrade_1 $$
 DROP PROCEDURE schema_upgrade_2 $$
 DROP PROCEDURE schema_upgrade_3 $$
 DROP PROCEDURE schema_upgrade_4 $$
 DROP PROCEDURE schema_upgrade_5 $$
+DROP PROCEDURE schema_upgrade_6 $$
 DELIMITER ;

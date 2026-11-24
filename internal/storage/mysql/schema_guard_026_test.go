@@ -51,8 +51,8 @@ func TestSchema026ChecksExistingTablesWithoutVersionMetadata(t *testing.T) {
 			}
 			var version int
 			storetest.Must(t, db.QueryRow("SELECT MAX(version_number) FROM schema_version").Scan(&version))
-			if version != 5 {
-				t.Fatalf("conforming schema version = %d, want 5", version)
+			if version != 6 {
+				t.Fatalf("conforming schema version = %d, want 6", version)
 			}
 		})
 	}

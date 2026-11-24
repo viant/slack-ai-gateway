@@ -42,8 +42,11 @@ func (p UserPolicy) Authorize(ctx context.Context, m Message, binding *Conversat
 	if err != nil {
 		return Decision{}, err
 	}
-	if principal == "" || expected != "" && principal != expected {
+	if principal == "" {
 		return Decision{}, ErrDenied
+	}
+	if expected != "" && principal != expected {
+		return Decision{}, &BackendAccountMismatchError{ExpectedPrincipalID: expected, ActualPrincipalID: principal}
 	}
 	return Decision{Mode: "slack_user", PrincipalID: principal, OwnerID: m.AuthorID}, nil
 }

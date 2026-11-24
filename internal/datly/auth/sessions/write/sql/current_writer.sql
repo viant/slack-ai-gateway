@@ -1,1 +1,1 @@
-SELECT r.id, r.integration_id, r.slack_user_id, r.backend_principal_id, r.session_ciphertext, r.session_state, r.session_revision, r.created_at, r.updated_at FROM backend_user_session r WHERE $criteria.CompositeIn("r", $WriterKeys)
+SELECT r.id, r.integration_id, r.slack_user_id, r.slack_user_display_name, r.backend_principal_id, r.session_value, r.session_state, r.session_revision, r.created_at, r.updated_at FROM backend_user_session r WHERE $criteria.CompositeIn("r", $WriterKeys)

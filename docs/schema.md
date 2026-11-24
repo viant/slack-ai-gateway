@@ -257,6 +257,11 @@ Individual sign-in additionally stores `backend_user_session`, unique by
 `(integration_id, slack_user_id)`, and its single-use `backend_login_attempt`
 records. `backend_user_session.session_value` holds the exact opaque Agently
 session ID without encryption or additional encoding; treat it as a credential.
+`slack_user_display_name` is an optional informational label recorded at sign-in,
+stored as empty text when unavailable. It does not participate in keys or access
+checks. The original backend account remains in
+`conversation_binding.backend_principal_id`; the current linked account is in
+`backend_user_session.backend_principal_id`.
 Attempts reference their originating jobs. Account-link and credential lifetimes
 are independent of conversation-content retention; see [individual sign-in](user-auth.md).
 

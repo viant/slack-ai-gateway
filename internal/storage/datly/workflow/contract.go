@@ -23,6 +23,7 @@ type Input struct {
 	AuthBrowserHash      string
 	AuthStateHash        string
 	AuthRevision         int64
+	SlackUserDisplayName string
 	Action               string
 	PhysicalThread       *gateway.PhysicalThreadKey
 	Scope                int64

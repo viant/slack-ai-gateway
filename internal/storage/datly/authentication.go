@@ -86,8 +86,8 @@ func (s *Store) ConsumeLogin(ctx context.Context, state, browser string) (*auths
 	}
 	return o.LoginAttempt, nil
 }
-func (s *Store) FinishLogin(ctx context.Context, id, revision int64, principal, sessionValue string) error {
-	_, err := s.authCall(ctx, &workflow.Input{Action: "auth_finish", ID: id, AuthRevision: revision, Principal: principal, Text: sessionValue})
+func (s *Store) FinishLogin(ctx context.Context, id, revision int64, principal, sessionValue, slackUserDisplayName string) error {
+	_, err := s.authCall(ctx, &workflow.Input{Action: "auth_finish", ID: id, AuthRevision: revision, Principal: principal, Text: sessionValue, SlackUserDisplayName: slackUserDisplayName})
 	return err
 }
 func (s *Store) FailLogin(ctx context.Context, id int64) error {

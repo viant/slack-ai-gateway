@@ -238,6 +238,22 @@ func (x *execution) jobs(ctx context.Context, in *Input, out *Output) error {
 		if j.GatewayExecutionState != "processing" {
 			return gateway.ErrConflict
 		}
+		if in.Text == gateway.BackendAccountMismatchReason {
+			if j.BackendSubmissionStartedAt != nil || j.SlackConversationType != string(gateway.SurfaceDirectMessage) || len(in.Parts) != 1 || in.Parts[0].Text == "" || in.Parts[0].Format != gateway.ReplyPlain {
+				return gateway.ErrConflict
+			}
+			index := -1
+			for _, part := range j.SlackOutgoingMessages {
+				if part.SlackMessageIndex <= index {
+					index = part.SlackMessageIndex - 1
+				}
+			}
+			now := timestamp(time.Now())
+			row.SetGatewayExecutionOutcome("not_submitted")
+			row.SetSlackOutgoingMessages([]*jw.SlackOutgoingMessage{{JobId: j.Id, SlackMessageIndex: index, SlackMessageKind: gateway.DeliveryAuthenticationNotice, SlackMessageText: &in.Parts[0].Text, SlackMessageFormat: string(gateway.ReplyPlain), SlackDeliveryState: "pending", CreatedAt: now, UpdatedAt: now}})
+		} else if len(in.Parts) != 0 {
+			return gateway.ErrConflict
+		}
 		row.SetGatewayExecutionState("rejected")
 		row.SetGatewayExecutionFinishedAt(timePointer(time.Now()))
 		row.SetGatewayExecutionReason(in.Text)

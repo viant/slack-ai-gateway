@@ -11,14 +11,15 @@ import (
 var ErrInvalidAttempt = errors.New("login attempt is invalid, expired or already used")
 
 type Session struct {
-	ID, IntegrationID int64
-	SlackUserID       string
-	PrincipalID       string
-	SessionValue      string
-	State             string
-	Revision          int64
-	CreatedAt         time.Time
-	UpdatedAt         time.Time
+	ID, IntegrationID    int64
+	SlackUserID          string
+	SlackUserDisplayName string
+	PrincipalID          string
+	SessionValue         string
+	State                string
+	Revision             int64
+	CreatedAt            time.Time
+	UpdatedAt            time.Time
 }
 
 type Attempt struct {
@@ -62,7 +63,7 @@ type Store interface {
 	ClaimLogin(context.Context, int64, string) (*Attempt, error)
 	SetLoginState(context.Context, int64, string, string) error
 	ConsumeLogin(context.Context, string, string) (*Attempt, error)
-	FinishLogin(context.Context, int64, int64, string, string) error
+	FinishLogin(context.Context, int64, int64, string, string, string) error
 	FailLogin(context.Context, int64) error
 	MarkSessionRequired(context.Context, int64, int64) error
 }

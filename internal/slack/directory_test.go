@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -84,6 +85,51 @@ func TestDirectoryReadOnlyIdentityAndFieldPresence(t *testing.T) {
 	}
 }
 
+func TestDirectoryOptionalUserDisplayName(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		fields map[string]any
+		want   string
+	}{
+		{"display_name", map[string]any{"profile": map[string]any{"display_name": "  Alicja Żółć 🌍  ", "real_name": "Profile Real Name"}, "real_name": "Root Real Name"}, "Alicja Żółć 🌍"},
+		{"profile_real_name", map[string]any{"profile": map[string]any{"display_name": " \t", "real_name": " Profile Real Name "}, "real_name": "Root Real Name"}, "Profile Real Name"},
+		{"root_real_name", map[string]any{"profile": map[string]any{"real_name": ""}, "real_name": " Root Real Name "}, "Root Real Name"},
+		{"missing_profile", map[string]any{"real_name": "Root Real Name"}, "Root Real Name"},
+		{"null_profile", map[string]any{"profile": nil, "real_name": "Root Real Name"}, "Root Real Name"},
+		{"missing_names", nil, ""},
+		{"null_names", map[string]any{"profile": map[string]any{"display_name": nil, "real_name": nil}, "real_name": nil}, ""},
+		{"empty_names", map[string]any{"profile": map[string]any{"display_name": " ", "real_name": "\t"}, "real_name": ""}, ""},
+		{"malformed_profile", map[string]any{"profile": 42, "real_name": "Root Real Name"}, "Root Real Name"},
+		{"malformed_display_name", map[string]any{"profile": map[string]any{"display_name": false, "real_name": "Profile Real Name"}}, "Profile Real Name"},
+		{"malformed_names", map[string]any{"profile": map[string]any{"display_name": 42, "real_name": []any{"ignored"}}, "real_name": map[string]any{"ignored": true}}, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			u := userJSON()
+			for key, value := range tc.fields {
+				u[key] = value
+			}
+			var calls atomic.Int32
+			d := testDirectory(t, func(w http.ResponseWriter, r *http.Request) {
+				calls.Add(1)
+				json.NewEncoder(w).Encode(map[string]any{"ok": true, "user": u})
+			})
+			cached := gateway.NewCachedDirectory(d)
+			for range 2 {
+				user, err := cached.User(context.Background(), "T", "alice")
+				if err != nil {
+					t.Fatal(err)
+				}
+				if user.DisplayName != tc.want || user.ID != "alice" || user.WorkspaceID != "T" || user.Deleted || user.Bot || user.Guest || user.SingleChannelGuest {
+					t.Fatalf("unexpected user metadata: %+v", user)
+				}
+			}
+			if calls.Load() != 1 {
+				t.Fatalf("name retrieval bypassed existing cache: %d requests", calls.Load())
+			}
+		})
+	}
+}
+
 func TestDirectoryForeignAndEnterpriseUsers(t *testing.T) {
 	for _, tc := range []struct {
 		name  string
@@ -104,6 +150,7 @@ func TestDirectoryForeignAndEnterpriseUsers(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			u := userJSON()
+			u["profile"] = map[string]any{"display_name": "Alice"}
 			if tc.alter != nil {
 				tc.alter(u)
 			}

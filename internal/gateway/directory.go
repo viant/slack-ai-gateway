@@ -14,6 +14,7 @@ type ChannelInfo struct {
 
 type UserInfo struct {
 	WorkspaceID, ID                         string
+	DisplayName                             string // Optional presentation metadata, never an authorization identity.
 	Deleted, Bot, Guest, SingleChannelGuest bool
 }
 

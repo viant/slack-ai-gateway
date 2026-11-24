@@ -27,6 +27,8 @@ type Options struct {
 	IntegrationName string
 	IntegrationID   int64
 	PublicURL       string
+	WorkspaceID     string
+	Directory       gateway.SlackDirectory
 	Store           authstate.Store
 	Broker          Broker
 }
@@ -80,7 +82,7 @@ func (s *Service) Resolve(ctx context.Context, slackUser, expectedPrincipal stri
 		return "", err
 	}
 	if expectedPrincipal != "" && entry.row.PrincipalID != expectedPrincipal {
-		return "", gateway.ErrDenied
+		return "", &gateway.BackendAccountMismatchError{ExpectedPrincipalID: expectedPrincipal, ActualPrincipalID: entry.row.PrincipalID}
 	}
 	return entry.row.PrincipalID, nil
 }
@@ -94,7 +96,7 @@ func (s *Service) ForIdentity(ctx context.Context, identity gateway.ExecutionIde
 		return nil, err
 	}
 	if entry.row.PrincipalID != identity.PrincipalID {
-		return nil, gateway.ErrDenied
+		return nil, &gateway.BackendAccountMismatchError{ExpectedPrincipalID: identity.PrincipalID, ActualPrincipalID: entry.row.PrincipalID}
 	}
 	client, err := entry.native.Factory.ForPrincipal(ctx, identity.PrincipalID)
 	if err != nil {

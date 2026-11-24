@@ -82,14 +82,16 @@ func (d *Directory) User(ctx context.Context, workspace, id string) (gateway.Use
 		OK    *bool  `json:"ok"`
 		Error string `json:"error"`
 		User  struct {
-			ID         string `json:"id"`
-			Team       string `json:"team_id"`
-			Deleted    *bool  `json:"deleted"`
-			Bot        *bool  `json:"is_bot"`
-			Guest      *bool  `json:"is_restricted"`
-			Single     *bool  `json:"is_ultra_restricted"`
-			External   *bool  `json:"is_external"`
-			Stranger   *bool  `json:"is_stranger"`
+			ID         string          `json:"id"`
+			Team       string          `json:"team_id"`
+			RealName   json.RawMessage `json:"real_name"`
+			Profile    json.RawMessage `json:"profile"`
+			Deleted    *bool           `json:"deleted"`
+			Bot        *bool           `json:"is_bot"`
+			Guest      *bool           `json:"is_restricted"`
+			Single     *bool           `json:"is_ultra_restricted"`
+			External   *bool           `json:"is_external"`
+			Stranger   *bool           `json:"is_stranger"`
 			Enterprise struct {
 				Teams []string `json:"teams"`
 			} `json:"enterprise_user"`
@@ -112,7 +114,22 @@ func (d *Directory) User(ctx context.Context, workspace, id string) (gateway.Use
 	if u.Deleted == nil || u.Bot == nil || u.Guest == nil || u.Single == nil {
 		return gateway.UserInfo{}, gateway.ErrMetadataUnavailable
 	}
-	return gateway.UserInfo{WorkspaceID: workspace, ID: id, Deleted: *u.Deleted, Bot: *u.Bot, Guest: *u.Guest, SingleChannelGuest: *u.Single}, nil
+	// Names are optional display metadata. A missing or malformed cosmetic
+	// field must not change the admission result of the security projection.
+	var profile struct {
+		DisplayName json.RawMessage `json:"display_name"`
+		RealName    json.RawMessage `json:"real_name"`
+	}
+	_ = json.Unmarshal(u.Profile, &profile)
+	var displayName string
+	for _, raw := range []json.RawMessage{profile.DisplayName, profile.RealName, u.RealName} {
+		var name string
+		if json.Unmarshal(raw, &name) == nil && strings.TrimSpace(name) != "" {
+			displayName = strings.TrimSpace(name)
+			break
+		}
+	}
+	return gateway.UserInfo{WorkspaceID: workspace, ID: id, DisplayName: displayName, Deleted: *u.Deleted, Bot: *u.Bot, Guest: *u.Guest, SingleChannelGuest: *u.Single}, nil
 }
 
 func (d *Directory) read(ctx context.Context, method, key, id string, result any) error {

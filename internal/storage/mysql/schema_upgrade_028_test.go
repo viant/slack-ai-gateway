@@ -87,7 +87,7 @@ func authenticationUpgradeCurrent(t *testing.T, db *sql.DB) {
 	var version, tables int
 	storetest.Must(t, db.QueryRowContext(t.Context(), "SELECT get_schema_version()").Scan(&version))
 	storetest.Must(t, db.QueryRowContext(t.Context(), "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=DATABASE() AND table_name IN ('backend_user_session','backend_login_attempt')").Scan(&tables))
-	if version != 5 || tables != 2 {
+	if version != 6 || tables != 2 {
 		t.Fatalf("incomplete authentication upgrade: version=%d tables=%d", version, tables)
 	}
 	var defaultMode, nullable string
@@ -208,8 +208,8 @@ func TestSchema028RejectsFutureAndIncompatibleBeforeAdditions(t *testing.T) {
 			authenticationUpgradeSeed(t, db)
 			wantVersion, wantError := 2, "Incompatible gateway schema"
 			if future {
-				authenticationUpgradeExec(t, db, "CALL set_schema_version(6)")
-				wantVersion, wantError = 6, "Installed gateway schema is newer"
+				authenticationUpgradeExec(t, db, "CALL set_schema_version(7)")
+				wantVersion, wantError = 7, "Installed gateway schema is newer"
 			} else {
 				authenticationUpgradeExec(t, db, "CREATE TABLE integrations(id BIGINT PRIMARY KEY)")
 			}
