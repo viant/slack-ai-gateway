@@ -52,6 +52,9 @@ func (p UserPolicy) Authorize(ctx context.Context, m Message, binding *Conversat
 }
 
 func (p UserPolicy) AuthorizeDelivery(ctx context.Context, d DeliveryContext, fresh bool) error {
+	if d.Message.JobKind.IsAccount() {
+		return p.slack().AuthorizeDelivery(ctx, d, fresh)
+	}
 	if d.Kind == DeliveryAuthenticationNotice && !d.IntegrationActive {
 		return ErrDenied
 	}
@@ -65,4 +68,8 @@ func (p UserPolicy) AuthorizeDelivery(ctx context.Context, d DeliveryContext, fr
 	// user has a session. Already-produced replies retain their original owner
 	// and require current Slack admission, not another backend login.
 	return p.slack().authorizeSlack(ctx, d.Message, fresh)
+}
+
+func (p UserPolicy) AuthorizeAccount(ctx context.Context, m Message) error {
+	return p.slack().AuthorizeAccount(ctx, m)
 }

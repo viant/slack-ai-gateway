@@ -26,6 +26,16 @@ func (entity *GatewayJob) SetGatewayRequestId(value string) {
 	}
 	entity.Has.GatewayRequestId = true
 }
+func (entity *GatewayJob) GetGatewayJobKind() string {
+	return entity.GatewayJobKind
+}
+func (entity *GatewayJob) SetGatewayJobKind(value string) {
+	entity.GatewayJobKind = value
+	if entity.Has == nil {
+		entity.Has = &GatewayJobHas{}
+	}
+	entity.Has.GatewayJobKind = true
+}
 func (entity *GatewayJob) GetIntegrationId() int {
 	return entity.IntegrationId
 }

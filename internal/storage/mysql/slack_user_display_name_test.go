@@ -60,7 +60,7 @@ func TestSlackUserDisplayNameUpgradeAndReapplicationPreserveSessions(t *testing.
 }
 
 func TestSlackUserDisplayNameRejectsMalformedColumnBeforeUpgrades(t *testing.T) {
-	for _, version := range []int{2, 5, 6} {
+	for _, version := range []int{2, 5, 6, 7} {
 		for _, definition := range []string{"VARCHAR(255) NOT NULL DEFAULT ''", "TEXT NULL DEFAULT ('')", "TEXT NOT NULL DEFAULT ('unexpected')", "TEXT NOT NULL"} {
 			t.Run(fmt.Sprintf("version_%d/%s", version, definition), func(t *testing.T) {
 				db, cfg := authenticationUpgradeFixture(t)

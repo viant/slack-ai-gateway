@@ -20,6 +20,7 @@ type WorkCandidate struct {
 	// Reconcile requests refreshed deadline metadata after a timing change.
 	Reconcile bool
 	Query     WorkHint
+	Account   WorkHint
 	Outbound  WorkHint
 }
 

@@ -2,9 +2,12 @@ package workflow
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"time"
 
+	"github.com/viant/bindly/locator"
+	"github.com/viant/datly/runtime/handler/provider"
 	"github.com/viant/slack-ai-gateway/internal/authstate"
 	ar "github.com/viant/slack-ai-gateway/internal/datly/auth/attempts/read"
 	aw "github.com/viant/slack-ai-gateway/internal/datly/auth/attempts/write"
@@ -13,6 +16,8 @@ import (
 	jr "github.com/viant/slack-ai-gateway/internal/datly/read"
 	jw "github.com/viant/slack-ai-gateway/internal/datly/write"
 	"github.com/viant/slack-ai-gateway/internal/gateway"
+	"github.com/viant/xdatly/handler"
+	"github.com/viant/xdatly/state"
 )
 
 func userSessionValue(row *ur.BackendUserSession) *authstate.Session {
@@ -50,9 +55,7 @@ func (x *execution) writeUserSession(ctx context.Context, row *uw.BackendUserSes
 	return writeGraph(ctx, x.invoke, graphTarget[uw.WriterComponent]("writer", "PATCH", "auth/sessions"), in)
 }
 func (x *execution) writeLoginAttempt(ctx context.Context, row *aw.BackendLoginAttempt) error {
-	in := &aw.Input{}
-	in.SetRows([]*aw.BackendLoginAttempt{row})
-	return writeGraph(ctx, x.invoke, graphTarget[aw.WriterComponent]("writer", "PATCH", "auth/attempts"), in)
+	return x.writeLoginAttempts(ctx, []*aw.BackendLoginAttempt{row})
 }
 func (x *execution) loginAttempt(ctx context.Context, id int64, selector authstate.Selector) (*authstate.Attempt, error) {
 	q := &ar.Input{}
@@ -68,33 +71,67 @@ func (x *execution) loginAttempt(ctx context.Context, id int64, selector authsta
 	return x.readLoginAttempt(ctx, q)
 }
 
-func (x *execution) latestLoginAttempt(ctx context.Context, jobID int) (*authstate.Attempt, error) {
+func (x *execution) latestLoginAttempt(ctx context.Context, session *authstate.Session) (*authstate.Attempt, error) {
+	if session == nil {
+		return nil, nil
+	}
 	q := &ar.Input{}
-	q.SetJobID(jobID)
-	return x.readLoginAttempt(ctx, q)
+	q.SetSessionID(int(session.ID))
+	q.SetSessionRevision(int(session.Revision))
+	rows, err := x.readLoginAttempts(ctx, q)
+	if err != nil || len(rows) == 0 {
+		return nil, err
+	}
+	if len(rows) != 1 {
+		return nil, authstate.ErrInvalidAttempt
+	}
+	return loginAttemptValue(rows[0], session), nil
 }
 
-func (x *execution) readLoginAttempt(ctx context.Context, q *ar.Input) (*authstate.Attempt, error) {
+func (x *execution) readLoginAttempts(ctx context.Context, q *ar.Input) ([]*ar.BackendLoginAttempt, error) {
 	q.SetIntegrationID(int(x.scope))
-	out, err := readGraph[ar.Output](ctx, x.invoke, graphTarget[ar.ReaderComponent]("reader", "GET", "auth/attempts"), q, false)
+	request := handler.ComponentRequest{Target: graphTarget[ar.ReaderComponent]("reader", "GET", "auth/attempts"), Input: q}
+	// Reuse the same native invocation-scoped selector as operatorStatus.
+	// Key/latest lookups fetch one row; retirement reads every live session attempt.
+	if q.Mode != "live_session" {
+		selectors := state.Selectors{&state.NamedSelector{Name: "reader", Selector: state.Selector{Limit: 1}}}
+		request.Providers = []locator.Provider{provider.Static(handler.SelectorsKey, selectors)}
+	}
+	value, err := x.invoke.Invoke(ctx, request)
 	if err != nil {
 		return nil, err
 	}
-	if len(out.Data) == 0 {
-		return nil, nil
+	out, ok := value.(*ar.Output)
+	if !ok || out == nil {
+		return nil, fmt.Errorf("unexpected login attempt output %T", value)
 	}
-	if len(out.Data) != 1 {
+	return out.Data, nil
+}
+
+func (x *execution) writeLoginAttempts(ctx context.Context, rows []*aw.BackendLoginAttempt) error {
+	in := &aw.Input{}
+	in.SetRows(rows)
+	return writeGraph(ctx, x.invoke, graphTarget[aw.WriterComponent]("writer", "PATCH", "auth/attempts"), in)
+}
+func loginAttemptValue(r *ar.BackendLoginAttempt, s *authstate.Session) *authstate.Attempt {
+	return &authstate.Attempt{ID: int64(r.Id), SessionID: int64(r.BackendUserSessionId), JobID: int64(r.JobId), SessionRevision: int64(r.SessionRevision), TicketHash: r.LoginTicketHash, StateHash: deref(r.OauthStateHash), BrowserHash: r.BrowserBindingHash, State: r.LoginState, ExpiresAt: r.ExpiresAt, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt, Session: s}
+}
+func (x *execution) readLoginAttempt(ctx context.Context, q *ar.Input) (*authstate.Attempt, error) {
+	rows, err := x.readLoginAttempts(ctx, q)
+	if err != nil || len(rows) == 0 {
+		return nil, err
+	}
+	if len(rows) != 1 {
 		return nil, authstate.ErrInvalidAttempt
 	}
-	r := out.Data[0]
-	s, err := x.userSession(ctx, int64(r.BackendUserSessionId), "")
+	s, err := x.userSession(ctx, int64(rows[0].BackendUserSessionId), "")
 	if err != nil {
 		return nil, err
 	}
 	if s == nil {
 		return nil, authstate.ErrInvalidAttempt
 	}
-	return &authstate.Attempt{ID: int64(r.Id), SessionID: int64(r.BackendUserSessionId), JobID: int64(r.JobId), SessionRevision: int64(r.SessionRevision), TicketHash: r.LoginTicketHash, StateHash: deref(r.OauthStateHash), BrowserHash: r.BrowserBindingHash, State: r.LoginState, ExpiresAt: r.ExpiresAt, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt, Session: s}, nil
+	return loginAttemptValue(rows[0], s), nil
 }
 
 func usableLoginAttempt(a *authstate.Attempt, now time.Time) bool {
@@ -109,7 +146,7 @@ func usableLoginAttempt(a *authstate.Attempt, now time.Time) bool {
 }
 
 func (x *execution) authentication(ctx context.Context, in *Input, out *Output) error {
-	if x.identity == nil || normalizedIdentityMode(x.identity.IdentityMode) != "slack_user" {
+	if x.identity == nil || in.Action != "auth_job" && normalizedIdentityMode(x.identity.IdentityMode) != "slack_user" {
 		return gateway.ErrConflict
 	}
 	now := timestamp(time.Now())
@@ -122,6 +159,25 @@ func (x *execution) authentication(ctx context.Context, in *Input, out *Output) 
 		key := gateway.PhysicalThreadKey{AppID: x.identity.AppID, WorkspaceID: x.identity.WorkspaceID, ChannelID: j.SlackChannelId, RootTS: j.SlackThreadRootMessageId}
 		out.AuthThread = &key
 		return nil
+	case "auth_account_snapshot":
+		s, err := x.userSession(ctx, 0, in.Text)
+		if err != nil {
+			return err
+		}
+		out.AccountSnapshot = &authstate.AccountSnapshot{Session: s}
+		// Successful callbacks advance the credential revision; a ready session
+		// never receives a new invitation, so only nonready sessions need a lookup.
+		if s == nil || s.State == "ready" && s.SessionValue != "" && s.PrincipalID != "" {
+			return nil
+		}
+		a, err := x.latestLoginAttempt(ctx, s)
+		if err != nil {
+			return err
+		}
+		if a != nil {
+			out.AccountSnapshot.Attempt = &authstate.LoginStatus{State: a.State, ExpiresAt: a.ExpiresAt}
+		}
+		return nil
 	case "auth_session":
 		var err error
 		out.UserSession, err = x.userSession(ctx, 0, in.Text)
@@ -133,7 +189,7 @@ func (x *execution) authentication(ctx context.Context, in *Input, out *Output) 
 		if err != nil {
 			return err
 		}
-		if s == nil || s.Revision != in.AuthRevision {
+		if s == nil || s.Revision != in.AuthRevision || s.State == "signed_out" {
 			return nil
 		}
 		r := &uw.BackendUserSession{}
@@ -165,7 +221,7 @@ func (x *execution) authentication(ctx context.Context, in *Input, out *Output) 
 			r.SetUpdatedAt(now)
 			return x.writeLoginAttempt(ctx, r)
 		}
-		if !a.ExpiresAt.After(now) {
+		if !a.ExpiresAt.After(now) || a.SessionRevision != a.Session.Revision {
 			return authstate.ErrInvalidAttempt
 		}
 		r := &aw.BackendLoginAttempt{}
@@ -244,29 +300,106 @@ func authHash(s string) bool {
 	return true
 }
 
+const pendingSignInNotice = "Sign-in is already pending. Complete that sign-in, or send a new question or use !account login to get a new link."
+const signedOutObservationNotice = "Checking this request was paused because the gateway was signed out. If you are still signed out, use !account login."
+
 func (x *execution) requireUserAuthentication(ctx context.Context, in *Input, out *Output, now time.Time) error {
 	rq := in.AuthRequest
 	if rq.Reason == "" {
 		rq.Reason = "authentication_required"
 	}
-	if rq.Reason != "authentication_required" && rq.Reason != "authentication_unavailable" {
-		return gateway.ErrConflict
-	}
-	if rq.NoticeText == "" || rq.SlackUserID == "" {
+	if (rq.Reason != "authentication_required" && rq.Reason != "authentication_unavailable") || rq.NoticeText == "" || rq.SlackUserID == "" {
 		return gateway.ErrConflict
 	}
 	j, err := x.job(ctx, rq.JobID, true)
 	if err != nil {
 		return err
 	}
+	control := gateway.JobKind(j.GatewayJobKind) == gateway.JobAccountLogin
+	if accountJob(j) && !control {
+		return gateway.ErrConflict
+	}
 	if j.SlackPromptAuthorId != rq.SlackUserID || j.SlackConversationType != string(gateway.SurfaceDirectMessage) {
 		return gateway.ErrConflict
 	}
-	if j.GatewayExecutionState == "completed" || j.GatewayExecutionState == "rejected" {
+	out.AccountWork = control
+	if finishedJob(j) {
 		return nil
 	}
 	if j.GatewayExecutionState != "processing" && j.GatewayExecutionState != "querying" {
 		return gateway.ErrConflict
+	}
+	s, err := x.userSession(ctx, 0, rq.SlackUserID)
+	if err != nil {
+		return err
+	}
+	if control && s != nil && s.State == "ready" && s.SessionValue != "" && s.PrincipalID != "" {
+		out.UserSession = s
+		return x.writeAccountResult(ctx, j, fmt.Sprintf("You are already signed in as %s. To sign in again, use !account logout followed by !account login.", s.PrincipalID), gateway.ReplyPlain, now)
+	}
+	if !control && rq.Reason == "authentication_required" && s != nil && s.State == "ready" && s.SessionValue != "" && s.PrincipalID != "" {
+		out.UserSession = s
+		return x.authenticatedPrompt(ctx, j, now)
+	}
+	revision := int64(0)
+	if s != nil {
+		revision = s.Revision
+	}
+	if rq.ExpectedRevision != nil && *rq.ExpectedRevision != revision {
+		return authstate.ErrInvalidAttempt
+	}
+	// Claiming rewrites both fresh and observed jobs to processing. Only the
+	// persisted submission marker distinguishes a new invitation trigger.
+	replace := control || j.BackendSubmissionStartedAt == nil
+	passiveSignedOut := !control && j.BackendSubmissionStartedAt != nil && s != nil && s.State == "signed_out"
+	var latest *authstate.Attempt
+	if !replace && rq.Reason == "authentication_required" && !passiveSignedOut {
+		latest, err = x.latestLoginAttempt(ctx, s)
+		if err != nil {
+			return err
+		}
+	}
+	reusable := usableLoginAttempt(latest, now)
+	text, format := rq.NoticeText, gateway.ReplyPlain
+	issue := rq.Reason == "authentication_required" && !passiveSignedOut && !reusable
+	if passiveSignedOut {
+		text = signedOutObservationNotice
+	} else if reusable && rq.Reason == "authentication_required" {
+		text = pendingSignInNotice
+	} else if issue {
+		if !authHash(rq.TicketHash) || !rq.ExpiresAt.After(now) {
+			return gateway.ErrConflict
+		}
+		if s == nil {
+			r := &uw.BackendUserSession{IntegrationId: int(x.scope), SlackUserId: rq.SlackUserID, SessionState: "required", CreatedAt: now, UpdatedAt: now}
+			if err = x.writeUserSession(ctx, r); err != nil {
+				return err
+			}
+			s = &authstate.Session{ID: int64(r.Id), IntegrationID: x.scope, SlackUserID: rq.SlackUserID, State: "required", CreatedAt: now, UpdatedAt: now}
+		} else if replace {
+			if _, err := x.retireSessionAttempts(ctx, s.ID, now); err != nil {
+				return err
+			}
+			r := &uw.BackendUserSession{}
+			r.SetId(int(s.ID))
+			r.SetSessionRevision(int(s.Revision + 1))
+			r.SetUpdatedAt(now)
+			if err = x.writeUserSession(ctx, r); err != nil {
+				return err
+			}
+			s.Revision++
+			s.UpdatedAt = now
+		}
+		out.UserSession = s
+		a := &aw.BackendLoginAttempt{BackendUserSessionId: int(s.ID), JobId: j.Id, SessionRevision: int(s.Revision), LoginTicketHash: rq.TicketHash, LoginState: "pending", ExpiresAt: timestamp(rq.ExpiresAt), CreatedAt: now, UpdatedAt: now}
+		if err = x.writeLoginAttempt(ctx, a); err != nil {
+			return err
+		}
+		out.LoginAttempt = &authstate.Attempt{ID: int64(a.Id), SessionID: s.ID, JobID: rq.JobID, SessionRevision: s.Revision, TicketHash: rq.TicketHash, State: "pending", ExpiresAt: a.ExpiresAt, CreatedAt: now, UpdatedAt: now, Session: s}
+		format = gateway.ReplyMarkdown
+	}
+	if control {
+		return x.writeAccountResult(ctx, j, text, format, now)
 	}
 	row := jobUpdate(j)
 	row.SetGatewayExecutionReason(rq.Reason)
@@ -284,68 +417,70 @@ func (x *execution) requireUserAuthentication(ctx context.Context, in *Input, ou
 			row.SetBackendObservationUncertainSince(&now)
 		}
 	}
-	// Keep one actionable link per episode. The existing reconciliation poll
-	// replaces a failed, expired or superseded attempt without replaying the
-	// prompt or extending its original continuous uncertainty budget.
-	deduplicate := j.GatewayExecutionReason == rq.Reason
-	if deduplicate && rq.Reason == "authentication_required" {
-		latest, err := x.latestLoginAttempt(ctx, j.Id)
-		if err != nil {
-			return err
-		}
-		deduplicate = usableLoginAttempt(latest, now)
+	deduplicate := j.GatewayExecutionReason == rq.Reason && (rq.Reason != "authentication_required" || reusable || passiveSignedOut)
+	if passiveSignedOut {
+		// Both reasons describe the same interruption until a confirmed
+		// observation or ready-session reconciliation clears the job reason.
+		deduplicate = j.GatewayExecutionReason == "authentication_required" || j.GatewayExecutionReason == "authentication_unavailable"
 	}
-	if deduplicate {
-		if err = x.writeJobs(ctx, []*jw.GatewayJob{row}); err != nil {
-			return err
-		}
-		x.affectJob(j)
-		return nil
-	}
-	index := -1
-	parts := make([]*jw.SlackOutgoingMessage, 0, 1)
-	for _, d := range j.SlackOutgoingMessages {
-		if d.SlackMessageIndex <= index {
-			index = d.SlackMessageIndex - 1
-		}
-		if rq.Reason == "authentication_required" && d.SlackMessageKind == gateway.DeliveryAuthenticationNotice && d.SlackDeliveryState == "pending" {
-			stale := &jw.SlackOutgoingMessage{}
-			stale.SetId(d.Id)
-			stale.SetSlackDeliveryState("failed")
-			stale.SetUpdatedAt(now)
-			parts = append(parts, stale)
-		}
-	}
-	format := gateway.ReplyPlain
-	if rq.Reason == "authentication_required" {
-		format = gateway.ReplyMarkdown
-	}
-	parts = append(parts, &jw.SlackOutgoingMessage{JobId: j.Id, SlackMessageIndex: index, SlackMessageKind: gateway.DeliveryAuthenticationNotice, SlackMessageText: &rq.NoticeText, SlackMessageFormat: string(format), SlackDeliveryState: "pending", CreatedAt: now, UpdatedAt: now})
-	row.SetSlackOutgoingMessages(parts)
-	if rq.Reason == "authentication_required" {
-		if !authHash(rq.TicketHash) || !rq.ExpiresAt.After(now) {
-			return gateway.ErrConflict
-		}
-		s, err := x.userSession(ctx, 0, rq.SlackUserID)
-		if err != nil {
-			return err
-		}
-		if s == nil {
-			r := &uw.BackendUserSession{IntegrationId: int(x.scope), SlackUserId: rq.SlackUserID, SessionState: "required", CreatedAt: now, UpdatedAt: now}
-			if err = x.writeUserSession(ctx, r); err != nil {
-				return err
+	if !deduplicate {
+		index := authenticationNoticeIndex(j)
+		parts := make([]*jw.SlackOutgoingMessage, 0, 1)
+		for _, d := range j.SlackOutgoingMessages {
+			if issue && d.SlackMessageKind == gateway.DeliveryAuthenticationNotice && d.SlackDeliveryState == "pending" {
+				r := &jw.SlackOutgoingMessage{}
+				r.SetId(d.Id)
+				r.SetSlackDeliveryState("failed")
+				r.SetUpdatedAt(now)
+				parts = append(parts, r)
 			}
-			s = &authstate.Session{ID: int64(r.Id), IntegrationID: x.scope, SlackUserID: rq.SlackUserID, State: "required", CreatedAt: now, UpdatedAt: now}
 		}
-		a := &aw.BackendLoginAttempt{BackendUserSessionId: int(s.ID), JobId: j.Id, SessionRevision: int(s.Revision), LoginTicketHash: rq.TicketHash, LoginState: "pending", ExpiresAt: timestamp(rq.ExpiresAt), CreatedAt: now, UpdatedAt: now}
-		if err = x.writeLoginAttempt(ctx, a); err != nil {
-			return err
-		}
-		out.LoginAttempt = &authstate.Attempt{ID: int64(a.Id), SessionID: s.ID, JobID: rq.JobID, SessionRevision: s.Revision, TicketHash: rq.TicketHash, State: "pending", ExpiresAt: a.ExpiresAt, CreatedAt: now, UpdatedAt: now, Session: s}
+		parts = append(parts, &jw.SlackOutgoingMessage{JobId: j.Id, SlackMessageIndex: index, SlackMessageKind: gateway.DeliveryAuthenticationNotice, SlackMessageText: &text, SlackMessageFormat: string(format), SlackDeliveryState: "pending", CreatedAt: now, UpdatedAt: now})
+		row.SetSlackOutgoingMessages(parts)
 	}
 	if err = x.writeJobs(ctx, []*jw.GatewayJob{row}); err != nil {
 		return err
 	}
 	x.affectJob(j)
 	return nil
+}
+
+// authenticatedPrompt reconciles a stale authentication-required result with
+// the callback that already committed. It never submits or replays a query.
+func (x *execution) authenticatedPrompt(ctx context.Context, j *jr.GatewayJob, now time.Time) error {
+	row := jobUpdate(j)
+	row.SetGatewayExecutionUpdatedAt(now)
+	if j.BackendSubmissionStartedAt != nil {
+		row.SetGatewayExecutionState("querying")
+		row.SetBackendPollReady(1)
+		row.SetBackendNextPollAt(&now)
+		if j.GatewayExecutionReason == "authentication_required" || j.GatewayExecutionReason == "authentication_unavailable" {
+			row.SetGatewayExecutionReason("")
+		}
+		// A newly connected account does not prove the request's current state.
+		// Preserve the continuous uncertainty budget until ReadTurn confirms it.
+	} else {
+		text := "Sign-in has completed. Your question was not submitted. Send it again."
+		row.SetGatewayExecutionState("completed")
+		row.SetGatewayExecutionOutcome("not_submitted")
+		row.SetGatewayExecutionReason("authentication_completed")
+		row.SetGatewayExecutionFinishedAt(&now)
+
+		row.SetSlackOutgoingMessages([]*jw.SlackOutgoingMessage{{JobId: j.Id, SlackMessageIndex: authenticationNoticeIndex(j), SlackMessageKind: gateway.DeliveryAuthenticationNotice, SlackMessageText: &text, SlackMessageFormat: string(gateway.ReplyPlain), SlackDeliveryState: "pending", CreatedAt: now, UpdatedAt: now}})
+	}
+	if err := x.writeJobs(ctx, []*jw.GatewayJob{row}); err != nil {
+		return err
+	}
+	x.affectJob(j)
+	return nil
+}
+
+func authenticationNoticeIndex(j *jr.GatewayJob) int {
+	index := -1
+	for _, message := range j.SlackOutgoingMessages {
+		if message.SlackMessageIndex <= index {
+			index = message.SlackMessageIndex - 1
+		}
+	}
+	return index
 }

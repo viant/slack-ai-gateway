@@ -6,5 +6,5 @@ import "embed"
 // native readers at transcription time. Generated runtime SQL is self-contained.
 const DatlyResourceNamespace = "job_claim_sql"
 
-//go:embed sql/query_eligibility.sql
+//go:embed sql/query_eligibility.sql sql/account_eligibility.sql
 var DatlyResources embed.FS

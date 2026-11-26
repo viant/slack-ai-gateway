@@ -32,6 +32,126 @@ func TestLocalBackendFailureNeverProjectsRemoteSuccess(t *testing.T) {
 	}
 }
 
+func TestAuthenticationCompletedStatusIsTerminalWithoutRemoteResponse(t *testing.T) {
+	now := time.Unix(100, 0)
+	for _, mode := range []gateway.StatusMode{gateway.StatusMessage, gateway.StatusHybrid, gateway.StatusAgentSession} {
+		for _, delivery := range []string{"pending", "sending", "delivered", "failed", "delivery_unknown"} {
+			t.Run(string(mode)+"/"+delivery, func(t *testing.T) {
+				job := &jr.GatewayJob{
+					GatewayExecutionState: "completed", GatewayExecutionReason: "authentication_completed", GatewayExecutionOutcome: "not_submitted",
+					SlackProgressMode: string(mode), SlackProgressPhase: "authentication_required",
+					SlackOutgoingMessages: []*jr.SlackOutgoingMessage{{SlackMessageKind: gateway.DeliveryAuthenticationNotice, SlackDeliveryState: delivery}},
+				}
+				p := projectMessageStatus(job, now)
+				if p.Phase != "authentication_completed" || !p.Terminal || p.Submitted {
+					t.Fatalf("sign-in completion became a remote response or unfinished status: %+v", p)
+				}
+				if !finalProgressPhase(p.Phase) {
+					t.Fatal("integration reconciliation would overwrite a final sign-in-completed status")
+				}
+			})
+		}
+	}
+}
+
+func TestAuthenticationCompletedStatusDoesNotFinishSubmittedObservation(t *testing.T) {
+	now := time.Unix(100, 0)
+	for _, reason := range []string{"", "authentication_completed"} {
+		p := projectMessageStatus(&jr.GatewayJob{
+			GatewayExecutionState: "querying", GatewayExecutionReason: reason,
+			BackendSubmissionStartedAt: &now, BackendObservedState: "running",
+		}, now)
+		if p.Phase != "running" || p.Terminal || !p.Submitted {
+			t.Fatalf("completed sign-in stopped an already accepted request: %+v", p)
+		}
+	}
+}
+
+func TestAuthenticationCompletedReplacesExistingMessageStatus(t *testing.T) {
+	now := time.Unix(100, 0)
+	for _, mode := range []gateway.StatusMode{gateway.StatusMessage, gateway.StatusHybrid, gateway.StatusAgentSession} {
+		t.Run(string(mode), func(t *testing.T) {
+			var written []*jw.GatewayJob
+			x := &execution{invoke: statusInvoker(func(_ context.Context, request handler.ComponentRequest) (any, error) {
+				if request.Target.Method == "PATCH" {
+					written = request.Input.(*jw.Input).GatewayJobs
+					return &jw.Output{}, nil
+				}
+				return &jr.Output{Data: []*jr.GatewayJob{{
+					Id: 7, GatewayExecutionState: "completed", GatewayExecutionReason: "authentication_completed", GatewayExecutionOutcome: "not_submitted",
+					SlackProgressMode: string(mode), SlackProgressState: "ready", SlackProgressPhase: "authentication_required", SlackProgressMessageId: "7.001", SlackProgressRevision: 3, SlackProgressSentRevision: 3,
+					SlackOutgoingMessages: []*jr.SlackOutgoingMessage{{SlackMessageKind: gateway.DeliveryAuthenticationNotice, SlackDeliveryState: "pending"}},
+				}}}, nil
+			})}
+			p, err := x.claimMessageStatus(context.Background(), now, "urgent")
+			if err != nil || p == nil || p.Phase != "authentication_completed" || !p.Terminal || p.Submitted || p.SlackTS != "7.001" {
+				t.Fatalf("existing sign-in-required status was not replaced: %+v, %v", p, err)
+			}
+			if len(written) != 1 || written[0].SlackProgressPhase != "authentication_completed" || written[0].SlackProgressState != "sending" {
+				t.Fatal("terminal sign-in-completed status was not claimed atomically")
+			}
+		})
+	}
+}
+
+func TestAuthenticationCompletedClearsNativeWorkingPublication(t *testing.T) {
+	for _, mode := range []gateway.StatusMode{gateway.StatusHybrid, gateway.StatusAgentSession} {
+		t.Run(string(mode), func(t *testing.T) {
+			var written []*sw.SlackAgentSessionPublication
+			publication := &sr.SlackAgentSessionPublication{
+				Id: 42, InitialIntegrationId: 1, SlackAppId: "A", SlackWorkspaceId: "T", SlackChannelId: "D", SlackThreadRootMessageId: "root", StatusSourceJobId: 7, LatestStatusJobId: 7,
+				SlackPublicationState: "settled", SlackAgentDesiredStatus: "processing", SlackPublicationRevision: 3, SlackPublicationSentRevision: 3,
+				GatewayJobs: []*sr.GatewayJobSessionProjection{{
+					Id: statusPointer(7), IntegrationId: statusPointer(1), IntegrationActive: statusPointer(1), GatewayExecutionState: statusPointer("completed"), GatewayExecutionReason: statusPointer("authentication_completed"),
+					SlackProgressMode: string(mode), SlackPromptMessageId: statusPointer("7.001"), CreatedAt: statusPointer(time.Unix(100, 0)),
+				}},
+			}
+			p := projectSession(publication)
+			if p.SessionState != "active" || !p.Terminal || p.Phase != "authentication_completed" {
+				t.Fatalf("native working indicator did not become idle: %+v", p)
+			}
+			x := &execution{invoke: statusInvoker(func(_ context.Context, request handler.ComponentRequest) (any, error) {
+				if request.Target.Method == "PATCH" {
+					written = request.Input.(*sw.Input).Rows
+					return &sw.Output{}, nil
+				}
+				return &sr.Output{Data: []*sr.SlackAgentSessionPublication{publication}}, nil
+			})}
+			if err := x.refreshSessionProgress(context.Background(), gateway.PhysicalThreadKey{AppID: "A", WorkspaceID: "T", ChannelID: "D", RootTS: "root"}); err != nil {
+				t.Fatal(err)
+			}
+			if len(written) != 1 || written[0].SlackAgentDesiredStatus != "active" || written[0].SlackPublicationState != "ready" || written[0].SlackPublicationRevision != 4 {
+				t.Fatal("native working cleanup was not scheduled through the existing publication")
+			}
+		})
+	}
+}
+
+func TestAuthenticationCompletedSurvivesInflightSignInRequiredReceipt(t *testing.T) {
+	now := time.Unix(100, 0)
+	var written []*jw.GatewayJob
+	x := &execution{invoke: statusInvoker(func(_ context.Context, request handler.ComponentRequest) (any, error) {
+		if request.Target.Method == "PATCH" {
+			written = request.Input.(*jw.Input).GatewayJobs
+			return &jw.Output{}, nil
+		}
+		return &jr.Output{Data: []*jr.GatewayJob{{
+			Id: 7, GatewayExecutionState: "completed", GatewayExecutionReason: "authentication_completed", GatewayExecutionOutcome: "not_submitted",
+			SlackProgressState: "sending", SlackProgressPhase: "authentication_required", SlackProgressRevision: 3, SlackProgressMessageId: "7.001",
+		}}}, nil
+	})}
+	err := x.finishStatus(context.Background(), &Input{
+		Status:       gateway.GatewayJobProgress{JobID: 7, Revision: 3, Phase: "authentication_required", SlackTS: "7.001"},
+		StatusResult: gateway.StatusResult{State: "settled", SlackTS: "7.001"}, At: now,
+	}, &Output{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(written) != 1 || written[0].SlackProgressPhase != "authentication_completed" || written[0].SlackProgressState != "ready" || written[0].SlackProgressRevision != 4 || written[0].SlackProgressSentRevision != 3 {
+		t.Fatal("late sign-in-required receipt discarded the newer terminal status")
+	}
+}
+
 func TestObservationUsesSparseGraphWritesAndIgnoresMissingRequests(t *testing.T) {
 	now := time.Unix(100, 0)
 	for _, state := range []string{"unknown", "running", "completed"} {

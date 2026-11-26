@@ -53,6 +53,88 @@ directory, preferring `profile.display_name`, then `profile.real_name`, then
 empty label and do not prevent sign-in. The label is informational; Slack IDs
 and backend subjects remain the authority for access decisions.
 
+## Account commands in direct messages
+
+Send one command as a separate message:
+
+| Command | Behavior |
+|---|---|
+| `!account login` | Keeps a verified session and reports its account. Otherwise, creates a new sign-in link and replaces unfinished attempts. Temporary verification failures preserve the saved credential. |
+| `!account logout` | Signs out of this gateway integration and invalidates its pending sign-in links. Works without Agently being available. |
+| `!account status` | Reports the verified account, an outstanding sign-in step with its remaining validity, or that sign-in is needed. Temporary verification failures are reported separately. |
+
+Commands work in any permitted one-to-one DM thread, including a thread started
+under another account. Their results do not continue that backend conversation.
+Invalid `!account` syntax and commands with attachments return usage instructions;
+they are never sent as prompts. Shared-account integrations explain that these
+individual commands are unavailable. No Slack manifest, scopes or configuration
+changes are needed.
+
+Every distinct ordinary question that needs sign-in and has not been submitted
+to Agently creates a fresh ten-minute invitation, including after deliberate
+logout. A new invitation replaces all earlier unfinished attempts for that
+Slack user in the integration, across threads, even when an earlier attempt has
+already reached the IdP. An open browser form does not disappear, but its old
+callback is rejected. After signing in, resend the question; it is never replayed
+automatically.
+
+If a browser flow or sign-in message is lost, send another question or
+`!account login`. A repeated delivery of the same Slack event or replay of an
+already completed job does not create another invitation. A question already
+waiting in the queue before logout follows the same rule if it has not yet been
+submitted. Existing work scheduling is unchanged.
+
+Login while already signed in reports the current account without replacing its
+session. To deliberately sign in again, use `!account logout`, then
+`!account login`. A timeout or temporary Agently failure during verification does
+not sign you out. If the account changes while an explicit login command is
+being prepared, the command asks you to retry rather than silently replacing
+the newer state.
+
+Status distinguishes a link waiting to be opened from a browser sign-in already
+in progress. Remaining validity is shown as `MM:SS` at the time of the command;
+it is not a live countdown. Each invitation expires ten minutes after creation;
+status and link previews do not extend it. A new question requiring sign-in
+replaces the attempt and starts a new ten-minute deadline even before the earlier
+link expires. Expiry alone does not create an invitation or notification.
+
+Only the most recently generated and committed link works. Link delivery follows
+normal thread ordering; messages in different threads can arrive in a different
+order. The valid link is not necessarily attached to the newest Slack message
+or the most recently delivered reply.
+
+Logout clears only the gateway's saved session. It does not sign out of Agently
+or the browser's IdP session, and the IdP may reuse the previous account at the
+next login. It does not cancel accepted questions or running work. Previously
+accepted work retains its existing execution and reconciliation rules and may
+resume after sign-in; it is never blindly submitted again.
+
+Background observation of submitted work never replaces a valid invitation.
+After deliberate logout it neither creates nor renews invitations. Existing
+recovery from authentication loss without deliberate logout retains its normal
+invitation deduplication, renewal and uncertainty budget.
+
+While signed out, a submitted job emits at most one notice per continuous
+authentication interruption, even if checks alternate between authentication
+being unavailable and being required. Confirmed backend observation or ready
+session reconciliation ends that episode; a later interruption may notify again.
+An interruption already in progress before logout remains the same episode.
+The notice describes a past pause and conditionally asks for sign-in, so its
+wording remains valid if it arrives after login completes. Already queued or
+in-flight notices are not canceled, and older Slack history is not rewritten.
+
+If a successful sign-in commits while an ordinary question is preparing its
+invitation, the saved session wins: no new invitation is issued. An unsubmitted
+question receives a terminal sign-in-completed notice asking for the question
+again; submitted work resumes observation of its existing request. A temporary
+authentication-service outage retains the usual unavailable-session behavior.
+
+Account verification has a three-second aggregate budget. Browser begin and
+callback have ten- and thirty-second budgets respectively; final persistence
+uses a separate three-second budget. Unavailable authentication services produce
+an actionable reply. Persistent database failures retain the existing runtime
+fail-stop behavior.
+
 ## User behavior and recovery
 
 A permitted user without an available session receives a private sign-in link.
@@ -88,8 +170,9 @@ its original owner. The gateway requests sign-in and, after the same identity
 returns, reads the existing execution. It never resubmits the prompt. A different
 account cannot take over that conversation. The existing continuous uncertainty
 budget still applies; healthy long-running work has no total-duration timeout.
-If a running job still needs sign-in after its link expires or the browser flow
-fails, the next scheduled authentication check issues one replacement link.
+Unless the user deliberately signed out, if a running job still needs sign-in
+after its link expires or the browser flow fails, the next scheduled
+authentication check issues one replacement link.
 This does not restart the execution or extend the uncertainty deadline. A prompt
 that was never submitted remains finished; send it again after signing in.
 
@@ -123,6 +206,12 @@ intend to keep.
 The current schema uses `session_value`. MySQL schema version 5 and SQLite
 migration 004 only rename the earlier column; they do not convert or invalidate
 session data.
+MySQL schema version 7 and SQLite migration 006 add `gateway_job_kind`, defaulting
+to `prompt`. Existing rows retain prompt semantics; their text is not parsed
+again as commands. Prepare this additive schema change before deploying the new
+binary. The same upgrade adds a session/revision/ID index for the current
+per-user login-attempt lookup, while preserving the job index.
+
 MySQL schema version 6 and SQLite migration 005 add the optional
 `slack_user_display_name` label. Existing sessions and account identifiers are
 preserved, and old rows start with an empty label.

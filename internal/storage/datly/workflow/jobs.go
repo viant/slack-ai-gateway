@@ -51,7 +51,25 @@ func (x *execution) enqueue(ctx context.Context, in *Input, out *Output) error {
 	if mode == "" {
 		mode = gateway.StatusMessage
 	}
-	row := &jw.GatewayJob{IntegrationId: int(x.scope), SlackChannelId: m.ChannelID, SlackThreadRootMessageId: m.RootTS, SlackEventId: m.EventID, SlackPromptAuthorId: m.AuthorID, SlackPromptMessageId: m.MessageTS, PromptText: &m.Text, PromptHasAttachments: boolInt(m.HasAttachments), GatewayRequestId: requestID, GatewayExecutionState: "pending", CreatedAt: now, GatewayExecutionUpdatedAt: now, SlackConversationType: string(m.MessageSurface()), SlackProgressState: "ready", SlackProgressMode: string(mode), GatewayStatusUpdatedAt: now}
+	kind := m.JobKind
+	if kind == "" {
+		kind = gateway.JobPrompt
+	}
+	if kind != gateway.JobPrompt && !kind.IsAccount() {
+		return gateway.ErrConflict
+	}
+	row := &jw.GatewayJob{GatewayJobKind: string(kind), IntegrationId: int(x.scope), SlackChannelId: m.ChannelID, SlackThreadRootMessageId: m.RootTS, SlackEventId: m.EventID, SlackPromptAuthorId: m.AuthorID, SlackPromptMessageId: m.MessageTS, PromptText: &m.Text, PromptHasAttachments: boolInt(m.HasAttachments), GatewayRequestId: requestID, GatewayExecutionState: "pending", CreatedAt: now, GatewayExecutionUpdatedAt: now, SlackConversationType: string(m.MessageSurface()), SlackProgressState: "ready", SlackProgressMode: string(mode), GatewayStatusUpdatedAt: now}
+	if kind.IsAccount() {
+		if m.MessageSurface() != gateway.SurfaceDirectMessage {
+			return gateway.ErrConflict
+		}
+		row.SlackProgressState = "settled"
+		if err = x.writeJobs(ctx, []*jw.GatewayJob{row}); err != nil {
+			return err
+		}
+		out.Inserted, out.AccountWork = true, true
+		return nil
+	}
 	stale, err := x.staleThread(ctx, m)
 	if err != nil {
 		return err
@@ -129,9 +147,13 @@ func (x *execution) enqueue(ctx context.Context, in *Input, out *Output) error {
 }
 
 func (x *execution) jobs(ctx context.Context, in *Input, out *Output) error {
-	if in.Action == "claim_job" {
+	if in.Action == "claim_job" || in.Action == "claim_account_job" {
 		q := &jr.Input{}
 		q.SetMode("claim")
+		if in.Action == "claim_account_job" {
+			q.SetMode("claim_account")
+			out.AccountWork = true
+		}
 		q.SetNow(timestamp(time.Now()))
 		rows, e := x.readJobs(ctx, q, true)
 		if e != nil || len(rows) == 0 {
@@ -156,6 +178,23 @@ func (x *execution) jobs(ctx context.Context, in *Input, out *Output) error {
 	j, err := x.job(ctx, in.ID, true)
 	if err != nil {
 		return err
+	}
+	if accountJob(j) {
+		if in.Action != "reject" || in.Text != "policy_denied" {
+			return gateway.ErrConflict
+		}
+		out.AccountWork = true
+		if finishedJob(j) {
+			return nil
+		}
+		if j.GatewayExecutionState != "processing" || j.BackendSubmissionStartedAt != nil || j.ConversationBindingId != nil {
+			return gateway.ErrConflict
+		}
+		row := jobUpdate(j)
+		row.SetGatewayExecutionState("rejected")
+		row.SetGatewayExecutionReason(in.Text)
+		row.SetGatewayExecutionFinishedAt(timePointer(time.Now()))
+		return x.writeJobs(ctx, []*jw.GatewayJob{row})
 	}
 	if j.GatewayExecutionState == "completed" && localBackendFailure(j.GatewayExecutionReason) {
 		return gateway.ErrBackendUnavailable
@@ -391,7 +430,7 @@ func deref[T any](v *T) (z T) {
 	return z
 }
 func jobValue(j *jr.GatewayJob) *gateway.GatewayJob {
-	m := gateway.Message{ThreadKey: gateway.ThreadKey{WorkspaceID: j.SlackWorkspaceId, ChannelID: j.SlackChannelId, RootTS: j.SlackThreadRootMessageId}, AppID: j.SlackAppId, EventID: j.SlackEventId, AuthorID: j.SlackPromptAuthorId, MessageTS: j.SlackPromptMessageId, Text: deref(j.PromptText), HasAttachments: j.PromptHasAttachments != 0, Surface: gateway.MessageSurface(j.SlackConversationType)}
+	m := gateway.Message{ThreadKey: gateway.ThreadKey{WorkspaceID: j.SlackWorkspaceId, ChannelID: j.SlackChannelId, RootTS: j.SlackThreadRootMessageId}, AppID: j.SlackAppId, EventID: j.SlackEventId, AuthorID: j.SlackPromptAuthorId, MessageTS: j.SlackPromptMessageId, Text: deref(j.PromptText), HasAttachments: j.PromptHasAttachments != 0, Surface: gateway.MessageSurface(j.SlackConversationType), JobKind: gateway.JobKind(j.GatewayJobKind)}
 	m.Mentioned = m.MessageSurface() == gateway.SurfaceChannel
 	out := &gateway.GatewayJob{ID: int64(j.Id), Message: m, ConversationBindingID: int64(deref(j.ConversationBindingId)), GatewayRequestID: j.GatewayRequestId, State: j.GatewayExecutionState, Result: deref(j.GatewayExecutionResultText), Reason: j.GatewayExecutionReason, PollAttempts: j.BackendPollAttempts, BackendObservedState: j.BackendObservedState, BackendObservedAt: deref(j.BackendObservedAt), BackendObservationUncertainSince: deref(j.BackendObservationUncertainSince)}
 	if j.ConversationBinding != nil {
@@ -404,7 +443,7 @@ func jobValue(j *jr.GatewayJob) *gateway.GatewayJob {
 }
 func contextFromJob(j *jr.GatewayJob) (*gateway.DeliveryContext, error) {
 	job := jobValue(j)
-	out := &gateway.DeliveryContext{Message: gateway.Message{ThreadKey: job.ThreadKey, AppID: j.SlackAppId, AuthorID: j.SlackPromptAuthorId, MessageTS: j.SlackPromptMessageId, Surface: job.Surface, Mentioned: job.Mentioned}, IntegrationActive: j.IntegrationActive != 0, IntegrationPrincipalID: j.IntegrationPrincipalId, TerminationReason: j.GatewayExecutionReason, IntegrationIdentityMode: j.IntegrationIdentityMode}
+	out := &gateway.DeliveryContext{Message: gateway.Message{ThreadKey: job.ThreadKey, AppID: j.SlackAppId, AuthorID: j.SlackPromptAuthorId, MessageTS: j.SlackPromptMessageId, Surface: job.Surface, Mentioned: job.Mentioned, JobKind: job.JobKind}, IntegrationActive: j.IntegrationActive != 0, IntegrationPrincipalID: j.IntegrationPrincipalId, TerminationReason: j.GatewayExecutionReason, IntegrationIdentityMode: j.IntegrationIdentityMode}
 	if j.ConversationBindingId != nil {
 		b := j.ConversationBinding
 		if b == nil || b.Id != *j.ConversationBindingId || b.IntegrationId != j.IntegrationId {

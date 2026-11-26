@@ -99,6 +99,7 @@ func StatusText(s GatewayJobProgress, now time.Time) string {
 		"backend_blocked":            "Connection to Viant Steward requires administrator attention. Your existing request will not be submitted again.",
 		"authentication_required":    "Sign in to Viant Steward using the link in this thread. An existing request will not be submitted again.",
 		"authentication_unavailable": "Your Viant Steward session is temporarily unavailable. An existing request will not be submitted again.",
+		"authentication_completed":   "Sign-in has completed. Your question was not submitted. Send it again.",
 		"not_submitted":              "This question was not submitted to Viant Steward. Please try again after the connection is restored.",
 		"checking":                   "Checking your existing request; it will not be submitted again.",
 		"delivering":                 "The response is ready. Delivering it to this thread…",

@@ -25,7 +25,7 @@ func botKey(app, workspace string) string { return app + "\x00" + workspace }
 
 func finalProgressPhase(phase string) bool {
 	switch phase {
-	case "completed", "delivered", "failed", "canceled", "not_submitted", "needs_review", "delivery_uncertain", "conversation_closed", "integration_changed", "integration_removed":
+	case "completed", "delivered", "failed", "canceled", "not_submitted", "authentication_completed", "needs_review", "delivery_uncertain", "conversation_closed", "integration_changed", "integration_removed":
 		return true
 	}
 	return false
@@ -123,7 +123,7 @@ func (x *execution) closeInactive(ctx context.Context, previous, current []stora
 				r.SetSlackOutgoingMessages(parts)
 				changed = true
 			}
-			if !gateway.IntegrationTermination(j.SlackProgressPhase) && (unfinished || responseUnfinished || j.SlackProgressMessageId != "" && !finalProgressPhase(j.SlackProgressPhase)) {
+			if !gateway.JobKind(j.GatewayJobKind).IsAccount() && !gateway.IntegrationTermination(j.SlackProgressPhase) && (unfinished || responseUnfinished || j.SlackProgressMessageId != "" && !finalProgressPhase(j.SlackProgressPhase)) {
 				s := r
 				s.SetSlackProgressPhase(reason)
 				s.SetSlackProgressRevision(j.SlackProgressRevision + 1)
@@ -154,7 +154,7 @@ func (x *execution) closeInactive(ctx context.Context, previous, current []stora
 			if changed {
 				patches = append(patches, r)
 			}
-			if unfinished || responseUnfinished {
+			if !gateway.JobKind(j.GatewayJobKind).IsAccount() && (unfinished || responseUnfinished) {
 				k := physicalThread{identity.AppID, identity.WorkspaceID, j.SlackChannelId, j.SlackThreadRootMessageId}
 				old, exists := notices[k]
 				if !exists || j.Id > old.job.Id {

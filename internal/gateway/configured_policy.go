@@ -15,6 +15,12 @@ func (p ConfiguredPolicy) Authorize(ctx context.Context, m Message, b *Conversat
 }
 
 func (p ConfiguredPolicy) AuthorizeDelivery(ctx context.Context, d DeliveryContext, fresh bool) error {
+	if d.Message.JobKind.IsAccount() {
+		if !d.IntegrationActive || d.Kind != DeliveryAuthenticationNotice || d.Message.MessageSurface() != SurfaceDirectMessage {
+			return ErrDenied
+		}
+		return p.authorizeSlack(ctx, d.Message, fresh)
+	}
 	if d.Kind == DeliveryAuthenticationNotice {
 		return ErrDenied // A fixed-account integration cannot issue user-login links.
 	}
@@ -36,6 +42,13 @@ func (p ConfiguredPolicy) AuthorizeDelivery(ctx context.Context, d DeliveryConte
 	}
 	_, err := p.authorize(ctx, d.Message, d.ConversationBinding, fresh)
 	return err
+}
+
+func (p ConfiguredPolicy) AuthorizeAccount(ctx context.Context, m Message) error {
+	if !m.JobKind.IsAccount() || m.MessageSurface() != SurfaceDirectMessage {
+		return ErrDenied
+	}
+	return p.authorizeSlack(ctx, m, false)
 }
 
 func (p ConfiguredPolicy) authorize(ctx context.Context, m Message, b *ConversationBinding, fresh bool) (Decision, error) {

@@ -19,6 +19,12 @@ import (
 
 var loginPage = template.Must(template.New("login").Parse(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Connect Viant Steward</title></head><body><main><h1>Connect Viant Steward</h1><p>Connect Slack account <code>{{.SlackUserID}}</code> for integration <strong>{{.Integration}}</strong> using your organization's sign-in page.</p><p>This link is private; do not share it. Continue only if you requested this connection from that Slack account.</p><form method="post" action="{{.Action}}"><input type="hidden" name="ticket" value="{{.Ticket}}"><input type="hidden" name="confirmation" value="{{.Confirmation}}"><button type="submit">Continue to sign in</button></form></main></body></html>`))
 
+const loginBeginTimeout = 10 * time.Second
+const loginCallbackTimeout = 30 * time.Second
+const signInLinkRecovery = "Return to Slack and use the latest generated sign-in link. If you need another link, send your question again or use !account login."
+const invalidSignInLink = "This sign-in link is invalid, expired, or already used. " + signInLinkRecovery
+const invalidSignInAttempt = "This sign-in attempt is no longer valid. " + signInLinkRecovery
+
 func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Pragma", "no-cache")
@@ -68,7 +74,7 @@ func (s *Service) attempt(ctx context.Context, selector authstate.Selector, stat
 	if err != nil {
 		return nil, err
 	}
-	if attempt == nil || attempt.Session == nil || attempt.Session.IntegrationID != s.options.IntegrationID || attempt.State != state || !attempt.ExpiresAt.After(s.now()) {
+	if attempt == nil || attempt.Session == nil || attempt.Session.IntegrationID != s.options.IntegrationID || attempt.SessionRevision != attempt.Session.Revision || attempt.State != state || !attempt.ExpiresAt.After(s.now()) {
 		return nil, authstate.ErrInvalidAttempt
 	}
 	return attempt, nil
@@ -79,19 +85,22 @@ func (s *Service) cookieName(attemptID int64) string {
 }
 
 func (s *Service) start(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := context.WithTimeout(r.Context(), accountCheckTimeout)
+	defer cancel()
+	r = r.WithContext(ctx)
 	ticket := single(r.URL.Query(), "ticket")
 	if ticket == "" || len(ticket) > 128 {
-		s.page(w, http.StatusBadRequest, "This sign-in link is invalid or has expired. Request a new link in Slack.")
+		s.page(w, http.StatusBadRequest, invalidSignInLink)
 		return
 	}
 	a, err := s.attempt(r.Context(), authstate.Selector{TicketHash: tokenHash(ticket)}, "pending")
 	if err != nil {
-		s.page(w, http.StatusBadRequest, "This sign-in link is invalid or has expired. Request a new link in Slack.")
+		s.attemptError(w, err, invalidSignInLink)
 		return
 	}
 	browser, err := randomToken()
 	if err != nil {
-		s.page(w, http.StatusServiceUnavailable, "Sign-in is temporarily unavailable.")
+		s.page(w, http.StatusServiceUnavailable, "Sign-in is temporarily unavailable. Return to Slack and use !account login to request a new link.")
 		return
 	}
 	http.SetCookie(w, &http.Cookie{Name: s.cookieName(a.ID), Value: browser, Path: s.path + "/", HttpOnly: true, Secure: s.secure(), SameSite: http.SameSiteLaxMode, MaxAge: int(LoginLifetime.Seconds())})
@@ -109,6 +118,9 @@ func (s *Service) start(w http.ResponseWriter, r *http.Request) {
 func (s *Service) secure() bool { return len(s.base) >= 8 && s.base[:8] == "https://" }
 
 func (s *Service) begin(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := context.WithTimeout(r.Context(), loginBeginTimeout)
+	defer cancel()
+	r = r.WithContext(ctx)
 	// Compare origin tuples without rewriting the literal registered callback.
 	origin := func(raw string) (string, string, int, bool) {
 		u, err := url.Parse(raw)
@@ -153,7 +165,7 @@ func (s *Service) begin(w http.ResponseWriter, r *http.Request) {
 	}
 	a, err := s.attempt(r.Context(), authstate.Selector{TicketHash: tokenHash(ticket)}, "pending")
 	if err != nil {
-		s.page(w, http.StatusBadRequest, "This sign-in link is invalid or has expired. Request a new link in Slack.")
+		s.attemptError(w, err, invalidSignInLink)
 		return
 	}
 	cookie, err := r.Cookie(s.cookieName(a.ID))
@@ -162,32 +174,35 @@ func (s *Service) begin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if _, err = s.options.Store.ClaimLogin(r.Context(), a.ID, tokenHash(cookie.Value)); err != nil {
-		s.page(w, http.StatusBadRequest, "This sign-in link is invalid or has already been used.")
+		s.attemptError(w, err, invalidSignInLink)
 		return
 	}
 	start, err := s.options.Broker.Begin(r.Context(), s.base+s.path+"/callback")
 	if err != nil {
 		s.fail(r.Context(), a.ID)
-		s.page(w, http.StatusServiceUnavailable, "Sign-in could not be started. Request a new link in Slack.")
+		s.page(w, http.StatusServiceUnavailable, "Sign-in could not be started. Return to Slack and use !account login to request a new link.")
 		return
 	}
 	if err = s.options.Store.SetLoginState(r.Context(), a.ID, tokenHash(cookie.Value), tokenHash(start.State)); err != nil {
 		s.fail(r.Context(), a.ID)
-		s.page(w, http.StatusServiceUnavailable, "Sign-in could not be started. Request a new link in Slack.")
+		s.attemptError(w, err, invalidSignInAttempt)
 		return
 	}
 	http.Redirect(w, r, start.AuthorizationURL, http.StatusSeeOther)
 }
 
 func (s *Service) callback(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := context.WithTimeout(r.Context(), loginCallbackTimeout)
+	defer cancel()
+	r = r.WithContext(ctx)
 	state, code := single(r.URL.Query(), "state"), single(r.URL.Query(), "code")
 	if state == "" {
-		s.page(w, http.StatusBadRequest, "Sign-in was not completed. Request a new link in Slack.")
+		s.page(w, http.StatusBadRequest, "Sign-in was not completed. Return to Slack and use !account login to request a new link.")
 		return
 	}
 	a, err := s.attempt(r.Context(), authstate.Selector{StateHash: tokenHash(state)}, "redirected")
 	if err != nil {
-		s.page(w, http.StatusBadRequest, "This sign-in attempt is invalid or has expired. Request a new link in Slack.")
+		s.attemptError(w, err, invalidSignInAttempt)
 		return
 	}
 	cookie, err := r.Cookie(s.cookieName(a.ID))
@@ -197,49 +212,58 @@ func (s *Service) callback(w http.ResponseWriter, r *http.Request) {
 	}
 	a, err = s.options.Store.ConsumeLogin(r.Context(), tokenHash(state), tokenHash(cookie.Value))
 	if err != nil {
-		s.page(w, http.StatusBadRequest, "This sign-in attempt is invalid or has already been used.")
+		s.attemptError(w, err, invalidSignInAttempt)
 		return
 	}
 	if r.URL.Query().Has("error") || code == "" {
 		// Only a valid state and the originating browser may terminate this
 		// attempt. Cancellation never reaches Core or retires a ready session.
 		s.fail(r.Context(), a.ID)
-		s.page(w, http.StatusBadRequest, "Sign-in was not completed. Request a new link in Slack.")
+		s.page(w, http.StatusBadRequest, "Sign-in was not completed. Return to Slack and use !account login to request a new link.")
 		return
 	}
 	native, err := s.options.Broker.Complete(r.Context(), code, state)
-	if err != nil || native == nil || native.Factory == nil || native.Principal == "" {
+	if err != nil || r.Context().Err() != nil || native == nil || native.Factory == nil || native.Principal == "" {
 		s.fail(r.Context(), a.ID)
 		var remote *agently.BrowserError
 		if errors.Is(err, gateway.ErrDenied) || errors.As(err, &remote) && remote.Status == http.StatusForbidden {
 			s.page(w, http.StatusForbidden, "This account cannot access the configured Viant Steward agent. Contact an administrator.")
 			return
 		}
-		s.page(w, http.StatusServiceUnavailable, "Sign-in could not be completed. Request a new link in Slack.")
+		s.page(w, http.StatusServiceUnavailable, "Sign-in could not be completed. Return to Slack and use !account login to request a new link.")
 		return
 	}
 	user := a.Session.SlackUserID
 	current, err := s.options.Store.UserSession(r.Context(), user)
-	if err != nil || current == nil || current.Revision != a.SessionRevision {
+	if err != nil {
 		s.fail(r.Context(), a.ID)
-		s.page(w, http.StatusBadRequest, "A newer sign-in replaced this attempt. Return to Slack or request a new link.")
+		s.attemptError(w, err, invalidSignInAttempt)
+		return
+	}
+	if current == nil || current.Revision != a.SessionRevision {
+		s.fail(r.Context(), a.ID)
+		s.page(w, http.StatusBadRequest, invalidSignInAttempt)
 		return
 	}
 	displayName := ""
 	if s.options.Directory != nil {
-		if profile, profileErr := s.options.Directory.User(r.Context(), s.options.WorkspaceID, user); profileErr == nil {
+		profileCtx, stop := context.WithTimeout(r.Context(), accountCheckTimeout)
+		if profile, profileErr := s.options.Directory.User(profileCtx, s.options.WorkspaceID, user); profileErr == nil {
 			displayName = profile.DisplayName
 		}
+		stop()
 	}
-	publication, err := s.beginPublication(r.Context(), user, a.SessionRevision)
+	persist, stop := context.WithTimeout(context.WithoutCancel(r.Context()), accountCheckTimeout)
+	defer stop()
+	publication, err := s.beginPublication(persist, user, a.SessionRevision)
 	if err != nil {
 		s.fail(r.Context(), a.ID)
-		s.page(w, http.StatusServiceUnavailable, "The account could not be connected. Request a new link in Slack.")
+		s.attemptError(w, err, invalidSignInAttempt)
 		return
 	}
 	var published *cachedSession
 	defer func() { s.finishPublication(user, publication, published) }()
-	if err = s.options.Store.FinishLogin(r.Context(), a.ID, a.SessionRevision, native.Principal, native.ID, displayName); err != nil {
+	if err = s.options.Store.FinishLogin(publication.ctx, a.ID, a.SessionRevision, native.Principal, native.ID, displayName); err != nil {
 		s.fail(r.Context(), a.ID)
 		// A failed CAS may have a newer durable winner. Restore that winner
 		// through Core rather than re-enabling a stale cached credential.
@@ -249,15 +273,15 @@ func (s *Service) callback(w http.ResponseWriter, r *http.Request) {
 		if published.err != nil {
 			published.err = gateway.ErrUserAuthenticationUnavailable
 		}
-		s.page(w, http.StatusServiceUnavailable, "The account could not be connected. Request a new link in Slack.")
+		s.attemptError(w, err, invalidSignInAttempt)
 		return
 	}
-	row, loadErr := s.options.Store.UserSession(r.Context(), user)
+	row, loadErr := s.options.Store.UserSession(publication.ctx, user)
 	if loadErr == nil && row != nil && row.PrincipalID == native.Principal && row.SessionValue == native.ID {
 		published = &cachedSession{row: row, native: native}
 	}
 	http.SetCookie(w, &http.Cookie{Name: s.cookieName(a.ID), Value: "", Path: s.path + "/", HttpOnly: true, Secure: s.secure(), SameSite: http.SameSiteLaxMode, MaxAge: -1})
-	s.page(w, http.StatusOK, "Connected to Viant Steward. Return to Slack and resend any question marked as not submitted. Existing requests will be checked again.")
+	s.page(w, http.StatusOK, "Connected to Viant Steward as "+native.Principal+". Return to Slack and resend any question marked as not submitted. Existing requests will be checked again.")
 }
 
 func (s *Service) fail(ctx context.Context, id int64) {
@@ -270,4 +294,12 @@ func (s *Service) page(w http.ResponseWriter, code int, text string) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.WriteHeader(code)
 	_, _ = fmt.Fprintf(w, "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>Viant Steward sign-in</title></head><body><main><h1>Viant Steward sign-in</h1><p>%s</p></main></body></html>", template.HTMLEscapeString(text))
+}
+
+func (s *Service) attemptError(w http.ResponseWriter, err error, invalid string) {
+	if errors.Is(err, authstate.ErrInvalidAttempt) || errors.Is(err, gateway.ErrConflict) {
+		s.page(w, http.StatusBadRequest, invalid)
+		return
+	}
+	s.page(w, http.StatusServiceUnavailable, "Sign-in is temporarily unavailable. Try again in Slack, or use !account login to request a new link.")
 }

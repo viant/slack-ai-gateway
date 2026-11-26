@@ -64,12 +64,19 @@ schema explicitly and configure the gateway's DSN for that database. The gateway
 `run`, `status` and `resolve-delivery` commands do not create, migrate or repair a
 MySQL schema and do not check its version. `migrate` supports SQLite only.
 
-Schema version 6 adds `backend_user_session.slack_user_display_name` as
-unindexed `TEXT NOT NULL DEFAULT ('')`. Applying the current versioned DDL to a
-compatible existing database adds only the missing field, preserves sessions
-and can be repeated. Apply it explicitly before starting this gateway version;
-do not use the destructive E2E initializer for an in-place update.
-The previous version-5 DDL rejects a database already marked version 6.
+Schema version 7 adds `gateway_job.gateway_job_kind` as
+`VARCHAR(128) NOT NULL DEFAULT 'prompt'`. Existing records keep prompt semantics;
+historical message text is never reclassified. Rows, keys and cascade rules are
+preserved. The versioned DDL can be reapplied and rejects an incompatible job-kind
+column before changing schema metadata. The same upgrade adds
+`backend_login_attempt_session (backend_user_session_id, session_revision, id)`
+for the per-user latest-attempt lookup; the existing job index remains.
+
+Version 6 added `backend_user_session.slack_user_display_name` as unindexed
+`TEXT NOT NULL DEFAULT ('')`. The current DDL also adds this field if missing,
+preserving existing sessions. Apply the current DDL explicitly before deploying
+the new binary; use direct DDL for an in-place update, rather than the destructive
+E2E initializer. Older DDL rejects newer installed schema versions.
 
 ## Configure the gateway
 
@@ -153,7 +160,7 @@ and does not require an application session-encryption key.
 
 Stop the gateway before applying this DDL. Use direct DDL application when
 keeping existing data: **`endly -t=init` still drops and recreates its local
-database**. Fresh databases finish at version 6. Older renamed registries and
+database**. Fresh databases finish at version 7. Older renamed registries and
 incompatible prerelease initial shapes still require a separately prepared
 database; this upgrade does not convert them.
 

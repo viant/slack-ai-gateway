@@ -24,9 +24,44 @@ func (s *Store) authCall(ctx context.Context, in *workflow.Input) (*workflow.Out
 		return out, err
 	}
 	root := s.workOwner()
-	root.authMu.Lock()
-	defer root.authMu.Unlock()
+	ctx, cancel := s.commandContext(ctx)
+	defer cancel()
+	select {
+	case root.authLane <- struct{}{}:
+		defer func() { <-root.authLane }()
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
 	return s.call(ctx, in)
+}
+
+// Account commands share the original message's physical owner and the existing
+// short authentication lane. Neither admission nor HTTP runs while it is held.
+func (s *Store) accountCall(ctx context.Context, in *workflow.Input) (*workflow.Output, error) {
+	if s.thread != nil {
+		return s.authCall(ctx, in)
+	}
+	location, err := s.authCall(ctx, &workflow.Input{Action: "auth_job", ID: in.ID})
+	if err != nil {
+		return nil, err
+	}
+	if location.AuthThread == nil {
+		return nil, gateway.ErrConflict
+	}
+	return s.ForThread(*location.AuthThread).(*Store).authCall(ctx, in)
+}
+
+func (s *Store) FinishAccount(ctx context.Context, jobID int64, text string) error {
+	_, err := s.accountCall(ctx, &workflow.Input{Action: "auth_control_result", ID: jobID, Text: text})
+	return err
+}
+
+func (s *Store) SignOut(ctx context.Context, jobID int64) (*authstate.Session, error) {
+	out, err := s.accountCall(ctx, &workflow.Input{Action: "auth_logout", ID: jobID})
+	if err != nil {
+		return nil, err
+	}
+	return out.UserSession, nil
 }
 
 func (s *Store) UserSession(ctx context.Context, user string) (*authstate.Session, error) {
@@ -37,7 +72,15 @@ func (s *Store) UserSession(ctx context.Context, user string) (*authstate.Sessio
 	return o.UserSession, nil
 }
 
-func (s *Store) RequireUserAuth(ctx context.Context, request authstate.RequireRequest) (*authstate.Attempt, error) {
+func (s *Store) AccountSnapshot(ctx context.Context, user string) (*authstate.AccountSnapshot, error) {
+	o, err := s.authCall(ctx, &workflow.Input{Action: "auth_account_snapshot", Text: user})
+	if err != nil {
+		return nil, err
+	}
+	return o.AccountSnapshot, nil
+}
+
+func (s *Store) RequireUserAuth(ctx context.Context, request authstate.RequireRequest) (*authstate.RequireResult, error) {
 	if s.thread == nil {
 		o, err := s.authCall(ctx, &workflow.Input{Action: "auth_job", ID: request.JobID})
 		if err != nil {
@@ -46,19 +89,22 @@ func (s *Store) RequireUserAuth(ctx context.Context, request authstate.RequireRe
 		if o.AuthThread == nil {
 			return nil, gateway.ErrConflict
 		}
-		var attempt *authstate.Attempt
+		var result *authstate.RequireResult
 		err = s.ForThread(*o.AuthThread).(*Store).InThread(ctx, func(local gateway.Store) error {
 			var err error
-			attempt, err = local.(*Store).RequireUserAuth(ctx, request)
+			result, err = local.(*Store).RequireUserAuth(ctx, request)
 			return err
 		})
-		return attempt, err
+		return result, err
 	}
 	o, err := s.authCall(ctx, &workflow.Input{Action: "auth_require", AuthRequest: request})
 	if err != nil {
 		return nil, err
 	}
-	return o.LoginAttempt, nil
+	if o.UserSession == nil && o.LoginAttempt == nil {
+		return nil, nil
+	}
+	return &authstate.RequireResult{Session: o.UserSession, Attempt: o.LoginAttempt}, nil
 }
 
 func (s *Store) LoginAttempt(ctx context.Context, selector authstate.Selector) (*authstate.Attempt, error) {

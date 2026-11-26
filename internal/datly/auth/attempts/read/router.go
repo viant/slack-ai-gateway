@@ -17,6 +17,14 @@ type ReaderComponent struct {
 	Contract xdatly.Component[Input, Output] `caseFormat:"lc" component:"reader,path=/internal/gateway/auth/attempts,method=GET,connector=slack,view=reader,internal=true" routeName:"reader"`
 }
 
+type readerComponentSelectors struct {
+	Limit int `parameter:"Limit,kind=query,in=limit,dataType=int,value=0,required=false,cacheable=false" querySelector:"view=reader,property=limit"`
+}
+
+func (ReaderComponent) DatlyQuerySelectors() readerComponentSelectors {
+	return readerComponentSelectors{}
+}
+
 // ReaderDatlyType returns the public component type.
 func ReaderDatlyType() reflect.Type { return reflect.TypeOf((*ReaderComponent)(nil)).Elem() }
 

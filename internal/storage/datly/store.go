@@ -10,7 +10,6 @@ import (
 	"fmt"
 	"log/slog"
 	"reflect"
-	"sync"
 	"sync/atomic"
 	"time"
 
@@ -48,7 +47,7 @@ import (
 )
 
 type Store struct {
-	authMu          sync.Mutex
+	authLane        chan struct{}
 	server          *standalone.Server
 	scope           int64
 	scopeName       string
@@ -82,7 +81,7 @@ func Open(ctx context.Context, connection connector.Config) (*Store, error) {
 		_ = server.Shutdown(context.Background())
 		return nil, fmt.Errorf("cannot initialize gateway storage runtime")
 	}
-	return &Store{server: server, work: newWorkState(), owners: newThreadOwners(), readLane: make(chan struct{}, 1)}, nil
+	return &Store{server: server, work: newWorkState(), owners: newThreadOwners(), readLane: make(chan struct{}, 1), authLane: make(chan struct{}, 1)}, nil
 }
 func (s *Store) Close() error {
 	if s != nil && s.root != nil {
@@ -122,7 +121,7 @@ func (s *Store) call(ctx context.Context, in *workflow.Input) (*workflow.Output,
 	in.PhysicalThread = s.thread
 	if s.thread == nil && s.workOwner().active.Load() {
 		switch in.Action {
-		case "status", "check_bindings", "not_before", "existing_event", "get_binding", "auth_session", "auth_job", "auth_attempt", "auth_claim", "auth_set_state", "auth_consume", "auth_finish", "auth_fail", "auth_required_session":
+		case "status", "check_bindings", "not_before", "existing_event", "get_binding", "auth_session", "auth_account_snapshot", "auth_job", "auth_attempt", "auth_claim", "auth_set_state", "auth_consume", "auth_finish", "auth_fail", "auth_required_session":
 		default:
 			return nil, fmt.Errorf("runtime mutation requires physical thread ownership")
 		}
@@ -212,6 +211,13 @@ func (s *Store) ClaimJob(ctx context.Context) (*gateway.GatewayJob, error) {
 	o, e := s.call(ctx, &workflow.Input{Action: "claim_job"})
 	if e != nil {
 		return nil, e
+	}
+	return o.GatewayJob, nil
+}
+func (s *Store) ClaimAccountJob(ctx context.Context) (*gateway.GatewayJob, error) {
+	o, err := s.call(ctx, &workflow.Input{Action: "claim_account_job"})
+	if err != nil {
+		return nil, err
 	}
 	return o.GatewayJob, nil
 }

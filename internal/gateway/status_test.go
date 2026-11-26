@@ -5,6 +5,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/viant/slack-ai-gateway/internal/gateway"
@@ -53,6 +54,23 @@ func statusStep(t *testing.T, w *gateway.StatusWorker, kind string, want bool) {
 	storetest.Must(t, err)
 	if worked != want {
 		t.Fatalf("status worked=%v, want %v", worked, want)
+	}
+}
+
+func TestAuthenticationCompletedStatusExplainsQuestionWasNotSubmitted(t *testing.T) {
+	now := time.Unix(100, 0)
+	for _, mode := range []gateway.StatusMode{gateway.StatusMessage, gateway.StatusHybrid, gateway.StatusAgentSession} {
+		text := gateway.StatusText(gateway.GatewayJobProgress{
+			Mode: mode, Phase: "authentication_completed", Terminal: true, CreatedAt: now.Add(-time.Second),
+		}, now)
+		if !strings.Contains(text, "Sign-in has completed. Your question was not submitted. Send it again.") || !strings.Contains(text, "Elapsed: 1s.") {
+			t.Fatalf("completed sign-in lacked submission guidance: %s", text)
+		}
+		for _, misleading := range []string{"response has been posted", "Sign in to", "temporarily unavailable", "Checking"} {
+			if strings.Contains(text, misleading) {
+				t.Fatalf("completed sign-in had a misleading status: %s", text)
+			}
+		}
 	}
 }
 
@@ -221,42 +239,45 @@ func TestStatusMetadataFailuresAreDurableAndFailClosed(t *testing.T) {
 }
 
 func TestOutboundFairnessPacingAndHeartbeatPriority(t *testing.T) {
-	s, _ := database(t)
-	now := time.Now()
-	m := storetest.Message("final", "final-thread", "alice")
-	m.Text = strings.Repeat("x", 25000)
-	accept(t, s, m)
-	work(t, gateway.Worker{Store: s, Policy: policy(), Clients: &fakeAgently{}, AgentID: "steward"})
-	accept(t, s, storetest.Message("ack1", "one", "bob"))
-	accept(t, s, storetest.Message("ack2", "two", "carol"))
-	sender := &statusSlack{}
-	w := &gateway.OutboundWorker{SlackOutgoingMessage: &gateway.DeliveryWorker{Store: s, Sender: sender, Policy: policy()}, Status: &gateway.StatusWorker{Store: s, Sender: sender, Policy: policy(), Now: func() time.Time { return now }}, Now: func() time.Time { return now }, Interval: time.Second}
-	expected := []string{"final", "status", "final", "status", "final"}
-	for i, want := range expected {
+	// Native persistence and outbound pacing share one clock, even under load.
+	synctest.Test(t, func(t *testing.T) {
+		s, _ := database(t)
+		m := storetest.Message("final", "final-thread", "alice")
+		m.Text = strings.Repeat("x", 25000)
+		accept(t, s, m)
+		work(t, gateway.Worker{Store: s, Policy: policy(), Clients: &fakeAgently{}, AgentID: "steward"})
+		accept(t, s, storetest.Message("ack1", "one", "bob"))
+		accept(t, s, storetest.Message("ack2", "two", "carol"))
+		sender := &statusSlack{}
+		w := &gateway.OutboundWorker{SlackOutgoingMessage: &gateway.DeliveryWorker{Store: s, Sender: sender, Policy: policy()}, Status: &gateway.StatusWorker{Store: s, Sender: sender, Policy: policy(), Now: time.Now}, Now: time.Now, Interval: time.Second}
+		expected := []string{"final", "status", "final", "status", "final"}
+		for i, want := range expected {
+			worked, err := w.Step(context.Background())
+			storetest.Must(t, err)
+			if !worked || sender.order[i] != want {
+				t.Fatalf("unfair scheduling: %v", sender.order)
+			}
+			if worked, err := w.Step(context.Background()); err != nil || worked {
+				t.Fatal("shared pacing bypassed")
+			}
+			time.Sleep(time.Second)
+		}
+		// Old statuses due for heartbeat cannot take precedence over a new final.
+		for range 2 {
+			work(t, gateway.Worker{Store: s, Policy: policy(), Clients: &fakeAgently{state: "running"}, AgentID: "steward", Timing: gateway.QueryTiming{PollInitial: time.Hour, PollMax: time.Hour, MaxWait: 2 * time.Hour}})
+		}
+		statusStep(t, w.Status, "urgent", true)
+		statusStep(t, w.Status, "urgent", true)
+		time.Sleep(30 * time.Second)
+		accept(t, s, storetest.Message("last-final", "last", "dave"))
+		work(t, gateway.Worker{Store: s, Policy: policy(), Clients: &fakeAgently{}, AgentID: "steward"})
 		worked, err := w.Step(context.Background())
 		storetest.Must(t, err)
-		if !worked || sender.order[i] != want {
-			t.Fatalf("unfair scheduling: %v", sender.order)
+		if !worked || sender.order[len(sender.order)-1] != "final" {
+			t.Fatal("heartbeat starved a final reply")
 		}
-		if worked, err := w.Step(context.Background()); err != nil || worked {
-			t.Fatal("shared pacing bypassed")
-		}
-		now = now.Add(time.Second)
-	}
-	// Old statuses due for heartbeat cannot take precedence over a new final.
-	for range 2 {
-		work(t, gateway.Worker{Store: s, Policy: policy(), Clients: &fakeAgently{state: "running"}, AgentID: "steward", Timing: gateway.QueryTiming{PollInitial: time.Hour, PollMax: time.Hour, MaxWait: 2 * time.Hour}})
-	}
-	statusStep(t, w.Status, "urgent", true)
-	statusStep(t, w.Status, "urgent", true)
-	now = now.Add(30 * time.Second)
-	accept(t, s, storetest.Message("last-final", "last", "dave"))
-	work(t, gateway.Worker{Store: s, Policy: policy(), Clients: &fakeAgently{}, AgentID: "steward"})
-	worked, err := w.Step(context.Background())
-	storetest.Must(t, err)
-	if !worked || sender.order[len(sender.order)-1] != "final" {
-		t.Fatal("heartbeat starved a final reply")
-	}
+
+	})
 }
 
 func TestStatusClockLongWaitDoesNotInventBackendProgress(t *testing.T) {

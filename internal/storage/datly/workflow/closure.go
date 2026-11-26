@@ -26,6 +26,9 @@ func (x *execution) closeThread(ctx context.Context, in *Input, out *Output) err
 	if err != nil {
 		return err
 	}
+	if accountJob(j) {
+		return gateway.ErrConflict
+	}
 	if finishedJob(j) {
 		return nil
 	}

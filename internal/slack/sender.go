@@ -2,7 +2,11 @@ package slack
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"io"
+	"net"
+	"strconv"
 	"strings"
 	"time"
 
@@ -48,7 +52,7 @@ func (s *Sender) SendStatus(ctx context.Context, status gateway.GatewayJobProgre
 		return gateway.StatusReceipt{}, classifySendError(err)
 	}
 	if response == nil {
-		return gateway.StatusReceipt{}, &gateway.SendError{Kind: gateway.SendUnknown}
+		return gateway.StatusReceipt{}, &gateway.SendError{Kind: gateway.SendUnknown, Category: "unknown"}
 	}
 	warning := ""
 	for _, w := range response.ResponseMetadata.Warnings {
@@ -78,8 +82,14 @@ func (s *Sender) sendMessageStatus(ctx context.Context, status gateway.GatewayJo
 	if err != nil {
 		return "", classifySendError(err)
 	}
-	if channel != status.ChannelID || ts != status.SlackTS {
-		return "", &gateway.SendError{Kind: gateway.SendUnknown}
+	if channel != status.ChannelID {
+		return "", &gateway.SendError{Kind: gateway.SendUnknown, Category: "destination_mismatch"}
+	}
+	if ts == "" {
+		return "", &gateway.SendError{Kind: gateway.SendUnknown, Category: "missing_message_id"}
+	}
+	if ts != status.SlackTS {
+		return "", &gateway.SendError{Kind: gateway.SendUnknown, Category: "destination_mismatch"}
 	}
 	return ts, nil
 }
@@ -112,27 +122,82 @@ func (s *Sender) Send(ctx context.Context, d gateway.SlackOutgoingMessage) (stri
 	if err != nil {
 		return "", classifySendError(err)
 	}
-	if channel != d.ChannelID || ts == "" {
-		return "", &gateway.SendError{Kind: gateway.SendUnknown}
+	if channel != d.ChannelID {
+		return "", &gateway.SendError{Kind: gateway.SendUnknown, Category: "destination_mismatch"}
+	}
+	if ts == "" {
+		return "", &gateway.SendError{Kind: gateway.SendUnknown, Category: "missing_message_id"}
 	}
 	return ts, nil
 }
 
 func classifySendError(err error) *gateway.SendError {
+	classified := &gateway.SendError{Kind: gateway.SendUnknown, Category: "unknown"}
 	var limit *sdk.RateLimitedError
-	if errors.As(err, &limit) && limit.RetryAfter > 0 {
-		return &gateway.SendError{Kind: gateway.SendRateLimited, RetryAfter: limit.RetryAfter}
+	if errors.As(err, &limit) {
+		classified.HTTPStatus = 429
+		classified.Category = "invalid_retry_after"
+		if limit.RetryAfter > 0 {
+			classified.Kind = gateway.SendRateLimited
+			classified.Category = "rate_limited"
+			classified.RetryAfter = limit.RetryAfter
+		}
+		return classified
 	}
 	var response sdk.SlackErrorResponse
 	if errors.As(err, &response) {
+		classified.Category = "slack_api_error"
+		classified.Code = safeSlackErrorCode(response.Err)
 		switch response.Err {
 		case "invalid_auth", "not_authed", "token_revoked", "account_inactive", "token_expired":
-			return &gateway.SendError{Kind: gateway.SendCredentials}
+			classified.Kind = gateway.SendCredentials
 		case "channel_not_found", "not_in_channel", "is_archived", "missing_scope", "no_permission", "restricted_action", "ekm_access_denied", "msg_too_long", "no_text", "invalid_arguments", "invalid_blocks", "message_not_found", "cant_update_message", "edit_window_closed", "feature_disabled":
-			return &gateway.SendError{Kind: gateway.SendRejected, Code: response.Err}
+			classified.Kind = gateway.SendRejected
+		}
+		return classified
+	}
+	var status sdk.StatusCodeError
+	if errors.As(err, &status) {
+		classified.Category = "http_error"
+		classified.HTTPStatus = status.Code
+		return classified
+	}
+	switch {
+	case errors.Is(err, context.DeadlineExceeded):
+		classified.Category = "timeout"
+	case errors.Is(err, context.Canceled):
+		classified.Category = "canceled"
+	default:
+		var network net.Error
+		var syntax *json.SyntaxError
+		var unmarshal *json.UnmarshalTypeError
+		var number *strconv.NumError
+		switch {
+		case errors.As(err, &network):
+			classified.Category = "network_error"
+			if network.Timeout() {
+				classified.Category = "timeout"
+			}
+		case errors.As(err, &syntax), errors.As(err, &unmarshal), errors.Is(err, io.EOF), errors.Is(err, io.ErrUnexpectedEOF):
+			classified.Category = "invalid_json"
+		case errors.As(err, &number):
+			// SDK v0.30.1 exposes ParseInt errors from a 429 Retry-After.
+			classified.Category = "invalid_retry_after"
+			classified.HTTPStatus = 429
 		}
 	}
-	// This includes 5xx, internal_error, fatal_error, invalid/missing Retry-After,
-	// malformed success responses, cancellation and unknown future API errors.
-	return &gateway.SendError{Kind: gateway.SendUnknown}
+	// Diagnostics never change whether an ambiguous write can be retried.
+	return classified
+}
+
+func safeSlackErrorCode(code string) string {
+	if len(code) == 0 || len(code) > 64 {
+		return ""
+	}
+	for i := range code {
+		if c := code[i]; c != '_' && (c < 'a' || c > 'z') && (c < '0' || c > '9') {
+			return ""
+		}
+	}
+	return code
 }

@@ -105,6 +105,52 @@ func (index WriterHandlerCurrentWriterGroupedByGatewayRequestId) Has(key string)
 	_, ok := index[key]
 	return ok
 }
+func WriterHandlerCurrentWriterIndexByGatewayJobKindKey(value *CurrentWriterView) (string, bool) {
+	var zero string
+	if value == nil {
+		return zero, false
+	}
+	return value.GatewayJobKind, true
+}
+
+type WriterHandlerCurrentWriterIndexedByGatewayJobKind map[string]*CurrentWriterView
+
+func (rows WriterHandlerCurrentWriterSlice) IndexByGatewayJobKind() (WriterHandlerCurrentWriterIndexedByGatewayJobKind, error) {
+	result := make(WriterHandlerCurrentWriterIndexedByGatewayJobKind)
+	for _, row := range rows {
+		key, ok := WriterHandlerCurrentWriterIndexByGatewayJobKindKey(row)
+		if !ok {
+			continue
+		}
+		if _, exists := result[key]; exists {
+			return nil, fmt.Errorf("ambiguous application index WriterHandlerCurrentWriterSlice.IndexByGatewayJobKind")
+		}
+		result[key] = row
+	}
+	return result, nil
+}
+func (index WriterHandlerCurrentWriterIndexedByGatewayJobKind) Has(key string) bool {
+	_, ok := index[key]
+	return ok
+}
+
+type WriterHandlerCurrentWriterGroupedByGatewayJobKind map[string][]*CurrentWriterView
+
+func (rows WriterHandlerCurrentWriterSlice) GroupByGatewayJobKind() WriterHandlerCurrentWriterGroupedByGatewayJobKind {
+	result := make(WriterHandlerCurrentWriterGroupedByGatewayJobKind)
+	for _, row := range rows {
+		key, ok := WriterHandlerCurrentWriterIndexByGatewayJobKindKey(row)
+		if !ok {
+			continue
+		}
+		result[key] = append(result[key], row)
+	}
+	return result
+}
+func (index WriterHandlerCurrentWriterGroupedByGatewayJobKind) Has(key string) bool {
+	_, ok := index[key]
+	return ok
+}
 func WriterHandlerCurrentWriterIndexByIntegrationIdKey(value *CurrentWriterView) (int, bool) {
 	var zero int
 	if value == nil {
@@ -2626,6 +2672,9 @@ func BuildWriterHandlerReadIndexes(ctx context.Context, input *Input) (*WriterHa
 			}
 			if (xshape.Runtime{}).IsNil(loaded) || !loaded.Has("GatewayRequestId") {
 				return nil, fmt.Errorf("application index field was not loaded: CurrentWriter.GatewayRequestId")
+			}
+			if (xshape.Runtime{}).IsNil(loaded) || !loaded.Has("GatewayJobKind") {
+				return nil, fmt.Errorf("application index field was not loaded: CurrentWriter.GatewayJobKind")
 			}
 			if (xshape.Runtime{}).IsNil(loaded) || !loaded.Has("IntegrationId") {
 				return nil, fmt.Errorf("application index field was not loaded: CurrentWriter.IntegrationId")

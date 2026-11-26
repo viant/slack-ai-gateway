@@ -37,13 +37,33 @@ type Attempt struct {
 	Session         *Session
 }
 
+// LoginStatus is the safe description of the current sign-in attempt.
+// It deliberately contains neither browser bindings nor ticket/state hashes.
+type LoginStatus struct {
+	State     string
+	ExpiresAt time.Time
+}
+
+type AccountSnapshot struct {
+	Session *Session
+	Attempt *LoginStatus
+}
+
+// RequireResult describes the durable result of requiring authentication.
+// A ready Session without Attempt is a callback that won before issuance.
+type RequireResult struct {
+	Session *Session
+	Attempt *Attempt
+}
+
 type RequireRequest struct {
-	Reason      string
-	JobID       int64
-	SlackUserID string
-	TicketHash  string
-	NoticeText  string
-	ExpiresAt   time.Time
+	Reason           string
+	JobID            int64
+	SlackUserID      string
+	TicketHash       string
+	NoticeText       string
+	ExpiresAt        time.Time
+	ExpectedRevision *int64
 }
 
 type Selector struct {
@@ -52,13 +72,18 @@ type Selector struct {
 }
 
 // Store is already scoped to one recorded backend integration assignment.
-// RequireUserAuth returns nil for terminal work or when the same episode still
-// has an actionable invitation. Reconciliation can replace unusable invitations.
+// RequireUserAuth returns nil for terminal work. Unsubmitted prompts and
+// explicit account login atomically replace unfinished invitations. Observed
+// submitted work reuses actionable attempts; deliberate logout remains passive
+// there. A created invitation or already-ready callback winner returns its
+// durable session. Only explicit account login uses the caller revision fence.
+// Reconciliation outside deliberate logout can renew unusable invitations.
 // Callback transitions are single-use and never hold a database transaction
 // across HTTP requests. FinishLogin uses the attempt's captured session revision.
 type Store interface {
 	UserSession(context.Context, string) (*Session, error)
-	RequireUserAuth(context.Context, RequireRequest) (*Attempt, error)
+	AccountSnapshot(context.Context, string) (*AccountSnapshot, error)
+	RequireUserAuth(context.Context, RequireRequest) (*RequireResult, error)
 	LoginAttempt(context.Context, Selector) (*Attempt, error)
 	ClaimLogin(context.Context, int64, string) (*Attempt, error)
 	SetLoginState(context.Context, int64, string, string) error
@@ -66,4 +91,6 @@ type Store interface {
 	FinishLogin(context.Context, int64, int64, string, string, string) error
 	FailLogin(context.Context, int64) error
 	MarkSessionRequired(context.Context, int64, int64) error
+	FinishAccount(context.Context, int64, string) error
+	SignOut(context.Context, int64) (*Session, error)
 }

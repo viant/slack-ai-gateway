@@ -41,6 +41,9 @@ func (x *execution) recover(ctx context.Context, _ *Input, out *Output) error {
 	}
 	closures := map[gateway.PhysicalThreadKey]closure{}
 	for _, j := range jobs {
+		if gateway.JobKind(j.GatewayJobKind).IsAccount() {
+			continue
+		}
 		reason := ""
 		switch {
 		case j.GatewayExecutionState == "needs_review":
@@ -68,7 +71,7 @@ func (x *execution) recover(ctx context.Context, _ *Input, out *Output) error {
 	updates := make([]*jw.GatewayJob, 0, len(jobs))
 	for _, j := range jobs {
 		key := gateway.PhysicalThreadKey{AppID: j.SlackAppId, WorkspaceID: j.SlackWorkspaceId, ChannelID: j.SlackChannelId, RootTS: j.SlackThreadRootMessageId}
-		if _, closed := closures[key]; closed {
+		if _, closed := closures[key]; closed && !gateway.JobKind(j.GatewayJobKind).IsAccount() {
 			continue
 		}
 		r := jobUpdate(j)
@@ -86,7 +89,7 @@ func (x *execution) recover(ctx context.Context, _ *Input, out *Output) error {
 		}
 		for _, j := range jobs {
 			key := gateway.PhysicalThreadKey{AppID: j.SlackAppId, WorkspaceID: j.SlackWorkspaceId, ChannelID: j.SlackChannelId, RootTS: j.SlackThreadRootMessageId}
-			if _, closed := closures[key]; !closed {
+			if _, closed := closures[key]; !closed || gateway.JobKind(j.GatewayJobKind).IsAccount() {
 				x.affectJob(j)
 			}
 		}
@@ -110,6 +113,9 @@ func (x *execution) recover(ctx context.Context, _ *Input, out *Output) error {
 			return err
 		}
 		for _, d := range deliveries {
+			if d.GatewayJob != nil && gateway.JobKind(d.GatewayJob.GatewayJobKind).IsAccount() {
+				continue
+			}
 			x.affectProgress(gateway.PhysicalThreadKey{AppID: d.SlackAppId, WorkspaceID: d.SlackWorkspaceId, ChannelID: d.SlackChannelId, RootTS: d.SlackThreadRootMessageId})
 		}
 	}

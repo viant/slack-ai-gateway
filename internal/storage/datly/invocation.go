@@ -121,7 +121,7 @@ func (s *Store) reconcileThreadHint(key gateway.PhysicalThreadKey) {
 	state := s.workOwner().work
 	state.mu.Lock()
 	state.threads[key]++
-	state.pending[key] = gateway.WorkCandidate{IntegrationID: s.scope, Thread: key, Query: gateway.WorkHint{ProbeNow: true}, Outbound: gateway.WorkHint{ProbeNow: true}}
+	state.pending[key] = gateway.WorkCandidate{IntegrationID: s.scope, Thread: key, Query: gateway.WorkHint{ProbeNow: true}, Account: gateway.WorkHint{ProbeNow: true}, Outbound: gateway.WorkHint{ProbeNow: true}}
 	state.mu.Unlock()
 	select {
 	case state.changes <- struct{}{}:

@@ -238,7 +238,17 @@ func (r *Runtime) runPrepared(ctx context.Context, scheduler *workScheduler) err
 
 		var issue *gateway.DeliveryIssue
 		if errors.As(err, &issue) {
-			log.Warn("delivery_requires_attention", "delivery_id", issue.ID, "state", issue.State, "reason", issue.Reason)
+			attrs := []any{"delivery_id", issue.ID, "job_id", issue.JobID, "state", issue.State, "reason", issue.Reason}
+			if issue.Category != "" {
+				attrs = append(attrs, "category", issue.Category, "duration_ms", issue.DurationMS)
+			}
+			if issue.Code != "" {
+				attrs = append(attrs, "slack_code", issue.Code)
+			}
+			if issue.HTTPStatus != 0 {
+				attrs = append(attrs, "http_status", issue.HTTPStatus)
+			}
+			log.Warn("delivery_requires_attention", attrs...)
 		} else {
 			// Errors from dependencies may carry secrets. Report category only.
 			message := "runtime worker or storage failed"
@@ -316,12 +326,17 @@ func (r *Runtime) runPrepared(ctx context.Context, scheduler *workScheduler) err
 			}}
 		outbound = &gateway.OutboundWorker{SlackOutgoingMessage: &delivery, Status: statuses, Interval: time.Second}
 		scheduler.register(&scheduledRuntime{id: integrationID, ctx: workCtx, canStart: canStart,
-			query: w.Step, outbound: outbound.Step, nextSend: outbound.NextReadyAt,
+			query: w.Step, account: w.StepAccount, outbound: outbound.Step, nextSend: outbound.NextReadyAt,
 			threadStore: func(key gateway.PhysicalThreadKey) gateway.Store { return gateway.ForThread(r.Store, key) },
 			queryThread: func(ctx context.Context, key gateway.PhysicalThreadKey) (bool, error) {
 				threadWorker := w
 				threadWorker.Store = gateway.ForThread(r.Store, key)
 				return threadWorker.Step(ctx)
+			},
+			accountThread: func(ctx context.Context, key gateway.PhysicalThreadKey) (bool, error) {
+				threadWorker := w
+				threadWorker.Store = gateway.ForThread(r.Store, key)
+				return threadWorker.StepAccount(ctx)
 			},
 			prepareOutbound: func(ctx context.Context, _ gateway.PhysicalThreadKey, local gateway.Store) (*gateway.PreparedOutbound, error) {
 				return outbound.Prepare(ctx, local)

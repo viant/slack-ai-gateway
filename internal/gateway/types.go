@@ -52,6 +52,7 @@ func (m Message) MessageSurface() MessageSurface {
 // Only verified transport events may populate these fields; this is not a public API.
 type Message struct {
 	ThreadKey
+	JobKind        JobKind
 	StatusMode     StatusMode
 	Surface        MessageSurface
 	AppID          string
@@ -232,6 +233,19 @@ type UserAuthentication interface {
 	Resolve(context.Context, string, string) (string, error)
 	RequireLogin(context.Context, *GatewayJob) error
 	Unavailable(context.Context, *GatewayJob) error
+	Account(context.Context, *GatewayJob) error
+}
+
+// AccountStore uses the same durable jobs and outbox as prompts, with an
+// independent claim so a pending backend operation cannot block account access.
+type AccountStore interface {
+	ClaimAccountJob(context.Context) (*GatewayJob, error)
+	FinishAccount(context.Context, int64, string) error
+}
+
+// AccountPolicy checks Slack admission without resolving a backend identity.
+type AccountPolicy interface {
+	AuthorizeAccount(context.Context, Message) error
 }
 
 type BackendState string

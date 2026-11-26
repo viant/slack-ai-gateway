@@ -87,9 +87,10 @@ func (s *Store) workChanged(out *workflow.Output, action string) {
 				continue
 			}
 			state.threads[key]++
-			refresh := state.pending[key].Reconcile || action == "schedule_poll" || action == "finish_status" || action == "retry_delivery"
+			previous := state.pending[key]
+			refresh := previous.Reconcile || action == "schedule_poll" || action == "finish_status" || action == "retry_delivery"
 			state.pending[key] = gateway.WorkCandidate{IntegrationID: id, Thread: key,
-				Query: gateway.WorkHint{ProbeNow: true}, Outbound: gateway.WorkHint{ProbeNow: true}, Reconcile: refresh}
+				Query: gateway.WorkHint{ProbeNow: previous.Query.ProbeNow || !out.AccountWork}, Account: gateway.WorkHint{ProbeNow: previous.Account.ProbeNow || out.AccountWork}, Outbound: gateway.WorkHint{ProbeNow: true}, Reconcile: refresh}
 		}
 	}
 	state.mu.Unlock()
@@ -182,6 +183,8 @@ func workRows(rows []*workread.WorkTiming, now time.Time) []gateway.WorkCandidat
 		switch row.Kind {
 		case "query":
 			addWorkTime(&item.Query, row.CandidateAt, now)
+		case "account":
+			addWorkTime(&item.Account, row.CandidateAt, now)
 		case "outbound":
 			addWorkTime(&item.Outbound, row.CandidateAt, now)
 			if deadline := row.RefreshAt; deadline != nil && deadline.After(now) {
@@ -270,11 +273,12 @@ func (s *Store) WorkCandidates(ctx context.Context, now time.Time) ([]gateway.Wo
 			continue
 		}
 		dest.Query.ProbeNow = dest.Query.ProbeNow || c.Query.ProbeNow
+		dest.Account.ProbeNow = dest.Account.ProbeNow || c.Account.ProbeNow
 		dest.Outbound.ProbeNow = dest.Outbound.ProbeNow || c.Outbound.ProbeNow
 		for _, pair := range []struct {
 			target *gateway.WorkHint
 			source gateway.WorkHint
-		}{{&dest.Query, c.Query}, {&dest.Outbound, c.Outbound}} {
+		}{{&dest.Query, c.Query}, {&dest.Account, c.Account}, {&dest.Outbound, c.Outbound}} {
 			if !pair.source.NextAt.IsZero() && (pair.target.NextAt.IsZero() || pair.source.NextAt.Before(pair.target.NextAt)) {
 				pair.target.NextAt = pair.source.NextAt
 			}

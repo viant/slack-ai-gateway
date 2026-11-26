@@ -10,6 +10,7 @@ import (
 type GatewayJob struct {
 	Id                               int                     `sqlx:"id,required=true,primaryKey=true,autoincrement=true"`
 	GatewayRequestId                 string                  `sqlx:"gateway_request_id,table=gateway_job,required=true,unique=true"`
+	GatewayJobKind                   string                  `sqlx:"gateway_job_kind,required=true"`
 	IntegrationId                    int                     `sqlx:"integration_id,refTable=integration,refColumn=id,required=true"`
 	ConversationBindingId            *int                    `json:",omitempty" sqlx:"conversation_binding_id,refTable=conversation_binding,refColumn=id"`
 	SlackEventId                     string                  `sqlx:"slack_event_id,table=gateway_job,required=true,unique=true"`
@@ -57,6 +58,7 @@ type GatewayJob struct {
 type GatewayJobHas struct {
 	Id                               bool
 	GatewayRequestId                 bool
+	GatewayJobKind                   bool
 	IntegrationId                    bool
 	ConversationBindingId            bool
 	SlackEventId                     bool
@@ -136,6 +138,7 @@ type SlackOutgoingMessageHas struct {
 type CurrentWriterView struct {
 	Id                               int        `json:"id" sqlx:"id,required=true,primaryKey=true,autoincrement=true"`
 	GatewayRequestId                 string     `json:"gatewayRequestId" sqlx:"gateway_request_id,table=gateway_job,required=true,unique=true"`
+	GatewayJobKind                   string     `json:"gatewayJobKind" sqlx:"gateway_job_kind,required=true"`
 	IntegrationId                    int        `json:"integrationId" sqlx:"integration_id,refTable=integration,refColumn=id,required=true"`
 	ConversationBindingId            *int       `json:"conversationBindingId,omitempty" sqlx:"conversation_binding_id,refTable=conversation_binding,refColumn=id"`
 	SlackEventId                     string     `json:"slackEventId" sqlx:"slack_event_id,table=gateway_job,required=true,unique=true"`

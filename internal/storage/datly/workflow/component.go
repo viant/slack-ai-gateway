@@ -77,7 +77,7 @@ func (*Workflow) Exec(ctx context.Context, session handler.Session, in *Input, o
 		}
 		if !identity.Active {
 			switch in.Action {
-			case "claim_job":
+			case "claim_job", "claim_account_job":
 				return nil
 			case "enqueue", "bind_job", "begin_create", "set_conversation", "begin_query", "schedule_poll", "complete", "observe", "close_thread", "reject", "fail_unstarted":
 				return gateway.ErrConflict
@@ -109,8 +109,13 @@ func (*Workflow) Exec(ctx context.Context, session handler.Session, in *Input, o
 
 func (x *execution) execute(ctx context.Context, in *Input, out *Output) error {
 	switch in.Action {
-	case "auth_session", "auth_job", "auth_require", "auth_attempt", "auth_claim", "auth_set_state", "auth_consume", "auth_finish", "auth_fail", "auth_required_session":
+	case "auth_control_result":
+		out.AccountWork = true
+		return x.finishAccount(ctx, in.ID, in.Text)
+	case "auth_session", "auth_account_snapshot", "auth_job", "auth_require", "auth_attempt", "auth_claim", "auth_set_state", "auth_consume", "auth_finish", "auth_fail", "auth_required_session":
 		return x.authentication(ctx, in, out)
+	case "auth_logout":
+		return x.signOut(ctx, in, out)
 	case "reconcile_integrations":
 		return x.reconcileIntegrations(ctx, in.Integrations, out)
 	case "existing_event":
@@ -123,7 +128,7 @@ func (x *execution) execute(ctx context.Context, in *Input, out *Output) error {
 		return x.failCleanup(ctx, in.Text)
 	case "close_thread":
 		return x.closeThread(ctx, in, out)
-	case "claim_job", "bind_job", "begin_query", "schedule_poll", "complete", "reject":
+	case "claim_job", "claim_account_job", "bind_job", "begin_query", "schedule_poll", "complete", "reject":
 		return x.jobs(ctx, in, out)
 	case "get_binding", "begin_create", "set_conversation":
 		return x.bindings(ctx, in, out)

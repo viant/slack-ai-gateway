@@ -434,6 +434,19 @@ history is retained and no longer blocks startup; pending work is checked agains
 the new policy. Wrong app/workspace/principal/owner and smoke data remain fatal.
 The one-second sender pacing and durable 429 cooldown apply across all channels.
 
+The existing `delivery_requires_attention` warning includes `delivery_id`,
+`job_id`, delivery `state` and `reason`. For attempted sends it also records a
+fixed diagnostic `category` and `duration_ms`; `slack_code` and `http_status`
+are present only when available. Categories distinguish timeouts, cancellation,
+network and HTTP failures, Slack API errors, malformed JSON or Retry-After,
+missing message IDs, destination mismatches and remaining unknown errors.
+Slack codes contain only lowercase ASCII letters, digits and underscores, with
+at most 64 characters. Raw errors, response bodies, URLs, credentials and
+message content are not retained in these diagnostics; SDK debug stays disabled.
+These fields do not change delivery state or retry decisions. In particular,
+an ambiguous POST still remains `delivery_unknown` without automatic replay.
+They cannot reconstruct details lost by an older gateway version.
+
 ## Current execution boundary
 
 The process multiplexes physical-thread owners over four short database

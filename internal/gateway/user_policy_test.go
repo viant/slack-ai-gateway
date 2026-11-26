@@ -35,6 +35,8 @@ func (a *userAuthentication028) Unavailable(_ context.Context, j *GatewayJob) er
 	return nil
 }
 
+func (a *userAuthentication028) Account(context.Context, *GatewayJob) error { return nil }
+
 func userPolicy028(t *testing.T, auth UserAuthentication) (UserPolicy, Message, *policyDirectory) {
 	t.Helper()
 	r := resolver(t, ChannelScope{}, AccessRules{DirectMessages: &DirectMessageRule{Enabled: true, Users: &UserRule{Scope: "workspace_members_only"}}})

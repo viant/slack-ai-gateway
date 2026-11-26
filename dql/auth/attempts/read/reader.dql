@@ -8,10 +8,14 @@
 #setting($_ = $case_format('lc'))
 
 #define($_ = $IntegrationID<int>(query/IntegrationID))
+#define($_ = $Mode<string>(query/mode).Optional().Value('key'))
 #define($_ = $ID<int>(query/ID).Optional().WithPredicate(0,'equal','r','id'))
 #define($_ = $JobID<int>(query/JobID).Optional().WithPredicate(0,'equal','r','job_id'))
+#define($_ = $SessionID<int>(query/SessionID).Optional().WithPredicate(0,'equal','r','backend_user_session_id'))
+#define($_ = $SessionRevision<int>(query/SessionRevision).Optional().WithPredicate(0,'equal','r','session_revision'))
 #define($_ = $TicketHash<string>(query/TicketHash).Optional().WithPredicate(0,'equal','r','login_ticket_hash'))
 #define($_ = $StateHash<string>(query/StateHash).Optional().WithPredicate(0,'equal','r','oauth_state_hash'))
+#define($_ = $Limit<int>(query/limit).Optional().QuerySelector('records').Value(0))
 #define($_ = $Data<[]*BackendLoginAttempt>(output/view))
 
 SELECT records.*, type(records,'BackendLoginAttempt'), set_limit(records,0)
@@ -20,5 +24,6 @@ FROM (
  JOIN backend_user_session s ON s.id=r.backend_user_session_id
  WHERE s.integration_id=$IntegrationID
  AND 1=1 ${predicate.Builder().CombineAnd($predicate.FilterGroup(0,"AND")).Build("AND")}
- ORDER BY r.id DESC LIMIT 1
+ AND ($Mode <> 'live_session' OR r.login_state IN ('pending','starting','redirected','exchanging'))
+ ORDER BY r.id DESC
 ) records

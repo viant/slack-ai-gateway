@@ -4,18 +4,24 @@ package read
 
 // Input is the generated input scaffold for reader.
 type Input struct {
-	IntegrationID int       `parameter:"IntegrationID,kind=query,in=IntegrationID,dataType=int,required=false"`
-	ID            int       `parameter:"ID,kind=query,in=ID,dataType=int,required=false" predicate:"equal,r,id"`
-	JobID         int       `parameter:"JobID,kind=query,in=JobID,dataType=int,required=false" predicate:"equal,r,job_id"`
-	TicketHash    string    `parameter:"TicketHash,kind=query,in=TicketHash,dataType=string,required=false" predicate:"equal,r,login_ticket_hash"`
-	StateHash     string    `parameter:"StateHash,kind=query,in=StateHash,dataType=string,required=false" predicate:"equal,r,oauth_state_hash"`
-	Has           *InputHas `json:"-" setMarker:"true" sqlx:"-" typeName:"InputHas"`
+	IntegrationID   int       `parameter:"IntegrationID,kind=query,in=IntegrationID,dataType=int,required=false"`
+	Mode            string    `parameter:"Mode,kind=query,in=mode,dataType=string,value=key,required=false"`
+	ID              int       `parameter:"ID,kind=query,in=ID,dataType=int,required=false" predicate:"equal,r,id"`
+	JobID           int       `parameter:"JobID,kind=query,in=JobID,dataType=int,required=false" predicate:"equal,r,job_id"`
+	SessionID       int       `parameter:"SessionID,kind=query,in=SessionID,dataType=int,required=false" predicate:"equal,r,backend_user_session_id"`
+	SessionRevision int       `parameter:"SessionRevision,kind=query,in=SessionRevision,dataType=int,required=false" predicate:"equal,r,session_revision"`
+	TicketHash      string    `parameter:"TicketHash,kind=query,in=TicketHash,dataType=string,required=false" predicate:"equal,r,login_ticket_hash"`
+	StateHash       string    `parameter:"StateHash,kind=query,in=StateHash,dataType=string,required=false" predicate:"equal,r,oauth_state_hash"`
+	Has             *InputHas `json:"-" setMarker:"true" sqlx:"-" typeName:"InputHas"`
 }
 
 type InputHas struct {
-	IntegrationID bool
-	ID            bool
-	JobID         bool
-	TicketHash    bool
-	StateHash     bool
+	IntegrationID   bool
+	Mode            bool
+	ID              bool
+	JobID           bool
+	SessionID       bool
+	SessionRevision bool
+	TicketHash      bool
+	StateHash       bool
 }

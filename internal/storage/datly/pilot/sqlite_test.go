@@ -20,7 +20,6 @@ import (
 	read "github.com/viant/slack-ai-gateway/internal/datly/read"
 	write "github.com/viant/slack-ai-gateway/internal/datly/write"
 	"github.com/viant/slack-ai-gateway/internal/storetest"
-	"github.com/viant/slack-ai-gateway/migrations"
 	_ "github.com/viant/sqlx/metadata/product/sqlite"
 	_ "modernc.org/sqlite"
 )
@@ -39,10 +38,7 @@ func TestNativeSQLiteGraphPilot(t *testing.T) {
 	db, err := sql.Open("sqlite", dsn)
 	must(t, err)
 	t.Cleanup(func() { must(t, db.Close()) })
-	schema, err := migrations.SQLite.ReadFile("sqlite/001_initial.sql")
-	must(t, err)
-	_, err = db.ExecContext(ctx, string(schema))
-	must(t, err)
+	applyPilotSQLiteSchema(t, ctx, db)
 	seedPilotTopology(t, db)
 
 	server, err := standalone.New(ctx, standalone.Options{

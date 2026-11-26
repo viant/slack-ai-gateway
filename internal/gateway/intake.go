@@ -59,11 +59,12 @@ func (i Intake) Accept(ctx context.Context, m Message) (AcceptResult, error) {
 		return AcceptResult{}, fmt.Errorf("incomplete normalized event")
 	}
 	m.Text = strings.TrimSpace(m.Text)
+	m.JobKind = ClassifyJob(m)
 	m.StatusMode = i.StatusMode
 	store := ForThread(i.Store, m.PhysicalThread())
 	var inserted bool
 	// Keep the arrival disposition even if readiness changes while queued.
-	if i.Backend != nil && i.Backend.State() != BackendReady {
+	if !m.JobKind.IsAccount() && i.Backend != nil && i.Backend.State() != BackendReady {
 		m.BackendReason = BackendReason(i.Backend.State())
 		if m.BackendReason == "" {
 			m.BackendReason = "backend_unavailable"
@@ -71,7 +72,7 @@ func (i Intake) Accept(ctx context.Context, m Message) (AcceptResult, error) {
 	}
 	err := InThread(ctx, store, func(local Store) error {
 		enqueue := func() error { var err error; inserted, err = local.Enqueue(ctx, m); return err }
-		if i.Backend == nil || m.BackendReason != "" {
+		if m.JobKind.IsAccount() || i.Backend == nil || m.BackendReason != "" {
 			return enqueue()
 		}
 		err := i.Backend.WithReady(enqueue)

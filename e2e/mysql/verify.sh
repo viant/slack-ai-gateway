@@ -42,10 +42,14 @@ reject() {
 assert_runtime_indexes() {
   [ "$(sql "SELECT GROUP_CONCAT(column_name ORDER BY seq_in_index) FROM information_schema.statistics WHERE table_schema=DATABASE() AND table_name='gateway_job' AND index_name='gateway_job_state'")" = gateway_execution_state,integration_id,id ]
   [ "$(sql "SELECT GROUP_CONCAT(column_name ORDER BY seq_in_index) FROM information_schema.statistics WHERE table_schema=DATABASE() AND table_name='slack_agent_session_publication' AND index_name='slack_agent_session_publication_cooldown'")" = slack_publication_rate_limited_until,initial_integration_id,id ]
+  [ "$(sql "SELECT GROUP_CONCAT(column_name ORDER BY seq_in_index) FROM information_schema.statistics WHERE table_schema=DATABASE() AND table_name='backend_login_attempt' AND index_name='backend_login_attempt_session'")" = backend_user_session_id,session_revision,id ]
 }
 assert_leaf_cascades() {
   [ "$(sql "SELECT delete_rule FROM information_schema.referential_constraints WHERE constraint_schema=DATABASE() AND table_name='slack_outgoing_message' AND referenced_table_name='gateway_job'")" = CASCADE ]
   [ "$(sql "SELECT delete_rule FROM information_schema.referential_constraints WHERE constraint_schema=DATABASE() AND table_name='slack_delivery_resolution' AND referenced_table_name='slack_outgoing_message'")" = CASCADE ]
+}
+assert_job_kind() {
+  [ "$(sql "SELECT COUNT(*) FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name='gateway_job' AND column_name='gateway_job_kind' AND data_type='varchar' AND character_maximum_length=128 AND is_nullable='NO' AND BINARY column_default=BINARY 'prompt'")" = 1 ]
 }
 assert_session_value() {
   [ "$(sql "SELECT COUNT(*) FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name='backend_user_session' AND column_name='session_value' AND data_type='longtext' AND is_nullable='NO'")" = 1 ]
@@ -60,10 +64,11 @@ auto_increment_values() {
 }
 
 load_schema
-[ "$(sql 'SELECT get_schema_version()')" = 6 ]
+[ "$(sql 'SELECT get_schema_version()')" = 7 ]
 assert_runtime_indexes
 assert_leaf_cascades
 assert_session_value
+assert_job_kind
 [ "$(sql "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=DATABASE()")" = 9 ]
 [ "$(sql "SELECT COUNT(*) FROM information_schema.table_constraints WHERE table_schema=DATABASE() AND constraint_type='CHECK'")" = 0 ]
 [ "$(sql "SELECT GROUP_CONCAT(table_name ORDER BY table_name) FROM information_schema.tables WHERE table_schema=DATABASE() AND table_name!='schema_version'")" = backend_login_attempt,backend_user_session,conversation_binding,gateway_job,integration,slack_agent_session_publication,slack_delivery_resolution,slack_outgoing_message ]
@@ -98,6 +103,7 @@ sql "UPDATE conversation_binding SET gateway_binding_state='closed' WHERE id=1"
 
 sql "INSERT INTO gateway_job(integration_id,slack_channel_id,slack_thread_root_message_id,slack_event_id,slack_prompt_author_id,slack_prompt_message_id,prompt_text,prompt_has_attachments,gateway_request_id,gateway_execution_state,created_at,gateway_execution_updated_at,gateway_status_updated_at) VALUES (1,'C','123.456','E1','U','123.456',REPEAT('Unicode 😀 ',10000),0,'request','pending','1970-01-01 00:00:00.001','1970-01-01 00:00:00.001','1970-01-01 00:00:00.001'),(2,'C','123.456','E2','U','123.456','second app',0,'request2','pending','1970-01-01 00:00:00.001','1970-01-01 00:00:00.001','1970-01-01 00:00:00.001')"
 [ "$(sql 'SELECT CHAR_LENGTH(prompt_text)>65535 FROM gateway_job WHERE id=1')" = 1 ]
+[ "$(sql "SELECT COUNT(*) FROM gateway_job WHERE gateway_job_kind='prompt'")" = 2 ]
 reject "UPDATE gateway_job SET slack_event_id='E1' WHERE id=2" 'global event identity across integration assignments'
 reject "UPDATE gateway_job SET conversation_binding_id=99999 WHERE id=1" 'binding foreign key'
 other_binding=$(sql "SELECT id FROM conversation_binding WHERE integration_id=2")
@@ -133,6 +139,7 @@ reject "INSERT INTO slack_agent_session_publication(initial_integration_id,slack
 # Version 4 changes only the two owned delivery leaf delete rules to CASCADE.
 # Version 5 renames the native session value column without rewriting rows.
 # Version 6 adds optional Slack display metadata without changing account identity.
+# Version 7 adds job classification, defaulting historical rows to prompts.
 [ "$(docker inspect --format '{{ index .Config.Labels "com.viant.slack-ai-gateway.e2e" }}' "$container")" = schema-test ]
 before_upgrade=$(business_checksum)
 before_auto_increment=$(auto_increment_values)
@@ -140,19 +147,21 @@ sql 'DROP INDEX gateway_job_state ON gateway_job; DROP INDEX slack_agent_session
 [ "$(sql 'SELECT get_schema_version()')" = 1 ]
 [ "$(sql "SELECT COUNT(*) FROM information_schema.statistics WHERE table_schema=DATABASE() AND index_name IN ('gateway_job_state','slack_agent_session_publication_cooldown')")" = 0 ]
 load_schema
-[ "$(sql 'SELECT get_schema_version()')" = 6 ]
+[ "$(sql 'SELECT get_schema_version()')" = 7 ]
 assert_runtime_indexes
 assert_leaf_cascades
 assert_session_value
+assert_job_kind
 [ "$(business_checksum)" = "$before_upgrade" ]
 [ "$(auto_increment_values)" = "$before_auto_increment" ]
 [ "$(sql "SELECT id=1 AND prompt_text=REPEAT('Unicode 😀 ',10000) AND gateway_request_id=REPEAT('r',255) FROM gateway_job WHERE slack_event_id='E1'")" = 1 ]
 [ "$(sql "SELECT id=1 AND slack_message_text=REPEAT('😀',12000) FROM slack_outgoing_message WHERE job_id=1 AND slack_message_index=0")" = 1 ]
 load_schema
-[ "$(sql 'SELECT get_schema_version()')" = 6 ]
+[ "$(sql 'SELECT get_schema_version()')" = 7 ]
 assert_runtime_indexes
 assert_leaf_cascades
 assert_session_value
+assert_job_kind
 [ "$(business_checksum)" = "$before_upgrade" ]
 [ "$(auto_increment_values)" = "$before_auto_increment" ]
 

@@ -52,10 +52,10 @@ func auth028Require(t *testing.T, s storage.Store, j *gateway.GatewayJob, letter
 	t.Helper()
 	a, err := s.RequireUserAuth(context.Background(), authstate.RequireRequest{JobID: j.ID, SlackUserID: j.AuthorID, TicketHash: strings.Repeat(letter, 64), NoticeText: "Sign in using a private fixture link", ExpiresAt: time.Now().Add(10 * time.Minute)})
 	auth028Must(t, err)
-	if a == nil {
+	if a == nil || a.Attempt == nil {
 		t.Fatal("missing durable login attempt")
 	}
-	return a
+	return a.Attempt
 }
 func auth028Exchange(t *testing.T, s storage.Store, a *authstate.Attempt, letter string) *authstate.Attempt {
 	t.Helper()
@@ -260,7 +260,11 @@ func TestAuthentication028StartedWorkRenewsUnusableLoginAttempt(t *testing.T) {
 				for _, letter := range []string{"c", "d"} {
 					go func(letter string) {
 						a, err := s.RequireUserAuth(ctx, authstate.RequireRequest{JobID: j.ID, SlackUserID: "alice", TicketHash: strings.Repeat(letter, 64), NoticeText: "Replacement private sign-in link", ExpiresAt: time.Now().Add(10 * time.Minute)})
-						results <- result{a, err}
+						var attempt *authstate.Attempt
+						if a != nil {
+							attempt = a.Attempt
+						}
+						results <- result{attempt, err}
 					}(letter)
 				}
 				var replacement *authstate.Attempt

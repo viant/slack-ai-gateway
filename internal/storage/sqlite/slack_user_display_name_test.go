@@ -34,7 +34,7 @@ func TestSlackUserDisplayNameUpgradePreservesSessionsAndHistory(t *testing.T) {
 	wantSession := deliveryRows(t, db, oldColumns)
 	wantAttempts := deliveryRows(t, db, "SELECT * FROM backend_login_attempt ORDER BY id")
 	wantHistory := deliveryRows(t, db, "SELECT * FROM schema_migrations ORDER BY version")
-	wantJobs := deliveryRows(t, db, "SELECT * FROM gateway_job ORDER BY id")
+	wantJobs := gatewayJobPreKindRows(t, db)
 	s, err := Open(t.Context(), path, false)
 	storetest.Must(t, err)
 	defer s.Close()
@@ -54,7 +54,7 @@ func TestSlackUserDisplayNameUpgradePreservesSessionsAndHistory(t *testing.T) {
 	storetest.Must(t, s.CheckSchema(t.Context()))
 	var restored string
 	storetest.Must(t, db.QueryRow("SELECT slack_user_display_name FROM backend_user_session WHERE id=71").Scan(&restored))
-	if restored != name || !reflect.DeepEqual(deliveryRows(t, db, oldColumns), wantSession) || !reflect.DeepEqual(deliveryRows(t, db, "SELECT * FROM backend_login_attempt ORDER BY id"), wantAttempts) || !reflect.DeepEqual(deliveryRows(t, db, "SELECT * FROM gateway_job ORDER BY id"), wantJobs) || !reflect.DeepEqual(deliveryRows(t, db, "SELECT * FROM schema_migrations WHERE version<=4 ORDER BY version"), wantHistory) {
+	if restored != name || !reflect.DeepEqual(deliveryRows(t, db, oldColumns), wantSession) || !reflect.DeepEqual(deliveryRows(t, db, "SELECT * FROM backend_login_attempt ORDER BY id"), wantAttempts) || !reflect.DeepEqual(gatewayJobPreKindRows(t, db), wantJobs) || !reflect.DeepEqual(deliveryRows(t, db, "SELECT * FROM schema_migrations WHERE version<=4 ORDER BY version"), wantHistory) {
 		t.Fatal("display metadata upgrade changed stored data or previous migration history")
 	}
 	var columns int

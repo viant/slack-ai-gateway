@@ -4,5 +4,5 @@ package read
 
 // Output is the generated output scaffold for reader.
 type Output struct {
-	Data []*BackendLoginAttempt `json:"data" parameter:"Data,kind=output,in=view,dataType=[]*github.com/viant/slack-ai-gateway/internal/datly/auth/attempts/read.BackendLoginAttempt" sql:"uri=auth_attempts_read_reader:sql/reader.sql" view:"reader,type=BackendLoginAttempt,table=backend_login_attempt,selectorNoLimit=true"`
+	Data []*BackendLoginAttempt `json:"data" parameter:"Data,kind=output,in=view,dataType=[]*github.com/viant/slack-ai-gateway/internal/datly/auth/attempts/read.BackendLoginAttempt" sql:"uri=auth_attempts_read_reader:sql/reader.sql" view:"reader,type=BackendLoginAttempt,table=backend_login_attempt,selectorLimit=true,selectorNoLimit=true"`
 }

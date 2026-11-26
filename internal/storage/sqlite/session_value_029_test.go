@@ -35,7 +35,7 @@ func TestSessionValue029RenamePreservesRowsAndMigrationHistory(t *testing.T) {
 	wantSession := deliveryRows(t, db, session)
 	wantAttempts := deliveryRows(t, db, "SELECT * FROM backend_login_attempt ORDER BY id")
 	wantHistory := deliveryRows(t, db, "SELECT * FROM schema_migrations ORDER BY version")
-	wantJobs := deliveryRows(t, db, "SELECT * FROM gateway_job ORDER BY id")
+	wantJobs := gatewayJobPreKindRows(t, db)
 
 	s, err := Open(ctx, path, false)
 	storetest.Must(t, err)
@@ -46,7 +46,7 @@ func TestSessionValue029RenamePreservesRowsAndMigrationHistory(t *testing.T) {
 	for range 2 {
 		storetest.Must(t, s.Migrate(ctx))
 		gotSession := deliveryRows(t, db, "SELECT id,integration_id,slack_user_id,backend_principal_id,session_value,session_state,session_revision,created_at,updated_at FROM backend_user_session ORDER BY id")
-		if !reflect.DeepEqual(gotSession, wantSession) || !reflect.DeepEqual(deliveryRows(t, db, "SELECT * FROM backend_login_attempt ORDER BY id"), wantAttempts) || !reflect.DeepEqual(deliveryRows(t, db, "SELECT * FROM gateway_job ORDER BY id"), wantJobs) {
+		if !reflect.DeepEqual(gotSession, wantSession) || !reflect.DeepEqual(deliveryRows(t, db, "SELECT * FROM backend_login_attempt ORDER BY id"), wantAttempts) || !reflect.DeepEqual(gatewayJobPreKindRows(t, db), wantJobs) {
 			t.Fatal("session column rename changed stored values, states, attempts or jobs")
 		}
 		if !reflect.DeepEqual(deliveryRows(t, db, "SELECT * FROM schema_migrations WHERE version<=3 ORDER BY version"), wantHistory) {

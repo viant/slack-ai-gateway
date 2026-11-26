@@ -25,6 +25,9 @@ func (x *execution) affectProgress(key gateway.PhysicalThreadKey) {
 }
 
 func (x *execution) affectJob(j *jr.GatewayJob) {
+	if gateway.JobKind(j.GatewayJobKind).IsAccount() {
+		return
+	}
 	x.affectProgress(gateway.PhysicalThreadKey{AppID: j.SlackAppId, WorkspaceID: j.SlackWorkspaceId, ChannelID: j.SlackChannelId, RootTS: j.SlackThreadRootMessageId})
 }
 

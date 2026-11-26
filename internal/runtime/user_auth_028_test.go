@@ -3,6 +3,7 @@ package runtime_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"path/filepath"
 	"strings"
@@ -41,12 +42,16 @@ func (b *individualRuntime028) Resolve(_ context.Context, user, expected string)
 	return p, nil
 }
 func (b *individualRuntime028) RequireLogin(ctx context.Context, j *gateway.GatewayJob) error {
-	_, err := b.store.RequireUserAuth(ctx, authstate.RequireRequest{JobID: j.ID, SlackUserID: j.AuthorID, TicketHash: strings.Repeat("a", 64), NoticeText: "This question was not submitted. Sign in at https://gateway.example.test/login", ExpiresAt: time.Now().Add(10 * time.Minute)})
+	_, err := b.store.RequireUserAuth(ctx, authstate.RequireRequest{JobID: j.ID, SlackUserID: j.AuthorID, TicketHash: fmt.Sprintf("%064x", j.ID), NoticeText: "This question was not submitted. Sign in at https://gateway.example.test/login", ExpiresAt: time.Now().Add(10 * time.Minute)})
 	return err
 }
 func (b *individualRuntime028) Unavailable(context.Context, *gateway.GatewayJob) error {
 	return errors.New("unexpected temporary authentication failure")
 }
+func (b *individualRuntime028) Account(ctx context.Context, j *gateway.GatewayJob) error {
+	return b.store.FinishAccount(ctx, j.ID, "Account command: "+string(j.JobKind))
+}
+
 func (b *individualRuntime028) ForIdentity(ctx context.Context, id gateway.ExecutionIdentity) (gateway.AgentlyClient, error) {
 	if _, err := b.Resolve(ctx, id.SlackUserID, id.PrincipalID); err != nil {
 		return nil, err
@@ -163,6 +168,43 @@ func TestIndividualAuthenticationDoesNotStopAnotherRuntimeUser(t *testing.T) {
 				}
 				if seen["D-alice"].Kind != gateway.DeliveryAuthenticationNotice || !strings.Contains(seen["D-alice"].Text, "not submitted") || seen["D-bob"].Kind != gateway.DeliveryResponse {
 					t.Fatalf("incorrect per-user replies: %+v", seen)
+				}
+				// A distinct unauthenticated question in another thread replaces the
+				// invitation through the real runtime/native outbox. Redelivery of
+				// that same Slack event must not rotate the credential generation.
+				firstJob := seen["D-alice"].JobID
+				before, err := scope.UserSession(ctx, "alice")
+				storetest.Must(t, err)
+				again := message("alice-new-question", "102.1", "alice")
+				accepted, err := sink.Accept(ctx, again)
+				storetest.Must(t, err)
+				if !accepted.Accepted {
+					t.Fatal("second ordinary question was not admitted")
+				}
+				duplicate, err := sink.Accept(ctx, again)
+				storetest.Must(t, err)
+				if !duplicate.Duplicate {
+					t.Fatal("same ordinary Slack event was not deduplicated")
+				}
+				select {
+				case notice := <-delivered:
+					if notice.ChannelID != "D-alice" || notice.Kind != gateway.DeliveryAuthenticationNotice || notice.JobID == firstJob {
+						t.Fatalf("second question did not produce its own invitation: %+v", notice)
+					}
+				case err := <-done:
+					t.Fatalf("replacement stopped runtime: %v", err)
+				case <-ctx.Done():
+					t.Fatal("missing replacement authentication notice")
+				}
+				after, err := scope.UserSession(ctx, "alice")
+				storetest.Must(t, err)
+				if after.Revision != before.Revision+1 {
+					t.Fatal("new question or duplicate changed the wrong credential generation")
+				}
+				old, err := scope.LoginAttempt(ctx, authstate.Selector{TicketHash: fmt.Sprintf("%064x", firstJob)})
+				storetest.Must(t, err)
+				if old == nil || old.State != "failed" {
+					t.Fatal("new question retained the previous invitation")
 				}
 				backend.mu.Lock()
 				aliceCalls, bobCalls := backend.queries["alice"], backend.queries["bob"]

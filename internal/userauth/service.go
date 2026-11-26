@@ -21,6 +21,7 @@ type Broker interface {
 	Begin(context.Context, string) (agently.BrowserStart, error)
 	Complete(context.Context, string, string) (*agently.BrowserSession, error)
 	Attach(context.Context, string, string) (*agently.BrowserSession, error)
+	Check(context.Context, string, string) (*agently.BrowserSession, error)
 }
 
 type Options struct {
@@ -40,7 +41,47 @@ type cachedSession struct {
 	retryAfter time.Time
 }
 
-type loadFlight struct{ done chan struct{} }
+type loadFlight struct {
+	done   chan struct{}
+	ctx    context.Context
+	cancel context.CancelFunc
+}
+
+func newLoadFlight(ctx context.Context) *loadFlight {
+	ctx, cancel := context.WithCancel(ctx)
+	return &loadFlight{done: make(chan struct{}), ctx: ctx, cancel: cancel}
+}
+
+// Only the operation which created a flight may finish it. A superseding
+// logout cancels it; cancellation wakes waiters without closing its done twice.
+func (f *loadFlight) finish() {
+	f.cancel()
+	close(f.done)
+}
+
+func (s *Service) waitFlight(ctx context.Context, user string, flight *loadFlight) error {
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-flight.done:
+		return nil
+	case <-flight.ctx.Done():
+		// A canceled operation may still be unwinding its native call. Only
+		// wait for that completion if it still owns this user's publication.
+		s.mu.Lock()
+		current := s.flights[user] == flight
+		s.mu.Unlock()
+		if !current {
+			return nil
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-flight.done:
+			return nil
+		}
+	}
+}
 
 // Service has no background probe or token refresher. Native Core validates
 // requests and refreshes its tokens. Restore is deduplicated only while needed.
@@ -106,6 +147,10 @@ func (s *Service) ForIdentity(ctx context.Context, identity gateway.ExecutionIde
 }
 
 func (s *Service) RequireLogin(ctx context.Context, job *gateway.GatewayJob) error {
+	return s.requireLogin(ctx, job, nil)
+}
+
+func (s *Service) requireLogin(ctx context.Context, job *gateway.GatewayJob, expected *authstate.Session) error {
 	if job == nil || job.ID <= 0 || job.AuthorID == "" {
 		return gateway.ErrDenied
 	}
@@ -119,9 +164,45 @@ func (s *Service) RequireLogin(ctx context.Context, job *gateway.GatewayJob) err
 	if !job.BackendSubmissionStartedAt.IsZero() {
 		text = signIn + " to check your existing request. Your question will not be submitted again."
 	}
-	_, err = s.options.Store.RequireUserAuth(ctx, authstate.RequireRequest{Reason: "authentication_required", JobID: job.ID, SlackUserID: job.AuthorID,
-		TicketHash: tokenHash(ticket), NoticeText: text, ExpiresAt: s.now().UTC().Add(LoginLifetime)})
+	request := authstate.RequireRequest{Reason: "authentication_required", JobID: job.ID, SlackUserID: job.AuthorID,
+		TicketHash: tokenHash(ticket), NoticeText: text, ExpiresAt: s.now().UTC().Add(LoginLifetime)}
+	if job.JobKind == gateway.JobAccountLogin {
+		text = signIn + ", then return to Slack and send your question."
+		request.NoticeText = text
+		revision := int64(0)
+		if expected != nil {
+			revision = expected.Revision
+		}
+		request.ExpectedRevision = &revision
+	}
+	save, cancel := context.WithTimeout(context.WithoutCancel(ctx), accountCheckTimeout)
+	defer cancel()
+	result, err := s.options.Store.RequireUserAuth(save, request)
+	if job.JobKind == gateway.JobAccountLogin && (errors.Is(err, authstate.ErrInvalidAttempt) || errors.Is(err, gateway.ErrConflict)) {
+		return s.finishAccount(ctx, job.ID, "Your account changed while sign-in was being prepared. Use !account login again.")
+	}
+	if err == nil && result != nil {
+		s.clearObsoleteAccountFailure(job.AuthorID, result.Session)
+	}
 	return err
+}
+
+// Issuance may race a callback which has already connected the account. Only
+// the durable result can invalidate an older failure; never retire a positive
+// client, an in-flight publisher, or a newer cached generation here.
+func (s *Service) clearObsoleteAccountFailure(user string, row *authstate.Session) {
+	if row == nil {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	entry := s.cache[user]
+	if s.flights[user] != nil || entry == nil || entry.err == nil || entry.native != nil || entry.row == nil || entry.row.ID != row.ID {
+		return
+	}
+	if entry.row.Revision < row.Revision || entry.row.Revision == row.Revision && usableAccount(row) && entry.row.SessionValue == row.SessionValue && entry.row.PrincipalID == row.PrincipalID {
+		delete(s.cache, user)
+	}
 }
 
 func (s *Service) Unavailable(ctx context.Context, job *gateway.GatewayJob) error {
@@ -146,31 +227,15 @@ func (s *Service) load(ctx context.Context, user string) (*cachedSession, error)
 		}
 		if flight := s.flights[user]; flight != nil {
 			s.mu.Unlock()
-			select {
-			case <-ctx.Done():
-				return nil, ctx.Err()
-			case <-flight.done:
-				continue
+			if err := s.waitFlight(ctx, user, flight); err != nil {
+				return nil, err
 			}
+			continue
 		}
-		flight := &loadFlight{done: make(chan struct{})}
+		flight := newLoadFlight(ctx)
 		s.flights[user] = flight
 		s.mu.Unlock()
-		entry := s.restore(ctx, user)
-		s.mu.Lock()
-		// Only this flight can publish its result. Publication is serialized
-		// with a durable callback commit for the same original Slack account.
-		if ctx.Err() == nil && s.flights[user] == flight && s.cache[user] == previous {
-			s.guard(user, entry)
-			s.cache[user] = entry
-		} else {
-			entry = nil
-		}
-		if s.flights[user] == flight {
-			delete(s.flights, user)
-		}
-		close(flight.done)
-		s.mu.Unlock()
+		entry := s.restoreFlight(user, previous, flight)
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
@@ -181,6 +246,26 @@ func (s *Service) load(ctx context.Context, user string) (*cachedSession, error)
 	}
 }
 
+func (s *Service) restoreFlight(user string, previous *cachedSession, flight *loadFlight) (entry *cachedSession) {
+	defer func() {
+		s.mu.Lock()
+		// Only this flight may publish its verified result. Logout can replace
+		// its ownership immediately while the canceled native call unwinds.
+		if entry != nil && flight.ctx.Err() == nil && s.flights[user] == flight && s.cache[user] == previous {
+			s.guard(user, entry)
+			s.cache[user] = entry
+		} else {
+			entry = nil
+		}
+		if s.flights[user] == flight {
+			delete(s.flights, user)
+		}
+		s.mu.Unlock()
+		flight.finish()
+	}()
+	return s.restore(flight.ctx, user)
+}
+
 // A callback fences the old credential before its durable commit can wake a
 // worker. Restore and callback publication share one per-user flight; no
 // network or database operation runs under mu.
@@ -189,18 +274,16 @@ func (s *Service) beginPublication(ctx context.Context, user string, expectedRev
 		s.mu.Lock()
 		if flight := s.flights[user]; flight != nil {
 			s.mu.Unlock()
-			select {
-			case <-ctx.Done():
-				return nil, ctx.Err()
-			case <-flight.done:
-				continue
+			if err := s.waitFlight(ctx, user, flight); err != nil {
+				return nil, err
 			}
+			continue
 		}
-		if current := s.cache[user]; current != nil && current.native != nil && current.row.Revision > expectedRevision {
+		if current := s.cache[user]; current != nil && current.row != nil && current.row.Revision > expectedRevision {
 			s.mu.Unlock()
 			return nil, authstate.ErrInvalidAttempt
 		}
-		flight := &loadFlight{done: make(chan struct{})}
+		flight := newLoadFlight(ctx)
 		s.flights[user] = flight
 		s.cache[user] = &cachedSession{err: gateway.ErrUserAuthenticationUnavailable}
 		s.mu.Unlock()
@@ -218,8 +301,8 @@ func (s *Service) finishPublication(user string, flight *loadFlight, entry *cach
 		s.cache[user] = entry
 		delete(s.flights, user)
 	}
-	close(flight.done)
 	s.mu.Unlock()
+	flight.finish()
 }
 
 // Called with mu held, before publication. The underlying HTTP and AG-UI

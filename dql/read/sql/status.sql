@@ -1,4 +1,5 @@
 WHERE 1=1
+AND j.gateway_job_kind='prompt'
 #if($IntegrationID != 0)
 AND (j.integration_id=$IntegrationID OR (
  (j.gateway_execution_reason IN ('integration_changed','integration_removed') OR j.slack_progress_phase IN ('integration_changed','integration_removed'))

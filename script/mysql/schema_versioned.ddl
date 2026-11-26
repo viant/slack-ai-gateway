@@ -31,8 +31,32 @@ END $$
 DROP PROCEDURE IF EXISTS schema_upgrade_1 $$
 CREATE PROCEDURE schema_upgrade_1()
 BEGIN
-    IF get_schema_version() > 6 THEN
+    IF get_schema_version() > 7 THEN
         SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Installed gateway schema is newer than this DDL';
+    END IF;
+    IF EXISTS (SELECT 1 FROM information_schema.statistics
+               WHERE table_schema=DATABASE() AND table_name='backend_login_attempt'
+                 AND index_name='backend_login_attempt_session') AND (
+       COALESCE((SELECT GROUP_CONCAT(column_name ORDER BY seq_in_index)
+        FROM information_schema.statistics
+        WHERE table_schema=DATABASE() AND table_name='backend_login_attempt'
+          AND index_name='backend_login_attempt_session'),'') <> 'backend_user_session_id,session_revision,id'
+       OR (SELECT COUNT(*) FROM information_schema.statistics
+           WHERE table_schema=DATABASE() AND table_name='backend_login_attempt'
+             AND index_name='backend_login_attempt_session' AND non_unique=1
+             AND sub_part IS NULL AND index_type='BTREE' AND collation='A'
+             AND is_visible='YES') <> 3) THEN
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Incompatible gateway login attempt session index';
+    END IF;
+    IF EXISTS (SELECT 1 FROM information_schema.columns
+               WHERE table_schema=DATABASE() AND table_name='gateway_job'
+                 AND column_name='gateway_job_kind') AND
+       (SELECT COUNT(*) FROM information_schema.columns
+        WHERE table_schema=DATABASE() AND table_name='gateway_job'
+          AND column_name='gateway_job_kind' AND data_type='varchar'
+          AND character_maximum_length=128 AND is_nullable='NO'
+          AND BINARY column_default=BINARY 'prompt') <> 1 THEN
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Incompatible gateway job kind column';
     END IF;
     IF EXISTS (SELECT 1 FROM information_schema.columns
                WHERE table_schema=DATABASE() AND table_name='backend_user_session'
@@ -114,6 +138,7 @@ CREATE TABLE IF NOT EXISTS conversation_binding (
 CREATE TABLE IF NOT EXISTS gateway_job (
     id BIGINT NOT NULL PRIMARY KEY AUTO_INCREMENT,
     gateway_request_id VARCHAR(255) NOT NULL UNIQUE,
+    gateway_job_kind VARCHAR(128) NOT NULL DEFAULT 'prompt',
     integration_id BIGINT NOT NULL,
     conversation_binding_id BIGINT,
     slack_event_id VARCHAR(255) NOT NULL,
@@ -259,7 +284,7 @@ END $$
 DROP PROCEDURE IF EXISTS schema_upgrade_3 $$
 CREATE PROCEDURE schema_upgrade_3()
 BEGIN
-    IF get_schema_version() IN (2,3,4,5,6) THEN
+    IF get_schema_version() IN (2,3,4,5,6,7) THEN
         IF EXISTS (SELECT 1 FROM information_schema.columns
                    WHERE table_schema=DATABASE() AND table_name='integration'
                      AND column_name='backend_identity_mode') AND
@@ -336,7 +361,8 @@ CREATE TABLE IF NOT EXISTS backend_login_attempt (
     UNIQUE (oauth_state_hash),
     FOREIGN KEY (backend_user_session_id) REFERENCES backend_user_session(id),
     FOREIGN KEY (job_id) REFERENCES gateway_job(id),
-    INDEX backend_login_attempt_expiry (expires_at, id)
+    INDEX backend_login_attempt_expiry (expires_at, id),
+    INDEX backend_login_attempt_session (backend_user_session_id, session_revision, id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin;
 
         IF get_schema_version() = 2 THEN
@@ -368,7 +394,7 @@ BEGIN
         SELECT 'slack_outgoing_message','job_id','gateway_job'
         UNION ALL SELECT 'slack_delivery_resolution','outgoing_message_id','slack_outgoing_message';
     DECLARE CONTINUE HANDLER FOR NOT FOUND SET leaf_done=TRUE;
-    IF get_schema_version() IN (3,4,5,6) THEN
+    IF get_schema_version() IN (3,4,5,6,7) THEN
         SET leaf_statements=JSON_ARRAY();
         OPEN leaf_cursor;
         leaf_validation: LOOP
@@ -419,7 +445,7 @@ END $$
 DROP PROCEDURE IF EXISTS schema_upgrade_5 $$
 CREATE PROCEDURE schema_upgrade_5()
 BEGIN
-    IF get_schema_version() IN (4,5,6) THEN
+    IF get_schema_version() IN (4,5,6,7) THEN
         IF EXISTS (SELECT 1 FROM information_schema.columns
                    WHERE table_schema=DATABASE() AND table_name='backend_user_session'
                      AND column_name='session_ciphertext') THEN
@@ -432,7 +458,7 @@ END $$
 DROP PROCEDURE IF EXISTS schema_upgrade_6 $$
 CREATE PROCEDURE schema_upgrade_6()
 BEGIN
-    IF get_schema_version() IN (5,6) THEN
+    IF get_schema_version() IN (5,6,7) THEN
         IF NOT EXISTS (SELECT 1 FROM information_schema.columns
                        WHERE table_schema=DATABASE() AND table_name='backend_user_session'
                          AND column_name='slack_user_display_name') THEN
@@ -442,16 +468,38 @@ BEGIN
         IF get_schema_version() = 5 THEN CALL set_schema_version(6); END IF;
     END IF;
 END $$
+-- Classify local account controls without reinterpreting historical prompts.
+DROP PROCEDURE IF EXISTS schema_upgrade_7 $$
+CREATE PROCEDURE schema_upgrade_7()
+BEGIN
+    IF get_schema_version() IN (6,7) THEN
+        IF NOT EXISTS (SELECT 1 FROM information_schema.columns
+                       WHERE table_schema=DATABASE() AND table_name='gateway_job'
+                         AND column_name='gateway_job_kind') THEN
+            ALTER TABLE gateway_job ADD COLUMN gateway_job_kind
+                VARCHAR(128) NOT NULL DEFAULT 'prompt' AFTER gateway_request_id;
+        END IF;
+        IF NOT EXISTS (SELECT 1 FROM information_schema.statistics
+                       WHERE table_schema=DATABASE() AND table_name='backend_login_attempt'
+                         AND index_name='backend_login_attempt_session') THEN
+            CREATE INDEX backend_login_attempt_session
+                ON backend_login_attempt(backend_user_session_id,session_revision,id);
+        END IF;
+        IF get_schema_version() = 6 THEN CALL set_schema_version(7); END IF;
+    END IF;
+END $$
 CALL schema_upgrade_1() $$
 CALL schema_upgrade_2() $$
 CALL schema_upgrade_3() $$
 CALL schema_upgrade_4() $$
 CALL schema_upgrade_5() $$
 CALL schema_upgrade_6() $$
+CALL schema_upgrade_7() $$
 DROP PROCEDURE schema_upgrade_1 $$
 DROP PROCEDURE schema_upgrade_2 $$
 DROP PROCEDURE schema_upgrade_3 $$
 DROP PROCEDURE schema_upgrade_4 $$
 DROP PROCEDURE schema_upgrade_5 $$
 DROP PROCEDURE schema_upgrade_6 $$
+DROP PROCEDURE schema_upgrade_7 $$
 DELIMITER ;

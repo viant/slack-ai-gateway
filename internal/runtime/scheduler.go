@@ -23,24 +23,25 @@ type scheduledLane struct {
 	active        int
 }
 type scheduledRuntime struct {
-	id                      int64
-	ctx                     context.Context
-	canStart                func() bool
-	query, outbound         func(context.Context) (bool, error)
-	threadStore             func(gateway.PhysicalThreadKey) gateway.Store
-	queryThread             func(context.Context, gateway.PhysicalThreadKey) (bool, error)
-	prepareOutbound         func(context.Context, gateway.PhysicalThreadKey, gateway.Store) (*gateway.PreparedOutbound, error)
-	nextSend                func() time.Time
-	report                  func(context.Context, error) bool
-	fatal                   func(error)
-	workers                 *sync.WaitGroup
-	enabled                 atomic.Bool
-	backend                 uint64
-	notifiedVersion         workVersion
-	queryLane, outboundLane scheduledLane
-	parent                  *scheduledRuntime
-	key                     gateway.PhysicalThreadKey
-	seen                    uint64
+	id                                   int64
+	ctx                                  context.Context
+	canStart                             func() bool
+	query, outbound, account             func(context.Context) (bool, error)
+	threadStore                          func(gateway.PhysicalThreadKey) gateway.Store
+	queryThread                          func(context.Context, gateway.PhysicalThreadKey) (bool, error)
+	accountThread                        func(context.Context, gateway.PhysicalThreadKey) (bool, error)
+	prepareOutbound                      func(context.Context, gateway.PhysicalThreadKey, gateway.Store) (*gateway.PreparedOutbound, error)
+	nextSend                             func() time.Time
+	report                               func(context.Context, error) bool
+	fatal                                func(error)
+	workers                              *sync.WaitGroup
+	enabled                              atomic.Bool
+	backend                              uint64
+	notifiedVersion                      workVersion
+	queryLane, outboundLane, accountLane scheduledLane
+	parent                               *scheduledRuntime
+	key                                  gateway.PhysicalThreadKey
+	seen                                 uint64
 }
 type schedulingCommand struct {
 	registration *scheduledRuntime
@@ -61,6 +62,7 @@ type terminalRequest struct {
 type scheduledTask struct {
 	registration *scheduledRuntime
 	query        bool
+	account      bool
 	version      workVersion
 	flight       *outboundFlight
 }
@@ -128,14 +130,18 @@ type workScheduler struct {
 func newWorkScheduler(planner gateway.WorkPlanner) *workScheduler {
 	ctx, cancel := context.WithCancel(context.Background())
 	s := &workScheduler{planner: planner, ctx: ctx, cancel: cancel, commands: make(chan schedulingCommand),
-		queryJobs: make(chan scheduledTask, schedulingSlots), outboundJobs: make(chan scheduledTask, schedulingSlots),
-		results: make(chan scheduledResult, 2*schedulingSlots), discoveries: make(chan discoveryResult, 1),
+		queryJobs: make(chan scheduledTask, schedulingSlots+1), outboundJobs: make(chan scheduledTask, schedulingSlots),
+		results: make(chan scheduledResult, 2*schedulingSlots+1), discoveries: make(chan discoveryResult, 1),
 		prepared: make(chan outboundPrepared, 2*schedulingSlots), committed: make(chan outboundCommitted, 2*schedulingSlots), done: make(chan struct{})}
 	for range schedulingSlots {
 		s.workers.Add(2)
 		go s.worker(s.queryJobs)
 		go s.worker(s.outboundJobs)
 	}
+	// One bounded preparation slot is reserved for account commands. The same
+	// dispatcher and executor channel serve them; normal preparation keeps four.
+	s.workers.Add(1)
+	go s.worker(s.queryJobs)
 	go s.run()
 	return s
 }
@@ -200,14 +206,21 @@ func (s *workScheduler) worker(jobs <-chan scheduledTask) {
 		worked := false
 		if r.enabled.Load() && (r.parent == nil || r.parent.enabled.Load()) && r.canStart() {
 			var err error
-			if task.query && r.queryThread != nil {
+			if task.account && r.accountThread != nil {
+				worked, err = r.accountThread(r.ctx, r.key)
+			} else if task.query && r.queryThread != nil {
 				worked, err = r.queryThread(r.ctx, r.key)
 			} else {
 				step := r.outbound
 				if task.query {
 					step = r.query
 				}
-				worked, err = step(r.ctx)
+				if task.account {
+					step = r.account
+				}
+				if step != nil {
+					worked, err = step(r.ctx)
+				}
 			}
 			if r.report(r.ctx, err) {
 				r.enabled.Store(false)
@@ -229,11 +242,12 @@ func (s *workScheduler) run() {
 	unregistered := map[scheduleKey]gateway.WorkCandidate{}
 	var order []*scheduledRuntime
 	bots := map[botKey]*botSchedule{}
-	var queryCursor, outboundCursor, queryActive, outboundActive, preparing int
+	var queryCursor, outboundCursor, accountCursor, queryActive, outboundActive, accountActive, preparing int
 	var readyHTTP, receipts []*outboundFlight
 	var terminals []*terminalRequest
 	var reconciliation, round uint64
 	dirty, discovering, failed := false, false, false
+	restartDiscovery := false
 	var cursor *gateway.WorkCursor
 	nextReconciliation := time.Now().Add(reconciliationInterval)
 	threaded, hasThreads := s.planner.(gateway.ThreadWorkPlanner)
@@ -254,6 +268,8 @@ func (s *workScheduler) run() {
 	}
 	wake := func(r *scheduledRuntime) {
 		v := version(r)
+		// Account work is hinted explicitly by committed account jobs. Backend
+		// readiness changes must not create extra account claims on prompt traffic.
 		for _, lane := range []*scheduledLane{&r.queryLane, &r.outboundLane} {
 			if !lane.parked || lane.parkedVersion != v {
 				lane.wakePending = true
@@ -307,9 +323,10 @@ func (s *workScheduler) run() {
 		}
 		r := parent
 		if c.Thread.Valid() {
-			r = &scheduledRuntime{id: parent.id, ctx: parent.ctx, canStart: parent.canStart, query: parent.query, outbound: parent.outbound,
+			r = &scheduledRuntime{id: parent.id, ctx: parent.ctx, canStart: parent.canStart, query: parent.query, outbound: parent.outbound, account: parent.account,
 				threadStore: parent.threadStore, queryThread: parent.queryThread, prepareOutbound: parent.prepareOutbound, nextSend: parent.nextSend,
-				report: parent.report, fatal: parent.fatal, workers: parent.workers, parent: parent, key: c.Thread}
+				accountThread: parent.accountThread,
+				report:        parent.report, fatal: parent.fatal, workers: parent.workers, parent: parent, key: c.Thread}
 			r.enabled.Store(true)
 		}
 		entries[key] = r
@@ -328,7 +345,7 @@ func (s *workScheduler) run() {
 		for _, pair := range []struct {
 			lane *scheduledLane
 			hint gateway.WorkHint
-		}{{&r.queryLane, c.Query}, {&r.outboundLane, c.Outbound}} {
+		}{{&r.queryLane, c.Query}, {&r.outboundLane, c.Outbound}, {&r.accountLane, c.Account}} {
 			if direct {
 				if pair.hint.ProbeNow {
 					pair.lane.wakePending = true
@@ -354,7 +371,7 @@ func (s *workScheduler) run() {
 		}
 		filtered := order[:0]
 		for _, r := range order {
-			if r.queryLane.active == 0 && r.outboundLane.active == 0 && r.seen != round && !r.queryLane.wakePending && !r.outboundLane.wakePending {
+			if r.queryLane.active == 0 && r.outboundLane.active == 0 && r.accountLane.active == 0 && r.seen != round && !r.queryLane.wakePending && !r.outboundLane.wakePending && !r.accountLane.wakePending {
 				delete(entries, scheduleKey{r.id, r.key})
 				forgetUnusedThread(r.key)
 				continue
@@ -362,9 +379,14 @@ func (s *workScheduler) run() {
 			filtered = append(filtered, r)
 		}
 		order = filtered
-		queryCursor, outboundCursor = 0, 0
+		queryCursor, outboundCursor, accountCursor = 0, 0, 0
 	}
 	startDiscovery := func() {
+		if restartDiscovery {
+			// Account FIFO can unlock a thread before the current page cursor.
+			// Start a fresh pass rather than continuing that older snapshot.
+			cursor, restartDiscovery = nil, false
+		}
 		versions := make(map[int64]workVersion, len(registrations))
 		for id, r := range registrations {
 			if r != nil {
@@ -518,13 +540,17 @@ func (s *workScheduler) run() {
 			outboundActive++
 			s.outboundJobs <- scheduledTask{registration: f.registration, flight: f}
 		}
-		dispatch := func(query bool) {
+		dispatch := func(query, account bool) {
 			position, active, jobs := &outboundCursor, &outboundActive, s.outboundJobs
+			capacity := schedulingSlots
 			if query {
 				position, active, jobs = &queryCursor, &queryActive, s.queryJobs
 			}
+			if account {
+				position, active, jobs, capacity = &accountCursor, &accountActive, s.queryJobs, 1
+			}
 			for len(order) != 0 {
-				if query && *active >= schedulingSlots || !query && preparing >= schedulingSlots || !query && len(readyHTTP) >= schedulingSlots {
+				if (query || account) && *active >= capacity || !query && !account && preparing >= schedulingSlots || !query && !account && len(readyHTTP) >= schedulingSlots {
 					return
 				}
 				chosen := false
@@ -538,6 +564,12 @@ func (s *workScheduler) run() {
 							limit = 1
 						}
 					}
+					if account {
+						if r.account == nil && r.accountThread == nil {
+							continue
+						}
+						lane, limit = &r.accountLane, 1
+					}
 					v := version(r)
 					due := lane.wakePending || !lane.hint.NextAt.IsZero() && !lane.hint.NextAt.After(now) && !lane.hint.NextAt.Equal(lane.consumedTimer)
 					immediate := lane.hint.ProbeNow && (!lane.parked || lane.parkedVersion != v)
@@ -545,13 +577,13 @@ func (s *workScheduler) run() {
 						continue
 					}
 					bot := botFor(r)
-					if !query && (bot.busy || bot.notBefore.After(now) || (r.prepareOutbound == nil || !r.key.Valid()) && r.nextSend().After(now)) {
+					if !query && !account && (bot.busy || bot.notBefore.After(now) || (r.prepareOutbound == nil || !r.key.Valid()) && r.nextSend().After(now)) {
 						continue
 					}
-					if !query && (r.prepareOutbound == nil || !r.key.Valid()) && *active >= schedulingSlots {
+					if !query && !account && (r.prepareOutbound == nil || !r.key.Valid()) && *active >= schedulingSlots {
 						return
 					}
-					phased := !query && r.prepareOutbound != nil && r.key.Valid()
+					phased := !query && !account && r.prepareOutbound != nil && r.key.Valid()
 					if phased {
 						if !prepareFlight(r, v, nil) {
 							continue
@@ -559,7 +591,7 @@ func (s *workScheduler) run() {
 					} else {
 						*active++
 						r.workers.Add(1)
-						jobs <- scheduledTask{registration: r, query: query, version: v}
+						jobs <- scheduledTask{registration: r, query: query, account: account, version: v}
 					}
 					lane.wakePending = false
 					if due && !lane.hint.NextAt.IsZero() && !lane.hint.NextAt.After(now) {
@@ -577,8 +609,9 @@ func (s *workScheduler) run() {
 			}
 		}
 		if !failed {
-			dispatch(true)
-			dispatch(false)
+			dispatch(false, true)
+			dispatch(true, false)
+			dispatch(false, false)
 		}
 		deadline := nextReconciliation
 		for _, request := range terminals {
@@ -603,7 +636,8 @@ func (s *workScheduler) run() {
 			if !r.enabled.Load() || r.parent != nil && !r.parent.enabled.Load() || !r.canStart() {
 				continue
 			}
-			for _, query := range []bool{true, false} {
+			for _, operation := range []struct{ query, account bool }{{true, false}, {false, false}, {false, true}} {
+				query, account := operation.query, operation.account
 				lane, limit, active := &r.outboundLane, 1, outboundActive
 				if query {
 					lane, limit, active = &r.queryLane, schedulingSlots, queryActive
@@ -611,7 +645,13 @@ func (s *workScheduler) run() {
 						limit = 1
 					}
 				}
-				if lane.active >= limit || query && active >= schedulingSlots || !query && botFor(r).busy {
+				if account {
+					if r.account == nil && r.accountThread == nil {
+						continue
+					}
+					lane, limit, active = &r.accountLane, 1, accountActive
+				}
+				if lane.active >= limit || query && active >= schedulingSlots || account && active >= 1 || !query && !account && botFor(r).busy {
 					continue
 				}
 				at := lane.hint.NextAt
@@ -621,7 +661,7 @@ func (s *workScheduler) run() {
 				if lane.wakePending || lane.hint.ProbeNow && (!lane.parked || lane.parkedVersion != version(r)) {
 					at = now
 				}
-				if !at.IsZero() && !query {
+				if !at.IsZero() && !query && !account {
 					gate := botFor(r).notBefore
 					if (r.prepareOutbound == nil || !r.key.Valid()) && r.nextSend().After(gate) {
 						gate = r.nextSend()
@@ -697,7 +737,7 @@ func (s *workScheduler) run() {
 					}
 				}
 				order = filtered
-				queryCursor, outboundCursor = 0, 0
+				queryCursor, outboundCursor, accountCursor = 0, 0, 0
 			case command.wake:
 				if r := registrations[command.id]; r != nil {
 					r.backend++
@@ -772,7 +812,9 @@ func (s *workScheduler) run() {
 			}
 			if hasThreads {
 				cursor = result.page.Next
-				dirty = cursor != nil
+				// A mutation may have requested another pass while this page
+				// was being read. Its snapshot cannot consume that newer request.
+				dirty = dirty || cursor != nil
 				if cursor == nil {
 					// Settled history does not retain scheduling entries. In-flight external
 					// continuations retain ownership separately and can reactivate by hint.
@@ -801,6 +843,22 @@ func (s *workScheduler) run() {
 			lane, active := &r.outboundLane, &outboundActive
 			if result.task.query {
 				lane, active = &r.queryLane, &queryActive
+			}
+			if result.task.account {
+				lane, active = &r.accountLane, &accountActive
+				if result.worked {
+					// Login/logout FIFO spans physical threads of the same user.
+					// An earlier pending command may have parked a different thread
+					// before this command was dispatched. Refresh the existing work
+					// page and allow its account hints to be reconsidered promptly.
+					dirty = true
+					restartDiscovery = true
+					for _, other := range order {
+						if other.id == r.id {
+							other.accountLane.parked = false
+						}
+					}
+				}
 			}
 			lane.active--
 			*active--

@@ -107,6 +107,10 @@ func TestDeliveryCascadeMigrationPreservesVersionTwoDataAndIndexes(t *testing.T)
 	db := fixtureDB(t, s)
 	before := map[string][]string{}
 	for _, table := range []string{"integration", "gateway_job", "slack_outgoing_message", "slack_delivery_resolution", "schema_migrations"} {
+		if table == "gateway_job" {
+			before[table] = gatewayJobPreKindRows(t, db)
+			continue
+		}
 		before[table] = deliveryRows(t, db, "SELECT * FROM "+table+" ORDER BY 1")
 	}
 	if err = s.CheckSchema(ctx); err == nil {
@@ -114,6 +118,12 @@ func TestDeliveryCascadeMigrationPreservesVersionTwoDataAndIndexes(t *testing.T)
 	}
 	storetest.Must(t, s.Migrate(ctx))
 	for table, want := range before {
+		if table == "gateway_job" {
+			if got := gatewayJobPreKindRows(t, db); !reflect.DeepEqual(got, want) {
+				t.Fatalf("%s changed during leaf rebuild: got %v want %v", table, got, want)
+			}
+			continue
+		}
 		query := "SELECT * FROM " + table
 		if table == "schema_migrations" {
 			query += " WHERE version<=2"

@@ -1,9 +1,27 @@
 package pilot
 
 import (
+	"context"
 	"database/sql"
+	"io/fs"
 	"testing"
+
+	"github.com/viant/slack-ai-gateway/migrations"
 )
+
+// Native graph pilots bypass the gateway Store, but use its complete current
+// schema instead of freezing their database at the initial migration.
+func applyPilotSQLiteSchema(t *testing.T, ctx context.Context, db *sql.DB) {
+	t.Helper()
+	paths, err := fs.Glob(migrations.SQLite, "sqlite/*.sql")
+	must(t, err)
+	for _, path := range paths {
+		schema, err := migrations.SQLite.ReadFile(path)
+		must(t, err)
+		_, err = db.ExecContext(ctx, string(schema))
+		must(t, err)
+	}
+}
 
 // The pilot isolates low-level native graph behavior. This synthetic parent
 // is fixture data; production assignments use the generated integration writer.

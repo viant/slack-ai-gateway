@@ -335,3 +335,7 @@ current confirmation clears it. The 15-minute uncertainty budget is independent
 of total execution duration. This replaces the former boolean column without
 adding a new versioned migration; existing databases require an explicit schema
 cutover before using the corresponding binary.
+
+`gateway_job.gateway_job_kind` distinguishes prompts from local DM account
+commands. Existing records default to `prompt`. Account commands use the same
+durable jobs and outbox, without a backend conversation binding or agent progress.

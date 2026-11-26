@@ -47,6 +47,7 @@ Final conversation-closure messages omit elapsed time and are not refreshed.
 | `backend_blocked` | Connection requires administrator attention; existing request will not be resubmitted |
 | `authentication_required` | The affected DM user must sign in; a durable authentication notice provides the link, including in native-only progress mode |
 | `authentication_unavailable` | The affected user's session cannot currently be verified; an existing submitted request remains under observation without resubmission |
+| `authentication_completed` | Sign-in finished while an unsubmitted question was preparing its invitation; resend the question. This is terminal and does not claim that an agent response was produced |
 | `not_submitted` | Question finished locally during an outage; it will never execute automatically |
 | `delivering` | A completed backend response is being prepared, or final response parts still await delivery confirmation |
 | `completed` | Agently succeeded and every final part is delivered |

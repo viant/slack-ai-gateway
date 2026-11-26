@@ -143,7 +143,7 @@ func (s *Store) checkSchema(ctx context.Context) error {
 		"SELECT version,checksum,applied_at FROM schema_migrations LIMIT 0",
 		"SELECT id,name,active,slack_app_id,slack_workspace_id,backend_type,backend_endpoint,backend_agent_id,backend_principal_id,backend_identity_mode,created_at,updated_at FROM integration LIMIT 0",
 		"SELECT id,integration_id,slack_channel_id,slack_thread_root_message_id,backend_conversation_id,gateway_access_mode,backend_principal_id,gateway_binding_owner_id,gateway_binding_state,backend_protocol_messages,backend_protocol_state,created_at,updated_at,last_activity_at,closed_at FROM conversation_binding LIMIT 0",
-		"SELECT id,gateway_request_id,integration_id,conversation_binding_id,slack_event_id,slack_channel_id,slack_conversation_type,slack_thread_root_message_id,slack_prompt_message_id,slack_prompt_author_id,prompt_text,prompt_has_attachments,gateway_execution_state,gateway_execution_reason,gateway_execution_outcome,gateway_execution_result_text,gateway_execution_claim_count,backend_submission_started_at,backend_next_poll_at,backend_poll_attempts,backend_poll_ready,backend_observed_state,backend_observed_at,backend_observation_uncertain_since,slack_progress_mode,slack_progress_message_id,slack_progress_state,slack_progress_phase,slack_progress_reason,slack_progress_revision,slack_progress_sent_revision,slack_progress_attempts,slack_progress_next_attempt_at,slack_progress_refresh_at,slack_progress_rate_limited_until,slack_progress_first_sent_at,slack_progress_last_sent_at,created_at,gateway_execution_updated_at,gateway_status_updated_at,gateway_execution_finished_at,content_purged_at FROM gateway_job LIMIT 0",
+		"SELECT id,gateway_request_id,gateway_job_kind,integration_id,conversation_binding_id,slack_event_id,slack_channel_id,slack_conversation_type,slack_thread_root_message_id,slack_prompt_message_id,slack_prompt_author_id,prompt_text,prompt_has_attachments,gateway_execution_state,gateway_execution_reason,gateway_execution_outcome,gateway_execution_result_text,gateway_execution_claim_count,backend_submission_started_at,backend_next_poll_at,backend_poll_attempts,backend_poll_ready,backend_observed_state,backend_observed_at,backend_observation_uncertain_since,slack_progress_mode,slack_progress_message_id,slack_progress_state,slack_progress_phase,slack_progress_reason,slack_progress_revision,slack_progress_sent_revision,slack_progress_attempts,slack_progress_next_attempt_at,slack_progress_refresh_at,slack_progress_rate_limited_until,slack_progress_first_sent_at,slack_progress_last_sent_at,created_at,gateway_execution_updated_at,gateway_status_updated_at,gateway_execution_finished_at,content_purged_at FROM gateway_job LIMIT 0",
 		"SELECT id,integration_id,slack_user_id,slack_user_display_name,backend_principal_id,session_value,session_state,session_revision,created_at,updated_at FROM backend_user_session LIMIT 0",
 		"SELECT id,backend_user_session_id,job_id,session_revision,login_ticket_hash,oauth_state_hash,browser_binding_hash,login_state,expires_at,created_at,updated_at FROM backend_login_attempt LIMIT 0",
 		"SELECT id,job_id,slack_message_index,slack_message_text,slack_message_kind,slack_delivery_state,slack_delivery_attempts,slack_delivery_next_attempt_at,slack_message_id,created_at,updated_at,slack_message_format FROM slack_outgoing_message LIMIT 0",
@@ -158,7 +158,7 @@ func (s *Store) checkSchema(ctx context.Context) error {
 			return err
 		}
 	}
-	for _, name := range []string{"backend_login_attempt_expiry", "backend_login_attempt_job", "gateway_job_state", "slack_agent_session_publication_cooldown", "integration_name_active", "integration_slack", "gateway_job_pending", "gateway_job_thread", "slack_outgoing_message_pending", "slack_outgoing_message_job_state", "slack_outgoing_message_cooldown", "gateway_job_progress_due", "gateway_job_progress_cooldown", "slack_agent_session_publication_due", "gateway_job_retention_content", "gateway_job_binding_finished", "conversation_binding_last_activity", "slack_delivery_resolution_outgoing", "slack_agent_session_publication_latest_status_job", "slack_agent_session_publication_status_source_job"} {
+	for _, name := range []string{"backend_login_attempt_expiry", "backend_login_attempt_job", "backend_login_attempt_session", "gateway_job_state", "slack_agent_session_publication_cooldown", "integration_name_active", "integration_slack", "gateway_job_pending", "gateway_job_thread", "slack_outgoing_message_pending", "slack_outgoing_message_job_state", "slack_outgoing_message_cooldown", "gateway_job_progress_due", "gateway_job_progress_cooldown", "slack_agent_session_publication_due", "gateway_job_retention_content", "gateway_job_binding_finished", "conversation_binding_last_activity", "slack_delivery_resolution_outgoing", "slack_agent_session_publication_latest_status_job", "slack_agent_session_publication_status_source_job"} {
 		var count int
 		if err = tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM sqlite_master WHERE type='index' AND name=?", name).Scan(&count); err != nil {
 			return err
@@ -166,6 +166,13 @@ func (s *Store) checkSchema(ctx context.Context) error {
 		if count != 1 {
 			return fmt.Errorf("missing gateway index %s", name)
 		}
+	}
+	var sessionIndexColumns string
+	if err = tx.QueryRowContext(ctx, "SELECT GROUP_CONCAT(name,',') FROM (SELECT name FROM pragma_index_info('backend_login_attempt_session') ORDER BY seqno)").Scan(&sessionIndexColumns); err != nil {
+		return err
+	}
+	if sessionIndexColumns != "backend_user_session_id,session_revision,id" {
+		return fmt.Errorf("incompatible gateway login attempt session index")
 	}
 	for _, leaf := range []struct{ table, column, parent string }{
 		{"slack_outgoing_message", "job_id", "gateway_job"},

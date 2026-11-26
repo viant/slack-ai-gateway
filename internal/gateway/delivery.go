@@ -18,9 +18,11 @@ const (
 
 // SendError never retains upstream errors, bodies, URLs, credentials or content.
 type SendError struct {
-	Code       string // bounded, known API error code only
+	Code       string // bounded Slack API error identifier, sanitized by the adapter
 	Kind       SendErrorKind
 	RetryAfter time.Duration
+	Category   string // fixed diagnostic category; never an upstream error string
+	HTTPStatus int    // zero when the SDK did not expose an HTTP status
 }
 
 func (e *SendError) Error() string { return "Slack delivery: " + string(e.Kind) }
@@ -29,9 +31,14 @@ func (e *SendError) Error() string { return "Slack delivery: " + string(e.Kind) 
 // error. Other threads can continue. Store errors and credential failures stop
 // the runtime instead of leaving an invisible claimed job behind.
 type DeliveryIssue struct {
-	ID     int64
-	State  string
-	Reason string
+	ID         int64
+	JobID      int64
+	State      string
+	Reason     string
+	Category   string
+	Code       string
+	HTTPStatus int
+	DurationMS int64
 }
 
 func (e *DeliveryIssue) Error() string { return fmt.Sprintf("delivery %d: %s", e.ID, e.State) }
@@ -97,7 +104,7 @@ func (w *DeliveryWorker) Prepare(ctx context.Context, local Store) (*PreparedOut
 					return deliveryNotSent(d, sendCtx.Err())
 				}
 				if errors.Is(err, ErrDenied) {
-					return OutboundResult{Err: &DeliveryIssue{ID: d.ID, State: "failed", Reason: "policy_denied"},
+					return OutboundResult{Err: &DeliveryIssue{ID: d.ID, JobID: d.JobID, State: "failed", Reason: "policy_denied"},
 						commit: func(ctx context.Context, local Store) error { return local.FailDelivery(ctx, d.ID) }}
 				}
 				cause := ErrMetadataUnavailable
@@ -113,6 +120,7 @@ func (w *DeliveryWorker) Prepare(ctx context.Context, local Store) (*PreparedOut
 		if err := sendCtx.Err(); err != nil {
 			return deliveryNotSent(d, err)
 		}
+		started := time.Now()
 		ts, sendErr := w.Sender.Send(sendCtx, d)
 		now := time.Now()
 		result := OutboundResult{NotBefore: now.Add(w.Interval)}
@@ -130,8 +138,13 @@ func (w *DeliveryWorker) Prepare(ctx context.Context, local Store) (*PreparedOut
 			}
 			return result
 		}
+		issue := &DeliveryIssue{ID: d.ID, JobID: d.JobID, Category: "unknown", DurationMS: now.Sub(started).Milliseconds()}
 		var classified *SendError
 		if errors.As(sendErr, &classified) {
+			if classified.Category != "" {
+				issue.Category = classified.Category
+			}
+			issue.Code, issue.HTTPStatus = classified.Code, classified.HTTPStatus
 			switch classified.Kind {
 			case SendRateLimited:
 				if classified.RetryAfter > 0 {
@@ -143,16 +156,18 @@ func (w *DeliveryWorker) Prepare(ctx context.Context, local Store) (*PreparedOut
 					return result
 				}
 			case SendCredentials:
-				result.Err = &SendError{Kind: SendCredentials}
+				result.Err = classified
 				result.commit = func(ctx context.Context, local Store) error { return local.RetryDelivery(ctx, d.ID, now) }
 				return result
 			case SendRejected:
-				result.Err = &DeliveryIssue{ID: d.ID, State: "failed"}
+				issue.State = "failed"
+				result.Err = issue
 				result.commit = func(ctx context.Context, local Store) error { return local.FailDelivery(ctx, d.ID) }
 				return result
 			}
 		}
-		result.Err = &DeliveryIssue{ID: d.ID, State: "delivery_unknown"}
+		issue.State = "delivery_unknown"
+		result.Err = issue
 		result.commit = func(ctx context.Context, local Store) error { return local.DeliveryUnknown(ctx, d.ID) }
 		return result
 	}}, nil
@@ -160,6 +175,16 @@ func (w *DeliveryWorker) Prepare(ctx context.Context, local Store) (*PreparedOut
 
 func deliveryNotSent(d SlackOutgoingMessage, cause error) OutboundResult {
 	retry := time.Now()
+	// No Slack message request was sent. A temporary metadata lookup failure
+	// can safely retry the existing delivery without stopping the integration.
+	if d.Kind == DeliveryAuthenticationNotice && errors.Is(cause, ErrMetadataUnavailable) {
+		retry = retry.Add(5 * time.Second)
+		// Delay only this row. NotBefore is a physical-bot cooldown and would
+		// unnecessarily delay other users whose Slack metadata is available.
+		return OutboundResult{commit: func(ctx context.Context, local Store) error {
+			return local.RetryDelivery(ctx, d.ID, retry)
+		}}
+	}
 	return OutboundResult{Err: cause, commit: func(ctx context.Context, local Store) error {
 		return local.RetryDelivery(ctx, d.ID, retry)
 	}}

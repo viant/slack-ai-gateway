@@ -145,6 +145,24 @@ func (b *BrowserBroker) Complete(ctx context.Context, code, state string) (*Brow
 // Attach lets Core restore the session and issue its own cookie and expiry.
 // Gateway persistence contains only the opaque session ID.
 func (b *BrowserBroker) Attach(ctx context.Context, id, expectedPrincipal string) (*BrowserSession, error) {
+	f, err := b.attach(ctx, id, expectedPrincipal)
+	if err != nil {
+		return nil, err
+	}
+	return b.verified(ctx, f, id, expectedPrincipal)
+}
+
+// Check verifies the native account without requiring access to the configured
+// agent. Its result is never an execution-readiness assertion.
+func (b *BrowserBroker) Check(ctx context.Context, id, expectedPrincipal string) (*BrowserSession, error) {
+	f, err := b.attach(ctx, id, expectedPrincipal)
+	if err != nil {
+		return nil, err
+	}
+	return b.identity(ctx, f, id, expectedPrincipal)
+}
+
+func (b *BrowserBroker) attach(ctx context.Context, id, expectedPrincipal string) (*Factory, error) {
 	if id == "" || expectedPrincipal == "" {
 		return nil, &BrowserError{Reauthenticate: true}
 	}
@@ -153,10 +171,21 @@ func (b *BrowserBroker) Attach(ctx context.Context, id, expectedPrincipal string
 	if err := c.do(ctx, http.MethodPost, "/v1/api/auth/session/attach", map[string]string{"sessionId": id}, nil); err != nil {
 		return nil, browserFailure(err)
 	}
-	return b.verified(ctx, f, id, expectedPrincipal)
+	return f, nil
 }
 
 func (b *BrowserBroker) verified(ctx context.Context, f *Factory, id, expected string) (*BrowserSession, error) {
+	session, err := b.identity(ctx, f, id, expected)
+	if err != nil {
+		return nil, err
+	}
+	if err := f.Verify(ctx); err != nil {
+		return nil, browserFailure(err)
+	}
+	return session, nil
+}
+
+func (b *BrowserBroker) identity(ctx context.Context, f *Factory, id, expected string) (*BrowserSession, error) {
 	if id == "" {
 		return nil, gateway.ErrBackendProtocol
 	}
@@ -173,8 +202,5 @@ func (b *BrowserBroker) verified(ctx context.Context, f *Factory, id, expected s
 		return nil, gateway.ErrDenied
 	}
 	f.session.principal = me.Subject
-	if err := f.Verify(ctx); err != nil {
-		return nil, browserFailure(err)
-	}
 	return &BrowserSession{ID: id, Principal: me.Subject, Binding: me.SessionBinding, Factory: f}, nil
 }

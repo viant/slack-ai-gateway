@@ -6,7 +6,7 @@ FROM (
   SELECT historical.id AS integration_id,historical.slack_app_id,historical.slack_workspace_id,candidate.slack_channel_id,candidate.slack_thread_root_message_id
   FROM integration historical JOIN gateway_job candidate ON candidate.integration_id=historical.id
   WHERE historical.slack_app_id=$AppID AND historical.slack_workspace_id=$WorkspaceID AND historical.active=0
-   AND candidate.slack_channel_id=$ChannelID AND candidate.slack_thread_root_message_id=$SlackThreadRootMessageID
+   AND candidate.gateway_job_kind='prompt' AND candidate.slack_channel_id=$ChannelID AND candidate.slack_thread_root_message_id=$SlackThreadRootMessageID
   ORDER BY candidate.id LIMIT 1
  ) inactive_job
  UNION ALL
@@ -23,7 +23,7 @@ FROM (
   FROM conversation_binding binding JOIN gateway_job candidate ON candidate.conversation_binding_id=binding.id
   JOIN integration historical ON historical.id=candidate.integration_id
   WHERE historical.slack_app_id=$AppID AND historical.slack_workspace_id=$WorkspaceID AND binding.gateway_binding_state='closed'
-   AND candidate.slack_channel_id=$ChannelID AND candidate.slack_thread_root_message_id=$SlackThreadRootMessageID
+   AND candidate.gateway_job_kind='prompt' AND candidate.slack_channel_id=$ChannelID AND candidate.slack_thread_root_message_id=$SlackThreadRootMessageID
   ORDER BY candidate.id LIMIT 1
  ) closed_job
  UNION ALL
@@ -31,7 +31,7 @@ FROM (
   SELECT historical.id AS integration_id,historical.slack_app_id,historical.slack_workspace_id,candidate.slack_channel_id,candidate.slack_thread_root_message_id
   FROM integration historical JOIN gateway_job candidate ON candidate.integration_id=historical.id
   WHERE historical.slack_app_id=$AppID AND historical.slack_workspace_id=$WorkspaceID
-   AND candidate.slack_channel_id=$ChannelID AND candidate.slack_thread_root_message_id=$SlackThreadRootMessageID
+   AND candidate.gateway_job_kind='prompt' AND candidate.slack_channel_id=$ChannelID AND candidate.slack_thread_root_message_id=$SlackThreadRootMessageID
    AND candidate.gateway_execution_state IN ('completed','rejected')
    AND (candidate.gateway_execution_reason='conversation_closed' OR SUBSTR(candidate.gateway_execution_reason,1,20)='conversation_closed:')
    AND NOT EXISTS (SELECT 1 FROM conversation_binding binding JOIN integration binding_integration ON binding_integration.id=binding.integration_id
@@ -46,9 +46,9 @@ SELECT i.id AS integration_id,i.slack_app_id,i.slack_workspace_id,candidate.slac
 FROM integration i JOIN gateway_job candidate ON candidate.integration_id=i.id
 WHERE i.active=1 AND i.id=$IntegrationID
 #if($Mode == "cleanup_keys")
- AND candidate.backend_submission_started_at IS NULL AND candidate.gateway_execution_state IN ('pending','processing')
+ AND candidate.gateway_job_kind='prompt' AND candidate.backend_submission_started_at IS NULL AND candidate.gateway_execution_state IN ('pending','processing')
 #else
- AND candidate.backend_submission_started_at IS NOT NULL AND candidate.gateway_execution_state IN ('processing','querying')
+ AND candidate.gateway_job_kind='prompt' AND candidate.backend_submission_started_at IS NOT NULL AND candidate.gateway_execution_state IN ('processing','querying')
 #end
 ${embed:source_scope.sql}
 GROUP BY i.id,i.slack_app_id,i.slack_workspace_id,candidate.slack_channel_id,candidate.slack_thread_root_message_id
@@ -81,6 +81,14 @@ WITH bot_deadlines AS (
  ${embed:source_scope.sql}
  ${embed:job_claim_sql:sql/query_eligibility.sql}
  UNION ALL
+ SELECT i.id AS integration_id,i.slack_app_id,i.slack_workspace_id,
+  candidate.slack_channel_id,candidate.slack_thread_root_message_id,'account' AS kind,
+  NULL AS candidate_at,NULL AS refresh_at
+ FROM integration i JOIN gateway_job candidate ON candidate.integration_id=i.id
+ WHERE i.active=1
+ ${embed:source_scope.sql}
+ ${embed:job_claim_sql:sql/account_eligibility.sql}
+ UNION ALL
  SELECT i.id,i.slack_app_id,i.slack_workspace_id,candidate.slack_channel_id,candidate.slack_thread_root_message_id,
   'outbound',m.slack_delivery_next_attempt_at,NULL
  FROM integration i JOIN integration owner ON owner.id=i.id OR (owner.active=0 AND owner.slack_app_id=i.slack_app_id AND owner.slack_workspace_id=i.slack_workspace_id)
@@ -103,7 +111,7 @@ WITH bot_deadlines AS (
    ELSE candidate.slack_progress_refresh_at END,candidate.slack_progress_refresh_at
  FROM integration i JOIN integration owner ON owner.id=i.id OR (owner.active=0 AND owner.slack_app_id=i.slack_app_id AND owner.slack_workspace_id=i.slack_workspace_id)
  JOIN gateway_job candidate ON candidate.integration_id=owner.id
- WHERE i.active=1 AND candidate.slack_progress_state='ready'
+ WHERE i.active=1 AND candidate.gateway_job_kind='prompt' AND candidate.slack_progress_state='ready'
   AND (owner.id=i.id OR candidate.gateway_execution_reason IN ('integration_changed','integration_removed') OR candidate.slack_progress_phase IN ('integration_changed','integration_removed'))
   AND (candidate.slack_progress_mode IN ('message','hybrid') OR candidate.slack_progress_message_id<>'')
  ${embed:source_scope.sql}

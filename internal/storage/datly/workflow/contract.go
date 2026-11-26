@@ -51,6 +51,7 @@ type Input struct {
 
 type Output struct {
 	UserSession          *authstate.Session
+	AccountSnapshot      *authstate.AccountSnapshot
 	LoginAttempt         *authstate.Attempt
 	AuthThread           *gateway.PhysicalThreadKey
 	Inserted             bool
@@ -67,6 +68,7 @@ type Output struct {
 	Snapshot             *storage.Status
 	NotBefore            time.Time
 	AffectedThreads      []gateway.PhysicalThreadKey
+	AccountWork          bool
 
 	// Invocation-local evidence is detached after the owning native transaction
 	// finishes. It never becomes part of the storage command's public output.

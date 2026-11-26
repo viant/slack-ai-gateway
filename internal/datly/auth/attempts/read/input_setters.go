@@ -13,6 +13,17 @@ func (input *Input) SetIntegrationID(value int) {
 	input.Has.IntegrationID = true
 }
 
+func (input *Input) SetMode(value string) {
+	if input == nil {
+		return
+	}
+	input.Mode = value
+	if input.Has == nil {
+		input.Has = &InputHas{}
+	}
+	input.Has.Mode = true
+}
+
 func (input *Input) SetID(value int) {
 	if input == nil {
 		return
@@ -33,6 +44,28 @@ func (input *Input) SetJobID(value int) {
 		input.Has = &InputHas{}
 	}
 	input.Has.JobID = true
+}
+
+func (input *Input) SetSessionID(value int) {
+	if input == nil {
+		return
+	}
+	input.SessionID = value
+	if input.Has == nil {
+		input.Has = &InputHas{}
+	}
+	input.Has.SessionID = true
+}
+
+func (input *Input) SetSessionRevision(value int) {
+	if input == nil {
+		return
+	}
+	input.SessionRevision = value
+	if input.Has == nil {
+		input.Has = &InputHas{}
+	}
+	input.Has.SessionRevision = true
 }
 
 func (input *Input) SetTicketHash(value string) {

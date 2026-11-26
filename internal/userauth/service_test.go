@@ -21,18 +21,25 @@ import (
 )
 
 type memoryStore struct {
-	mu           sync.Mutex
-	sessions     map[string]*authstate.Session
-	attempts     map[int64]*authstate.Attempt
-	requests     []authstate.RequireRequest
-	next         int64
-	reads, marks int
-	now          func() time.Time
-	finishHook   func()
+	mu             sync.Mutex
+	sessions       map[string]*authstate.Session
+	attempts       map[int64]*authstate.Attempt
+	requests       []authstate.RequireRequest
+	next           int64
+	reads, marks   int
+	now            func() time.Time
+	finishHook     func()
+	accountUsers   map[int64]string
+	accountResults map[int64]string
+	signOutErr     error
+	submittedJobs  map[int64]bool
+	terminalJobs   map[int64]bool
+	promptResults  map[int64]string
+	promptReasons  map[int64]string
 }
 
 func newMemoryStore() *memoryStore {
-	return &memoryStore{sessions: map[string]*authstate.Session{}, attempts: map[int64]*authstate.Attempt{}, now: time.Now}
+	return &memoryStore{sessions: map[string]*authstate.Session{}, attempts: map[int64]*authstate.Attempt{}, now: time.Now, accountUsers: map[int64]string{}, accountResults: map[int64]string{}, submittedJobs: map[int64]bool{}, terminalJobs: map[int64]bool{}, promptResults: map[int64]string{}, promptReasons: map[int64]string{}}
 }
 func cloneSession(row *authstate.Session) *authstate.Session {
 	if row == nil {
@@ -55,35 +62,108 @@ func (m *memoryStore) UserSession(_ context.Context, user string) (*authstate.Se
 	m.reads++
 	return cloneSession(m.sessions[user]), nil
 }
-func (m *memoryStore) RequireUserAuth(_ context.Context, req authstate.RequireRequest) (*authstate.Attempt, error) {
+func (m *memoryStore) AccountSnapshot(_ context.Context, user string) (*authstate.AccountSnapshot, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.reads++
+	row := m.sessions[user]
+	result := &authstate.AccountSnapshot{Session: cloneSession(row)}
+	if row == nil || usableAccount(row) {
+		return result, nil
+	}
+	var latest *authstate.Attempt
+	for _, a := range m.attempts {
+		if a.SessionID == row.ID && a.SessionRevision == row.Revision && (latest == nil || a.ID > latest.ID) {
+			latest = a
+		}
+	}
+	if latest != nil {
+		result.Attempt = &authstate.LoginStatus{State: latest.State, ExpiresAt: latest.ExpiresAt}
+	}
+	return result, nil
+}
+func (m *memoryStore) RequireUserAuth(_ context.Context, req authstate.RequireRequest) (*authstate.RequireResult, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.requests = append(m.requests, req)
-	if req.TicketHash == "" {
-		return nil, nil
-	}
-	for _, a := range m.attempts {
-		if a.JobID == req.JobID {
+	row := m.sessions[req.SlackUserID]
+	control := m.accountUsers[req.JobID] != ""
+	submitted := m.submittedJobs[req.JobID]
+	if control {
+		if _, done := m.accountResults[req.JobID]; done {
 			return nil, nil
 		}
+	} else if m.terminalJobs[req.JobID] {
+		return nil, nil
 	}
-	row := m.sessions[req.SlackUserID]
+	if usableAccount(row) && (control || req.Reason == "" || req.Reason == "authentication_required") {
+		if control {
+			m.accountResults[req.JobID] = fmt.Sprintf("You are already signed in as %s. To sign in again, use !account logout followed by !account login.", row.PrincipalID)
+		} else if !submitted {
+			m.terminalJobs[req.JobID] = true
+			m.promptReasons[req.JobID] = "authentication_completed"
+			m.promptResults[req.JobID] = "Sign-in has completed. Your question was not submitted. Send it again."
+		} else if m.promptReasons[req.JobID] == "authentication_required" || m.promptReasons[req.JobID] == "authentication_unavailable" {
+			m.promptReasons[req.JobID] = ""
+		}
+		return &authstate.RequireResult{Session: cloneSession(row)}, nil
+	}
+	if req.ExpectedRevision != nil && (row == nil && *req.ExpectedRevision != 0 || row != nil && row.Revision != *req.ExpectedRevision) {
+		return nil, authstate.ErrInvalidAttempt
+	}
+	if req.TicketHash == "" {
+		if !control {
+			m.promptResults[req.JobID], m.promptReasons[req.JobID] = req.NoticeText, req.Reason
+			m.terminalJobs[req.JobID] = !submitted
+		}
+		return nil, nil
+	}
+	if !control && submitted {
+		if row != nil && row.State == "signed_out" {
+			m.promptResults[req.JobID] = "You are signed out of the gateway. Use !account login to check requests already submitted. They may still finish."
+			m.promptReasons[req.JobID] = "authentication_required"
+			return nil, nil
+		}
+		for _, a := range m.attempts {
+			if row != nil && a.SessionID == row.ID && a.SessionRevision == row.Revision && a.ExpiresAt.After(m.now()) && (a.State == "pending" || a.State == "starting" || a.State == "redirected" || a.State == "exchanging") {
+				m.promptReasons[req.JobID] = "authentication_required"
+				return nil, nil
+			}
+		}
+	}
 	if row == nil {
 		m.next++
 		row = &authstate.Session{ID: m.next, IntegrationID: 7, SlackUserID: req.SlackUserID, State: "required", Revision: 1}
 		m.sessions[req.SlackUserID] = row
+	} else if control || !submitted {
+		row.Revision++
+	}
+	if control || !submitted {
+		for _, a := range m.attempts {
+			if a.SessionID == row.ID && (a.State == "pending" || a.State == "starting" || a.State == "redirected" || a.State == "exchanging") {
+				a.State = "failed"
+			}
+		}
 	}
 	m.next++
 	a := &authstate.Attempt{ID: m.next, SessionID: row.ID, JobID: req.JobID, SessionRevision: row.Revision, TicketHash: req.TicketHash, State: "pending", ExpiresAt: req.ExpiresAt, Session: cloneSession(row)}
 	m.attempts[a.ID] = a
-	return cloneAttempt(a), nil
+	if control {
+		m.accountResults[req.JobID] = req.NoticeText
+	} else {
+		m.promptResults[req.JobID], m.promptReasons[req.JobID] = req.NoticeText, "authentication_required"
+		m.terminalJobs[req.JobID] = !submitted
+	}
+	return &authstate.RequireResult{Session: cloneSession(row), Attempt: cloneAttempt(a)}, nil
 }
 func (m *memoryStore) LoginAttempt(_ context.Context, selector authstate.Selector) (*authstate.Attempt, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	for _, a := range m.attempts {
 		if selector.TicketHash != "" && selector.TicketHash == a.TicketHash || selector.StateHash != "" && selector.StateHash == a.StateHash {
-			return cloneAttempt(a), nil
+			result := cloneAttempt(a)
+			result.Session = cloneSession(m.sessions[a.Session.SlackUserID])
+			return result, nil
 		}
 	}
 	return nil, nil
@@ -91,6 +171,9 @@ func (m *memoryStore) LoginAttempt(_ context.Context, selector authstate.Selecto
 func (m *memoryStore) valid(id int64, state string) (*authstate.Attempt, error) {
 	a := m.attempts[id]
 	if a == nil || a.State != state || !a.ExpiresAt.After(m.now()) {
+		return nil, authstate.ErrInvalidAttempt
+	}
+	if row := m.sessions[a.Session.SlackUserID]; row == nil || row.Revision != a.SessionRevision {
 		return nil, authstate.ErrInvalidAttempt
 	}
 	return a, nil
@@ -174,11 +257,55 @@ func (m *memoryStore) MarkSessionRequired(_ context.Context, id, revision int64)
 	for _, row := range m.sessions {
 		if row.ID == id && row.Revision == revision {
 			row.State = "required"
+			row.SessionValue = ""
 			row.Revision++
 			m.marks++
 		}
 	}
 	return nil
+}
+
+func (m *memoryStore) FinishAccount(_ context.Context, id int64, text string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if _, done := m.accountResults[id]; !done {
+		m.accountResults[id] = text
+	}
+	return nil
+}
+
+func (m *memoryStore) SignOut(_ context.Context, id int64) (*authstate.Session, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.signOutErr != nil {
+		return nil, m.signOutErr
+	}
+	user := m.accountUsers[id]
+	if user == "" {
+		return nil, gateway.ErrConflict
+	}
+	if _, done := m.accountResults[id]; done {
+		return cloneSession(m.sessions[user]), nil
+	}
+	row := m.sessions[user]
+	if row == nil {
+		m.next++
+		row = &authstate.Session{ID: m.next, IntegrationID: 7, SlackUserID: user}
+		m.sessions[user] = row
+	}
+	changed := row.State != "signed_out" || row.SessionValue != ""
+	for _, attempt := range m.attempts {
+		if attempt.SessionID == row.ID && (attempt.State == "pending" || attempt.State == "starting" || attempt.State == "redirected" || attempt.State == "exchanging") {
+			attempt.State = "failed"
+			changed = true
+		}
+	}
+	row.State, row.SessionValue = "signed_out", ""
+	if changed {
+		row.Revision++
+	}
+	m.accountResults[id] = "Signed out of the gateway. Requests already submitted may still finish."
+	return cloneSession(row), nil
 }
 
 type coreFixture struct {
@@ -332,6 +459,7 @@ func TestLoginNoticeLinkPreservesTicketAndSubmissionGuidance(t *testing.T) {
 			job := &gateway.GatewayJob{ID: 1, Message: gateway.Message{AuthorID: "alice"}}
 			if submitted {
 				job.BackendSubmissionStartedAt = time.Now()
+				store.submittedJobs[job.ID] = true
 			}
 			if err := service.RequireLogin(context.Background(), job); err != nil {
 				t.Fatal(err)
@@ -363,7 +491,11 @@ func beginFlow(t *testing.T, s *Service, store *memoryStore, user string, jobID 
 	store.mu.Lock()
 	notice := store.requests[len(store.requests)-1].NoticeText
 	store.mu.Unlock()
-	link := signInURL(t, notice)
+	return openFlow(t, s, signInURL(t, notice))
+}
+
+func openFlow(t *testing.T, s *Service, link string) *browserFlow {
+	t.Helper()
 	u, err := url.Parse(link)
 	if err != nil {
 		t.Fatal(err)
@@ -493,6 +625,7 @@ func TestNativeSessionIDPersistsAndRestoresWithoutEncoding(t *testing.T) {
 			flow := beginFlow(t, service, store, "alice", 1)
 			core.mu.Lock()
 			core.states[flow.state] = id
+			core.sharedSubject = true // Credential values and account labels are independent.
 			core.mu.Unlock()
 			response := flow.callback(t, flow.state, "code-"+flow.state)
 			if response.Code != http.StatusOK {
@@ -508,8 +641,8 @@ func TestNativeSessionIDPersistsAndRestoresWithoutEncoding(t *testing.T) {
 				t.Fatal("native session ID changed during persistence")
 			}
 			restarted := testService(t, store, core)
-			principal, err := restarted.Resolve(context.Background(), "alice", id)
-			if err != nil || principal != id {
+			principal, err := restarted.Resolve(context.Background(), "alice", "same-backend-user")
+			if err != nil || principal != "same-backend-user" {
 				t.Fatalf("native restore principal = %q, error = %v", principal, err)
 			}
 			core.mu.Lock()
@@ -676,8 +809,8 @@ func TestAttachClassificationPreservesUncertainCredentials(t *testing.T) {
 			if (status == 401 || status == 404) != (store.marks == 1) {
 				t.Fatalf("marks=%d status=%d", store.marks, status)
 			}
-			if store.sessions["alice"].SessionValue == "" {
-				t.Fatal("credential deleted")
+			if (store.sessions["alice"].SessionValue == "") != (status == 401 || status == 404) {
+				t.Fatal("confirmed expiry and uncertain availability did not preserve their distinct credential dispositions")
 			}
 		})
 	}
@@ -725,6 +858,7 @@ func TestUnavailableDoesNotCreateLoginAttempt(t *testing.T) {
 	store := newMemoryStore()
 	core := newCoreFixture(t)
 	s := testService(t, store, core)
+	store.submittedJobs[1] = true
 	if err := s.Unavailable(context.Background(), &gateway.GatewayJob{ID: 1, Message: gateway.Message{AuthorID: "alice"}, BackendSubmissionStartedAt: time.Now()}); err != nil {
 		t.Fatal(err)
 	}
@@ -773,6 +907,9 @@ func TestLoginStoresOptionalOriginalSlackProfile(t *testing.T) {
 			}
 			// A later successful login can clear an unavailable/empty label.
 			directory.name, directory.err = "", nil
+			if err := service.Account(context.Background(), accountJob(store, 3, "alice", gateway.JobAccountLogout)); err != nil {
+				t.Fatal(err)
+			}
 			second := beginFlow(t, service, store, "alice", 2)
 			if second.callback(t, second.state, "code-"+second.state).Code != http.StatusOK {
 				t.Fatal("second login failed")
@@ -972,6 +1109,9 @@ func TestOldClientCannotSendAfterDifferentAccountLogin(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if err := s.Account(context.Background(), accountJob(store, 3, "alice", gateway.JobAccountLogout)); err != nil {
+		t.Fatal(err)
+	}
 	second := beginFlow(t, s, store, "alice", 2)
 	if second.callback(t, second.state, "code-"+second.state).Code != 200 {
 		t.Fatal("second login failed")
@@ -994,19 +1134,22 @@ func TestStaleCallbackDoesNotRetireSuccessfulLogin(t *testing.T) {
 	store := newMemoryStore()
 	core := newCoreFixture(t)
 	s := testService(t, store, core)
-	first := beginFlow(t, s, store, "alice", 1)
-	stale := beginFlow(t, s, store, "alice", 2)
+	stale := beginFlow(t, s, store, "alice", 1)
+	if err := s.Account(context.Background(), accountJob(store, 2, "alice", gateway.JobAccountLogin)); err != nil {
+		t.Fatal(err)
+	}
+	first := openFlow(t, s, signInURL(t, accountResult(store, 2)))
 	if w := first.callback(t, first.state, "code-"+first.state); w.Code != 200 {
 		t.Fatalf("winning callback=%d", w.Code)
 	}
-	winner, err := s.ForIdentity(context.Background(), gateway.ExecutionIdentity{SlackUserID: "alice", PrincipalID: "sid-1"})
+	winner, err := s.ForIdentity(context.Background(), gateway.ExecutionIdentity{SlackUserID: "alice", PrincipalID: "sid-2"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if w := stale.callback(t, stale.state, "code-"+stale.state); w.Code != 400 {
 		t.Fatalf("stale callback=%d", w.Code)
 	}
-	if principal, err := s.Resolve(context.Background(), "alice", "sid-1"); err != nil || principal != "sid-1" {
+	if principal, err := s.Resolve(context.Background(), "alice", "sid-2"); err != nil || principal != "sid-2" {
 		t.Fatalf("winner no longer ready: %q %v", principal, err)
 	}
 	if _, err := winner.CreateConversation(context.Background(), "steward"); err != nil {
@@ -1015,7 +1158,7 @@ func TestStaleCallbackDoesNotRetireSuccessfulLogin(t *testing.T) {
 	store.mu.Lock()
 	row := cloneSession(store.sessions["alice"])
 	store.mu.Unlock()
-	if row.PrincipalID != "sid-1" || row.Revision != 2 {
+	if row.PrincipalID != "sid-2" || row.Revision != 3 {
 		t.Fatal("stale callback overwrote winning durable session")
 	}
 }
@@ -1060,7 +1203,7 @@ func TestConfirmationNamesOriginalSlackAccountAndEscapesIt(t *testing.T) {
 	}
 }
 
-func TestBoundCancellationFailsAttemptWithoutRetiringReadySession(t *testing.T) {
+func TestBoundCancellationFailsAttemptWithoutChangingSignedOutSession(t *testing.T) {
 	for _, test := range []struct {
 		name  string
 		query url.Values
@@ -1079,6 +1222,9 @@ func TestBoundCancellationFailsAttemptWithoutRetiringReadySession(t *testing.T) 
 			}
 			client, err := s.ForIdentity(context.Background(), gateway.ExecutionIdentity{SlackUserID: "alice", PrincipalID: "sid-1"})
 			if err != nil {
+				t.Fatal(err)
+			}
+			if err := s.Account(context.Background(), accountJob(store, 3, "alice", gateway.JobAccountLogout)); err != nil {
 				t.Fatal(err)
 			}
 			flow := beginFlow(t, s, store, "alice", 2)
@@ -1109,7 +1255,7 @@ func TestBoundCancellationFailsAttemptWithoutRetiringReadySession(t *testing.T) 
 			}
 			after, err := store.UserSession(context.Background(), "alice")
 			if err != nil || after.Revision != before.Revision || after.PrincipalID != before.PrincipalID || after.SessionValue != before.SessionValue || after.State != before.State {
-				t.Fatal("cancellation changed ready credential")
+				t.Fatal("cancellation changed the signed-out account")
 			}
 			core.mu.Lock()
 			calls := core.complete
@@ -1117,8 +1263,8 @@ func TestBoundCancellationFailsAttemptWithoutRetiringReadySession(t *testing.T) 
 			if calls != 1 {
 				t.Fatal("cancellation reached native token exchange")
 			}
-			if _, err = client.CreateConversation(context.Background(), "steward"); err != nil {
-				t.Fatalf("cancellation fenced ready client: %v", err)
+			if _, err = client.CreateConversation(context.Background(), "steward"); !errors.Is(err, gateway.ErrUserAuthenticationRequired) && !errors.Is(err, gateway.ErrUserAuthenticationUnavailable) {
+				t.Fatalf("logout left the old client usable: %v", err)
 			}
 			if w = flow.callback(t, flow.state, "code-"+flow.state); w.Code != http.StatusBadRequest {
 				t.Fatalf("cancelled callback replay=%d", w.Code)

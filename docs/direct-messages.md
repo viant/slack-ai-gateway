@@ -89,6 +89,21 @@ no need to configure an empty selected-channel list just to turn channels off.
 
 ## Conversation behavior
 
+With individual sign-in, send `!account login`, `!account logout`, or
+`!account status` to manage the gateway account connection. These local commands
+do not start or continue a backend conversation and work in an existing DM
+thread even when it belongs to another backend account. See
+[account commands and recovery](user-auth.md#account-commands-in-direct-messages).
+When sign-in is needed, each distinct question not yet submitted to Agently
+creates a fresh ten-minute link, including after `!account logout`. It replaces
+all earlier unfinished attempts across threads, including an open IdP flow.
+`!account login` also explicitly replaces an unfinished attempt. Only the latest
+generated invitation works; retries of the same event do not replace it.
+A verified session is preserved, and temporary verification failures do not
+force sign-in. Status reports the account or current sign-in step and remaining
+validity. Observation of submitted work does not keep replacing invitations in
+the background.
+
 Users can send a normal DM with or without mentioning the bot. Each new top-level
 DM starts a separate backend conversation; replies in its known thread continue
 that conversation. Different top-level messages do not implicitly share history.

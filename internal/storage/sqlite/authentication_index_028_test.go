@@ -2,10 +2,13 @@ package sqlite
 
 import (
 	"context"
+	"fmt"
+	"net/http/httptest"
 	"reflect"
 	"strings"
 	"testing"
 
+	requestprovider "github.com/viant/bindly/provider/request"
 	"github.com/viant/datly/bootstrap/connector"
 	dexec "github.com/viant/datly/exec"
 	"github.com/viant/datly/spec"
@@ -15,14 +18,14 @@ import (
 	"github.com/viant/slack-ai-gateway/internal/storetest"
 )
 
-func TestAuthentication028LatestAttemptUsesJobIndex(t *testing.T) {
+func TestAuthentication031LatestAttemptUsesSessionIndex(t *testing.T) {
 	ctx := context.Background()
 	s := fixture(t).Store.(*scopedFixture)
 	db := fixtureDB(t, s)
 	var columns string
-	storetest.Must(t, db.QueryRowContext(ctx, "SELECT GROUP_CONCAT(name, ',') FROM (SELECT name FROM pragma_index_info(?) ORDER BY seqno)", "backend_login_attempt_job").Scan(&columns))
-	if columns != "job_id,id" {
-		t.Fatalf("authentication job index columns=%s, want job_id,id", columns)
+	storetest.Must(t, db.QueryRowContext(ctx, "SELECT GROUP_CONCAT(name, ',') FROM (SELECT name FROM pragma_index_info(?) ORDER BY seqno)", "backend_login_attempt_session").Scan(&columns))
+	if columns != "backend_user_session_id,session_revision,id" {
+		t.Fatalf("authentication session index columns=%s", columns)
 	}
 	server, err := standalone.New(ctx, standalone.Options{
 		RequireLinked: true,
@@ -36,17 +39,17 @@ func TestAuthentication028LatestAttemptUsesJobIndex(t *testing.T) {
 	storetest.Must(t, err)
 	t.Cleanup(func() { storetest.Must(t, server.Shutdown(context.Background())) })
 	storetest.Must(t, server.Reload(ctx, 1))
-	input := &attempts.Input{}
-	input.SetIntegrationID(int(s.id))
-	input.SetJobID(7)
-	// Prepare through the real generated reader and its native predicate
-	// binding. The regression never duplicates or edits production query SQL.
+	// Selector-aware preparation uses fresh native request binding, exactly as
+	// the pinned runtime's selector-companion preparation tests require.
+	request, err := requestprovider.New(httptest.NewRequest("GET", fmt.Sprintf("/internal/gateway/auth/attempts?IntegrationID=%d&SessionID=7&SessionRevision=0&limit=1", s.id), nil))
+	storetest.Must(t, err)
+	defer request.Close()
 	value, err := server.InvokeComponent(ctx, dexec.ComponentRequest{
 		Target: dexec.ComponentTarget{
 			Component: spec.Key{Kind: spec.KindComponent, Scope: reflect.TypeFor[attempts.ReaderComponent]().PkgPath(), Name: "reader"},
 			Route:     spec.RouteRef{Method: "GET", Path: "/internal/gateway/auth/attempts"},
 		},
-		Input: input, PrepareQuery: true,
+		Providers: request.Providers(), PrepareQuery: true,
 	})
 	storetest.Must(t, err)
 	query, ok := value.(*dexec.PreparedQuery)
@@ -62,7 +65,7 @@ func TestAuthentication028LatestAttemptUsesJobIndex(t *testing.T) {
 		var detail string
 		storetest.Must(t, rows.Scan(&id, &parent, &unused, &detail))
 		t.Log(detail)
-		if strings.Contains(detail, "SEARCH r USING INDEX backend_login_attempt_job") && strings.Contains(detail, "job_id=?") {
+		if strings.Contains(detail, "SEARCH r USING INDEX backend_login_attempt_session") && strings.Contains(detail, "backend_user_session_id=?") && strings.Contains(detail, "session_revision=?") {
 			indexed = true
 		}
 		if strings.Contains(strings.ToUpper(detail), "TEMP B-TREE") {
@@ -71,6 +74,6 @@ func TestAuthentication028LatestAttemptUsesJobIndex(t *testing.T) {
 	}
 	storetest.Must(t, rows.Err())
 	if !indexed {
-		t.Fatal("latest authentication attempt did not use its job index")
+		t.Fatal("latest authentication attempt did not use its user-session revision index")
 	}
 }

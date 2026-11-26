@@ -28,6 +28,9 @@ func (p statusProjection) phase(now time.Time) (string, bool) {
 	if gateway.IntegrationTermination(p.reason) {
 		return p.reason, true
 	}
+	if p.reason == "authentication_completed" && p.jobState == "completed" && p.outcome == "not_submitted" && !p.Submitted {
+		return "authentication_completed", true
+	}
 	if p.reason == "authentication_required" || p.reason == "authentication_unavailable" {
 		return p.reason, p.jobState == "completed"
 	}
@@ -101,6 +104,9 @@ func (e *execution) recordObservation(ctx context.Context, in *Input, _ *Output)
 	}
 	if len(rows) == 0 {
 		return nil
+	}
+	if accountJob(rows[0]) {
+		return gateway.ErrConflict
 	}
 	if gateway.ConversationClosed(rows[0].GatewayExecutionReason) {
 		return nil

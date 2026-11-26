@@ -17,7 +17,6 @@ import (
 	"github.com/viant/datly/standalone/config"
 	write "github.com/viant/slack-ai-gateway/internal/datly/write"
 	"github.com/viant/slack-ai-gateway/internal/storetest"
-	"github.com/viant/slack-ai-gateway/migrations"
 	"github.com/viant/xdatly/handler"
 )
 
@@ -145,10 +144,7 @@ func validationPilot(t *testing.T, ctx context.Context, driver string) (*standal
 	must(t, err)
 	t.Cleanup(func() { must(t, db.Close()) })
 	if driver == "sqlite" {
-		schema, err := migrations.SQLite.ReadFile("sqlite/001_initial.sql")
-		must(t, err)
-		_, err = db.ExecContext(ctx, string(schema))
-		must(t, err)
+		applyPilotSQLiteSchema(t, ctx, db)
 	}
 	seedPilotTopology(t, db)
 	server, err := standalone.New(ctx, standalone.Options{Config: &config.Config{BaseDir: t.TempDir(), Connector: "slack", Connectors: []connector.Config{{Name: "slack", Driver: driver, DSN: dsn, MaxOpenConns: connections, MaxIdleConns: connections}}, GoBootstrap: &config.Packages{LinkedOnly: true, Packages: []string{"github.com/viant/slack-ai-gateway/internal/datly/...", "github.com/viant/slack-ai-gateway/internal/storage/datly/pilot"}}}, RequireLinked: true, Holders: []any{&write.WriterComponent{}, &PilotComponent{}}})

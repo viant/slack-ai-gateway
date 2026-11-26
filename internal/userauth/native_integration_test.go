@@ -160,7 +160,6 @@ func TestIndividualLoginThroughNativeCoreAndDurableGatewayRestart(t *testing.T) 
 	}
 	service := makeService()
 	current.Store(service)
-	confirmationPattern := regexp.MustCompile(`name="confirmation" value="([^"]+)"`)
 	signInPattern := regexp.MustCompile(`\[Sign in to Viant Steward\]\((https?://[^)\s]+)\)`)
 	for index, subject := range []string{"alice", "bob"} {
 		user := "U_" + subject
@@ -192,48 +191,11 @@ func TestIndividualLoginThroughNativeCoreAndDurableGatewayRestart(t *testing.T) 
 			t.Fatal("missing labelled sign-in link")
 		}
 		link := linkMatch[1]
-		jar, _ := cookiejar.New(nil)
-		browser := &http.Client{Jar: jar, Timeout: 5 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-		res, err := browser.Get(link)
-		storetest.Must(t, err)
-		body, _ := io.ReadAll(res.Body)
-		_ = res.Body.Close()
-		match := confirmationPattern.FindSubmatch(body)
-		if res.StatusCode != 200 || len(match) != 2 {
-			t.Fatal("missing browser confirmation")
-		}
+		browser, authorize := nativeBeginLogin032(t, web.URL, service.BasePath(), link)
 		if createCalls.Load() != 0 {
 			t.Fatal("unsigned-in prompt reached the backend")
 		}
-		u, _ := url.Parse(link)
-		form := url.Values{"ticket": {u.Query().Get("ticket")}, "confirmation": {string(match[1])}}
-		req, _ := http.NewRequest(http.MethodPost, web.URL+service.BasePath()+"/begin", strings.NewReader(form.Encode()))
-		req.Header.Set("Origin", web.URL)
-		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-		res, err = browser.Do(req)
-		storetest.Must(t, err)
-		_ = res.Body.Close()
-		if res.StatusCode != 303 {
-			t.Fatalf("begin status %d", res.StatusCode)
-		}
-		authorize, _ := url.Parse(res.Header.Get("Location"))
-		q := authorize.Query()
-		q.Set("login_hint", subject)
-		authorize.RawQuery = q.Encode()
-		res, err = browser.Get(authorize.String())
-		storetest.Must(t, err)
-		_ = res.Body.Close()
-		if res.StatusCode != 302 {
-			t.Fatal("IdP did not issue authorization code")
-		}
-		callback := res.Header.Get("Location")
-		res, err = browser.Get(callback)
-		storetest.Must(t, err)
-		body, _ = io.ReadAll(res.Body)
-		_ = res.Body.Close()
-		if res.StatusCode != 200 {
-			t.Fatalf("native sign-in failed: status=%d page=%s", res.StatusCode, body)
-		}
+		nativeCompleteLogin032(t, browser, authorize, subject, http.StatusOK)
 		actual, err := service.Resolve(ctx, user, subject)
 		storetest.Must(t, err)
 		if actual != subject {
@@ -273,10 +235,213 @@ func TestIndividualLoginThroughNativeCoreAndDurableGatewayRestart(t *testing.T) 
 	if createCalls.Load() != 2 {
 		t.Fatal("unexpected number of explicit backend calls")
 	}
+	// Real durable account controls share the native session workflow and
+	// outbox, while logout only removes the gateway's account link.
+	oldRow, err := scope.UserSession(ctx, "U_alice")
+	storetest.Must(t, err)
+	oldClient, err := service.ForIdentity(ctx, gateway.ExecutionIdentity{PrincipalID: "alice", SlackUserID: "U_alice"})
+	storetest.Must(t, err)
+	runControl := func(event string, kind gateway.JobKind) *gateway.GatewayJob {
+		t.Helper()
+		text := map[gateway.JobKind]string{gateway.JobAccountStatus: "!account status", gateway.JobAccountLogout: "!account logout", gateway.JobAccountLogin: "!account login"}[kind]
+		message := gateway.Message{ThreadKey: gateway.ThreadKey{WorkspaceID: "T", ChannelID: "D_alice", RootTS: event}, AppID: "A", EventID: event, AuthorID: "U_alice", MessageTS: event, Surface: gateway.SurfaceDirectMessage, JobKind: kind, Text: text}
+		_, err := scope.Enqueue(ctx, message)
+		storetest.Must(t, err)
+		job, err := scope.(gateway.AccountStore).ClaimAccountJob(ctx)
+		storetest.Must(t, err)
+		if job == nil {
+			t.Fatal("missing native account control")
+		}
+		storetest.Must(t, service.Account(ctx, job))
+		return job
+	}
+	runQuestion := func(event string) *gateway.GatewayJob {
+		t.Helper()
+		message := gateway.Message{ThreadKey: gateway.ThreadKey{WorkspaceID: "T", ChannelID: "D_alice", RootTS: event}, AppID: "A", EventID: event, AuthorID: "U_alice", MessageTS: event, Surface: gateway.SurfaceDirectMessage, JobKind: gateway.JobPrompt, Text: "hello", StatusMode: gateway.StatusHybrid}
+		inserted, err := scope.Enqueue(ctx, message)
+		storetest.Must(t, err)
+		if !inserted {
+			t.Fatal("new ordinary question was not accepted")
+		}
+		job, err := scope.ClaimJob(ctx)
+		storetest.Must(t, err)
+		if job == nil || job.EventID != event {
+			t.Fatal("ordinary question was not claimed")
+		}
+		if _, err = service.Resolve(ctx, "U_alice", ""); !errors.Is(err, gateway.ErrUserAuthenticationRequired) {
+			t.Fatalf("unlinked user did not require sign-in: %v", err)
+		}
+		storetest.Must(t, service.RequireLogin(ctx, job))
+		return job
+	}
+	control := func(event string, kind gateway.JobKind) *gateway.SlackOutgoingMessage {
+		t.Helper()
+		job := runControl(event, kind)
+		notice, err := scope.ClaimDelivery(ctx)
+		storetest.Must(t, err)
+		if notice == nil || notice.JobID != job.ID {
+			t.Fatal("missing native account result")
+		}
+		storetest.Must(t, scope.Delivered(ctx, notice.ID, "delivered-"+event))
+		return notice
+	}
+	if notice := control("account-status", gateway.JobAccountStatus); !strings.Contains(notice.Text, "signed in as alice") {
+		t.Fatal("status did not verify the native subject")
+	}
+	if notice := control("account-logout", gateway.JobAccountLogout); !strings.Contains(notice.Text, "Signed out of the gateway") {
+		t.Fatal("missing local logout explanation")
+	}
+	row, err := scope.UserSession(ctx, "U_alice")
+	storetest.Must(t, err)
+	if row.State != "signed_out" || row.SessionValue != "" || row.Revision <= oldRow.Revision {
+		t.Fatal("native logout did not clear and advance the durable account link")
+	}
+	if _, err := oldClient.CreateConversation(ctx, "steward"); !errors.Is(err, gateway.ErrUserAuthenticationRequired) && !errors.Is(err, gateway.ErrUserAuthenticationUnavailable) {
+		t.Fatalf("old native execution client remained usable: %v", err)
+	}
+	// No native logout endpoint was invoked: the backend session remains
+	// independently attachable, as required by gateway-only sign-out.
+	_, err = broker.Attach(ctx, oldRow.SessionValue, "alice")
+	storetest.Must(t, err)
+	if principal, err := service.Resolve(ctx, "U_bob", "bob"); err != nil || principal != "bob" {
+		t.Fatal("another user's account changed during logout")
+	}
+	service = makeService()
+	current.Store(service)
+	if _, err := service.Resolve(ctx, "U_alice", "alice"); !errors.Is(err, gateway.ErrUserAuthenticationRequired) {
+		t.Fatalf("service restart restored an explicitly unlinked credential: %v", err)
+	}
+	firstJob := runQuestion("question-after-logout")
+	first, err := scope.ClaimDelivery(ctx)
+	storetest.Must(t, err)
+	if first == nil || first.JobID != firstJob.ID {
+		t.Fatal("ordinary question after logout did not create a durable sign-in notice")
+	}
+	storetest.Must(t, scope.Delivered(ctx, first.ID, "first-automatic-invitation"))
+	firstMatch := signInPattern.FindStringSubmatch(first.Text)
+	if first.Format != gateway.ReplyMarkdown || len(firstMatch) != 2 {
+		t.Fatal("ordinary question after logout did not create a new durable invitation")
+	}
+	if notice := control("account-pending-status", gateway.JobAccountStatus); !strings.Contains(notice.Text, "Sign-in link") || !strings.Contains(notice.Text, "remaining") {
+		t.Fatalf("pending native invitation not reflected in status: %s", notice.Text)
+	}
+	// Start the old browser flow, then replace it with another ordinary question.
+	oldBrowser, oldAuthorize := nativeBeginLogin032(t, web.URL, service.BasePath(), firstMatch[1])
+	if notice := control("account-browser-status", gateway.JobAccountStatus); !strings.Contains(notice.Text, "in progress") || !strings.Contains(notice.Text, "remaining") {
+		t.Fatalf("native redirected attempt not reflected in status: %s", notice.Text)
+	}
+	// Leave the new link in the outbox, before any Slack send is attempted.
+	secondJob := runQuestion("question-replaces-started-login")
+	body := nativeCompleteLogin032(t, oldBrowser, oldAuthorize, "alice", http.StatusBadRequest)
+	if !strings.Contains(body, "!account login") || strings.Contains(body, "!account logout") {
+		t.Fatalf("stale native callback did not offer direct login recovery: %s", body)
+	}
+	row, err = scope.UserSession(ctx, "U_alice")
+	storetest.Must(t, err)
+	if row.State != "signed_out" || row.SessionValue != "" {
+		t.Fatal("replaced browser callback restored the old credential")
+	}
+	// The fresh invitation, pending outbox notice and status survive a full
+	// gateway-store restart after commit and before sending the link to Slack.
+	storetest.Must(t, root.Close())
+	root = open()
+	scope = root.Scope(identities[0].ID)
+	storetest.Must(t, scope.Recover(ctx))
+	service = makeService()
+	current.Store(service)
+	second, err := scope.ClaimDelivery(ctx)
+	storetest.Must(t, err)
+	if second == nil || second.JobID != secondJob.ID || second.Format != gateway.ReplyMarkdown {
+		t.Fatal("restart lost the committed replacement notice")
+	}
+	secondMatch := signInPattern.FindStringSubmatch(second.Text)
+	if len(secondMatch) != 2 || secondMatch[1] == firstMatch[1] {
+		t.Fatal("ordinary question did not replace the started flow with a fresh link")
+	}
+	storetest.Must(t, scope.Delivered(ctx, second.ID, "replacement-after-restart"))
+	if notice := control("account-pending-after-restart", gateway.JobAccountStatus); !strings.Contains(notice.Text, "Sign-in link") {
+		t.Fatalf("restart lost pending invitation: %s", notice.Text)
+	}
+	browser, authorize := nativeBeginLogin032(t, web.URL, service.BasePath(), secondMatch[1])
+	nativeCompleteLogin032(t, browser, authorize, "alice", http.StatusOK)
+	ready, err := scope.UserSession(ctx, "U_alice")
+	storetest.Must(t, err)
+	if ready.State != "ready" || ready.PrincipalID != "alice" || ready.SessionValue == "" {
+		t.Fatal("replacement invitation could not connect through native Core after restart")
+	}
+	if notice := control("account-login-preserves-ready", gateway.JobAccountLogin); !strings.Contains(notice.Text, "already signed in as alice") || notice.Format != gateway.ReplyPlain {
+		t.Fatalf("login did not preserve the verified native account: %s", notice.Text)
+	}
+	unchanged, err := scope.UserSession(ctx, "U_alice")
+	storetest.Must(t, err)
+	if unchanged.Revision != ready.Revision || unchanged.SessionValue != ready.SessionValue {
+		t.Fatal("login while connected changed the native credential")
+	}
+
+	if createCalls.Load() != 2 {
+		t.Fatal("sign-in controls or ordinary unauthenticated questions replayed a backend conversation")
+	}
 }
 
 type nativeLoginDirectory struct{ gateway.SlackDirectory }
 
 func (nativeLoginDirectory) User(_ context.Context, workspace, user string) (gateway.UserInfo, error) {
 	return gateway.UserInfo{WorkspaceID: workspace, ID: user, DisplayName: "Shared Slack Name"}, nil
+}
+
+// These helpers drive the real confirmation/PKCE/callback route, with a browser
+// cookie jar and the synthetic IdP defined by the native integration fixture.
+func nativeBeginLogin032(t *testing.T, base, path, link string) (*http.Client, *url.URL) {
+	t.Helper()
+	jar, _ := cookiejar.New(nil)
+	browser := &http.Client{Jar: jar, Timeout: 5 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	res, err := browser.Get(link)
+	storetest.Must(t, err)
+	body, err := io.ReadAll(res.Body)
+	_ = res.Body.Close()
+	storetest.Must(t, err)
+	match := regexp.MustCompile(`name="confirmation" value="([^"]+)"`).FindSubmatch(body)
+	if res.StatusCode != http.StatusOK || len(match) != 2 {
+		t.Fatalf("missing native browser confirmation: status=%d page=%s", res.StatusCode, body)
+	}
+	u, err := url.Parse(link)
+	storetest.Must(t, err)
+	form := url.Values{"ticket": {u.Query().Get("ticket")}, "confirmation": {string(match[1])}}
+	req, err := http.NewRequest(http.MethodPost, base+path+"/begin", strings.NewReader(form.Encode()))
+	storetest.Must(t, err)
+	req.Header.Set("Origin", base)
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	res, err = browser.Do(req)
+	storetest.Must(t, err)
+	body, err = io.ReadAll(res.Body)
+	_ = res.Body.Close()
+	storetest.Must(t, err)
+	if res.StatusCode != http.StatusSeeOther {
+		t.Fatalf("native begin: status=%d page=%s", res.StatusCode, body)
+	}
+	authorize, err := url.Parse(res.Header.Get("Location"))
+	storetest.Must(t, err)
+	return browser, authorize
+}
+
+func nativeCompleteLogin032(t *testing.T, browser *http.Client, authorize *url.URL, subject string, status int) string {
+	t.Helper()
+	q := authorize.Query()
+	q.Set("login_hint", subject)
+	authorize.RawQuery = q.Encode()
+	res, err := browser.Get(authorize.String())
+	storetest.Must(t, err)
+	_ = res.Body.Close()
+	if res.StatusCode != http.StatusFound {
+		t.Fatal("synthetic IdP did not issue an authorization code")
+	}
+	res, err = browser.Get(res.Header.Get("Location"))
+	storetest.Must(t, err)
+	body, err := io.ReadAll(res.Body)
+	_ = res.Body.Close()
+	storetest.Must(t, err)
+	if res.StatusCode != status {
+		t.Fatalf("native callback: status=%d want=%d page=%s", res.StatusCode, status, body)
+	}
+	return string(body)
 }
