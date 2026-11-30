@@ -27,6 +27,7 @@ type Broker interface {
 type Options struct {
 	IntegrationName string
 	IntegrationID   int64
+	DisplayName     string
 	PublicURL       string
 	WorkspaceID     string
 	Directory       gateway.SlackDirectory
@@ -103,6 +104,7 @@ func New(options Options) (*Service, error) {
 	if options.IntegrationName == "" || options.IntegrationName == "." || options.IntegrationName == ".." || options.IntegrationID <= 0 || options.Store == nil || options.Broker == nil {
 		return nil, errors.New("user authentication components are incomplete")
 	}
+	options.DisplayName = strings.TrimSpace(options.DisplayName)
 	return &Service{options: options, base: strings.TrimRight(u.String(), "/"), path: "/auth/agently/" + url.PathEscape(options.IntegrationName), now: time.Now,
 		cache: make(map[string]*cachedSession), flights: make(map[string]*loadFlight)}, nil
 }
@@ -159,7 +161,23 @@ func (s *Service) requireLogin(ctx context.Context, job *gateway.GatewayJob, exp
 		return err
 	}
 	link := s.base + s.path + "/start?ticket=" + url.QueryEscape(ticket)
-	signIn := "[Sign in to Viant Steward](" + link + ")"
+	label := "Sign in"
+	if s.options.DisplayName != "" {
+		label += " to " + s.options.DisplayName
+	}
+	// Markdown blocks preserve authored text. Escape ASCII punctuation so a
+	// configured name remains a literal link label, including brackets/HTML.
+	var escapedLabel strings.Builder
+	for _, r := range label {
+		if r == '\r' || r == '\n' {
+			r = ' '
+		}
+		if r >= '!' && r <= '/' || r >= ':' && r <= '@' || r >= '[' && r <= '`' || r >= '{' && r <= '~' {
+			escapedLabel.WriteByte('\\')
+		}
+		escapedLabel.WriteRune(r)
+	}
+	signIn := "[" + escapedLabel.String() + "](" + link + ")"
 	text := "Your question was not submitted. " + signIn + ", then send it again."
 	if !job.BackendSubmissionStartedAt.IsZero() {
 		text = signIn + " to check your existing request. Your question will not be submitted again."
@@ -209,11 +227,19 @@ func (s *Service) Unavailable(ctx context.Context, job *gateway.GatewayJob) erro
 	if job == nil || job.ID <= 0 || job.AuthorID == "" {
 		return gateway.ErrDenied
 	}
-	text := "Authentication to Viant Steward is temporarily unavailable. Your question was not submitted. Please try again later."
-	if !job.BackendSubmissionStartedAt.IsZero() {
-		text = "Authentication to Viant Steward is temporarily unavailable. We will check your existing request; your question will not be submitted again."
+	authentication := "Authentication"
+	if s.options.DisplayName != "" {
+		authentication += " to " + s.options.DisplayName
 	}
-	_, err := s.options.Store.RequireUserAuth(ctx, authstate.RequireRequest{Reason: "authentication_unavailable", JobID: job.ID, SlackUserID: job.AuthorID, NoticeText: text})
+	text := authentication + " is temporarily unavailable. Your question was not submitted. Please try again later."
+	if !job.BackendSubmissionStartedAt.IsZero() {
+		text = authentication + " is temporarily unavailable. We will check your existing request; your question will not be submitted again."
+	}
+	var plain strings.Builder
+	for _, part := range gateway.RenderText(text) {
+		plain.WriteString(part.Text)
+	}
+	_, err := s.options.Store.RequireUserAuth(ctx, authstate.RequireRequest{Reason: "authentication_unavailable", JobID: job.ID, SlackUserID: job.AuthorID, NoticeText: plain.String()})
 	return err
 }
 

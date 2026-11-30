@@ -1,9 +1,10 @@
 # Response presentation
 
-Select how completed Agently answers are shown on Slack. Put this fragment inside
+Select how completed backend answers are shown on Slack. Put this fragment inside
 the chosen `integrations[]` entry:
 
 ```yaml
+display_name: Viant Steward # Optional; omit for neutral wording.
 slack:
   response:
     mode: summary
@@ -19,13 +20,15 @@ Already-persisted outbox messages retain their original content through retries.
 
 | Mode | Behavior |
 | --- | --- |
-| `raw` | Link first, then unchanged public message bodies and full final, including Forge fences |
-| `cli_compatible` | Link first, prose and frozen CLI summary rules, including `[Interactive content]` and `[report]` |
-| `summary` | Link first, same extraction with readable report headings, no technical markers |
-| `normalized_summary` | Link first, prose and summary of the final native assembled report after accepted changes |
-| `report_text` | Link first, prose and authored textual parts of final `report-document-v1` reports |
+| `raw` | Unchanged public message bodies and full final, including Forge fences |
+| `cli_compatible` | Prose and frozen CLI summary rules, including `[Interactive content]` and `[report]` |
+| `summary` | Same extraction with readable report headings, no technical markers |
+| `normalized_summary` | Prose and summary of the final native assembled report after accepted changes |
+| `report_text` | Prose and authored textual parts of final `report-document-v1` reports |
 
-For every mode, completed answers include the exact canonical turn's standalone
+All modes put the conversation link first when the adapter supplies one.
+
+For Agently, every mode includes the exact canonical turn's standalone
 public assistant messages before its final answer/report. This preserves
 separately authored findings, including their original headings. The native SDK
 selects messages by ownership and ID, excluding execution narration, internal
@@ -50,22 +53,28 @@ explicit notice. `report_text` reads document title, subtitle and description,
 and authored text/labels from Markdown, info panels, callouts, sections and
 groups. It includes all sections once, without following references again.
 It does not evaluate expressions or convert KPI, tables, chart configuration or
-datasets. Other grammars produce prose, a notice and a link. Existing native
-report bounds and the gateway's Markdown chunker still apply.
+datasets. Other grammars produce prose and a notice, with a link when available.
+Existing native report bounds and the gateway's Markdown chunker still apply.
 
-All five modes begin with `[View full response in Agently](URL)`, including
-ordinary greetings and empty answers. The link occurs once, before chunking,
-so it is in the first Slack message even for long reports. The URL
-uses the integration's `backend.base_url` and the bound conversation ID, preserving a deployment
-path prefix. Recipients need browser access to that deployment to open it; a
-localhost URL refers to the recipient's own computer. No new public URL setting
-is introduced here.
+When the adapter supplies a conversation URL, all five modes begin with
+`[View full response](URL)`, or `[View full response in Viant Steward](URL)`
+when `display_name: Viant Steward` is configured. The same integration name is
+used in textual progress and sign-in. Omitted, empty and whitespace-only names
+select neutral wording. Names are plain text, not authored Markdown.
+
+The link occurs once, before chunking, including for greetings and empty answers.
+The Agently adapter builds its URL from `backend.base_url` and the confirmed
+conversation ID, preserving a deployment prefix and escaping the ID. Normal
+execution and recovery use that same adapter path. Generic AG-UI currently
+supplies no browser URL, so no link is invented. Recipients need browser access
+to the supplied address; a localhost URL refers to their own computer.
 
 Non-raw modes retain available public prose and summaries and never revert to raw
-Forge. Intentional omissions add `Additional interactive content is available in
-Agently.` Incomplete, unsupported or malformed rich content adds `Some content
-could not be presented here. View the full response in Agently.` Only one notice
-is added across messages, with incomplete presentation taking precedence. It is a
+Forge. With a URL, omission/incomplete-content notices refer to the full response
+using neutral wording or the configured name. Without a URL they only explain
+that content could not be presented in Slack; a name alone does not advertise
+another interface. Only one notice is added across messages, with incomplete
+presentation taking precedence. It is a
 presentation limitation, not a failed backend query. The gateway stores the
 original final result in `gateway_job.gateway_execution_result_text`; complete
 presentation is stored separately in `slack_outgoing_message.slack_message_text`.
@@ -77,6 +86,11 @@ answer payloads.
 ## Local verification
 
 No credentials or live Slack/Agently instance are needed:
+
+The gateway requires the SDK revision containing `ResponseInput.DisplayName`.
+Before that revision is published and pinned, select a local Go workspace
+containing the updated SDK through `GOWORK` for the following commands. Keep
+local workspace paths out of the main module's `go.mod`.
 
 ```sh
 go test ./...

@@ -51,7 +51,7 @@ func (w Worker) recordObservation(ctx context.Context, j *GatewayJob, turn Turn)
 
 // Only the first current confirmation has a timeout. A confirmed quiet stream
 // retains the runtime context for as long as the backend execution needs.
-func (w Worker) observeAttempt(ctx context.Context, j *GatewayJob, conversation string, run func(context.Context, func(Turn) error) (Turn, error)) error {
+func (w Worker) observeAttempt(ctx context.Context, j *GatewayJob, run func(context.Context, func(Turn) error) (Turn, error)) error {
 	attempt, cancel := context.WithCancelCause(ctx)
 	defer cancel(context.Canceled)
 	budget := w.Timing.defaults().Timeout
@@ -76,7 +76,7 @@ func (w Worker) observeAttempt(ctx context.Context, j *GatewayJob, conversation 
 		return w.recordObservation(ctx, j, turn)
 	}
 	turn, err := run(attempt, observe)
-	return w.settle(ctx, j, conversation, turn, err)
+	return w.settle(ctx, j, turn, err)
 }
 
 // Final verification may wait for the existing manager, without starting an

@@ -1,13 +1,13 @@
 display_information:
-  name: Steward
+  name: Viant Steward
   description: Shared troubleshooting assistant
   background_color: "#16324f"
 features:
   bot_user:
-    display_name: Steward
+    display_name: Viant Steward
     always_online: false
   agent_view:
-    agent_description: Steward helps investigate issues and answer questions using Agently.
+    agent_description: Viant Steward helps investigate issues and answer questions using Agently.
     suggested_prompts:
       - title: What can you help me with?
         message: What can you help me with?

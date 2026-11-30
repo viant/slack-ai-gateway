@@ -38,6 +38,11 @@ func TestResponsePresentationThroughHTTPAndDurableOutbox(t *testing.T) {
 	for _, mode := range []presentation.ResponseMode{presentation.ResponseRaw, presentation.ResponseCLICompatible, presentation.ResponseSummary, presentation.ResponseNormalizedSummary, presentation.ResponseReportText} {
 		for _, recoverQuery := range []bool{false, true} {
 			t.Run(fmt.Sprintf("%s/recovery=%v", mode, recoverQuery), func(t *testing.T) {
+				displayName, responseLabel := "", "View full response"
+				if recoverQuery {
+					displayName = "Example Assistant"
+					responseLabel += " in " + displayName
+				}
 				ctx := context.Background()
 				path := filepath.Join(t.TempDir(), "gateway.sqlite")
 				root, err := sqlite.Open(ctx, path, true)
@@ -117,7 +122,7 @@ func TestResponsePresentationThroughHTTPAndDurableOutbox(t *testing.T) {
 				_, err = (gateway.Intake{Store: s, Route: testRoute}).Accept(ctx, m)
 				storetest.Must(t, err)
 				policy := storetest.Policy("A", "T", "shared", "C")
-				worker := gateway.Worker{Store: s, Clients: factory, Policy: policy, AgentID: "example", ResponseMode: mode, AgentlyBaseURL: baseURL,
+				worker := gateway.Worker{Store: s, Clients: factory, Policy: policy, AgentID: "example", ResponseMode: mode, DisplayName: displayName,
 					Timing: gateway.QueryTiming{PollInitial: time.Millisecond, Timeout: time.Second}}
 				step := func() {
 					worked, err := worker.Step(ctx)
@@ -139,9 +144,9 @@ func TestResponsePresentationThroughHTTPAndDurableOutbox(t *testing.T) {
 					time.Sleep(3 * time.Millisecond)
 					step()
 				}
-				want, err := presentation.PresentResponse(presentation.ResponseInput{Content: content, StandaloneMessages: []*sdk.TurnMessageState{{Content: "### Public findings\nIndependent public findings. ą🙂"}}, Mode: mode, ConversationURL: backend.URL + "/app/conversation/example"})
+				want, err := presentation.PresentResponse(presentation.ResponseInput{Content: content, StandaloneMessages: []*sdk.TurnMessageState{{Content: "### Public findings\nIndependent public findings. ą🙂"}}, Mode: mode, ConversationURL: backend.URL + "/app/conversation/example", DisplayName: displayName})
 				storetest.Must(t, err)
-				if !strings.HasPrefix(want.Text, "[View full response in Agently]("+backend.URL+"/app/conversation/example)\n\n### Public findings") || strings.Count(want.Text, "Independent public findings.") != 1 || strings.Count(want.Text, "Public conclusion.") != 700 {
+				if !strings.HasPrefix(want.Text, "["+responseLabel+"]("+backend.URL+"/app/conversation/example)\n\n### Public findings") || strings.Count(want.Text, "Independent public findings.") != 1 || strings.Count(want.Text, "Public conclusion.") != 700 {
 					t.Fatal("link, public findings or final missing/duplicated")
 				}
 				for _, hidden := range []string{"EXECUTION_ONLY", "INTERNAL_ONLY", "TOOL_ONLY", "WRONG TURN"} {
@@ -227,7 +232,7 @@ func TestResponsePresentationThroughHTTPAndDurableOutbox(t *testing.T) {
 					t.Fatal("wrong number of Slack posts")
 				}
 				joined := strings.Join(sent, "\n")
-				if !strings.HasPrefix(sent[0], "[View full response in Agently]("+backend.URL+"/app/conversation/example)") || strings.Count(joined, backend.URL+"/app/conversation/example") != 1 || strings.Count(joined, "Independent public findings.") != 1 || strings.Count(joined, "Public conclusion.") != 700 {
+				if !strings.HasPrefix(sent[0], "["+responseLabel+"]("+backend.URL+"/app/conversation/example)") || strings.Count(joined, backend.URL+"/app/conversation/example") != 1 || strings.Count(joined, "Independent public findings.") != 1 || strings.Count(joined, "Public conclusion.") != 700 {
 					t.Fatal("delivered envelope or canonical messages changed")
 				}
 				for _, hidden := range []string{"EXECUTION_ONLY", "INTERNAL_ONLY", "TOOL_ONLY", "WRONG TURN"} {

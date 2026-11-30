@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"log/slog"
-	"net/url"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -23,7 +22,7 @@ type Worker struct {
 	AgentID            string
 	Timing             QueryTiming
 	ResponseMode       slackpresentation.ResponseMode
-	AgentlyBaseURL     string
+	DisplayName        string
 	Log                *slog.Logger
 	// Execute transfers a durably marked query/attachment to runtime ownership.
 	// When unset, Step executes synchronously (e.g. command and contract tests).
@@ -172,7 +171,7 @@ func (w Worker) step(ctx context.Context, j *GatewayJob) (result error) {
 		}
 		preparing = false
 		return w.execute(func() error {
-			return w.observeAttempt(runtimeContext, j, b.ConversationID, func(attempt context.Context, observe func(Turn) error) (Turn, error) {
+			return w.observeAttempt(runtimeContext, j, func(attempt context.Context, observe func(Turn) error) (Turn, error) {
 				return client.ReadTurn(attempt, b.ConversationID, j.GatewayRequestID, observe)
 			})
 		})
@@ -243,7 +242,7 @@ func (w Worker) step(ctx context.Context, j *GatewayJob) (result error) {
 	j.BackendSubmissionStartedAt = time.Now()
 	preparing = false
 	return w.execute(func() error {
-		return w.observeAttempt(runtimeContext, j, b.ConversationID, func(attempt context.Context, observe func(Turn) error) (Turn, error) {
+		return w.observeAttempt(runtimeContext, j, func(attempt context.Context, observe func(Turn) error) (Turn, error) {
 			return client.Query(attempt, Query{ConversationID: b.ConversationID, MessageID: j.GatewayRequestID, AgentID: w.AgentID, Text: j.Text, ProtocolMessages: b.ProtocolMessages, ProtocolState: b.ProtocolState}, observe)
 		})
 	})
@@ -317,7 +316,7 @@ func (w Worker) observer(ctx context.Context, j *GatewayJob) func(Turn) error {
 	return func(turn Turn) error { return w.recordObservation(ctx, j, turn) }
 }
 
-func (w Worker) settle(ctx context.Context, j *GatewayJob, conversationID string, turn Turn, err error) error {
+func (w Worker) settle(ctx context.Context, j *GatewayJob, turn Turn, err error) error {
 	// A shutdown preserves the durable deadline for the next process. A canceled
 	// final attachment must not close a thread solely because shutdown interrupted it.
 	if ctx.Err() != nil {
@@ -377,10 +376,6 @@ func (w Worker) settle(ctx context.Context, j *GatewayJob, conversationID string
 	result := text
 	if turn.State == "completed" {
 		started := time.Now()
-		link := ""
-		if w.AgentlyBaseURL != "" && conversationID != "" {
-			link = strings.TrimRight(w.AgentlyBaseURL, "/") + "/conversation/" + url.PathEscape(conversationID)
-		}
 		// Keep result_text's final-only contract, but do not add a misleading
 		// empty-final notice when standalone public text is available.
 		for _, message := range turn.StandaloneMessages {
@@ -390,7 +385,7 @@ func (w Worker) settle(ctx context.Context, j *GatewayJob, conversationID string
 			}
 		}
 		presented, presentErr := slackpresentation.PresentResponse(slackpresentation.ResponseInput{
-			Content: text, StandaloneMessages: turn.StandaloneMessages, ConversationURL: link, Mode: w.ResponseMode,
+			Content: text, StandaloneMessages: turn.StandaloneMessages, ConversationURL: turn.ConversationURL, DisplayName: w.DisplayName, Mode: w.ResponseMode,
 		})
 		if presentErr != nil {
 			return presentErr

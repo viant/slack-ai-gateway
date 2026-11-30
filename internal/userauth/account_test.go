@@ -343,7 +343,7 @@ func TestAccountLoginReplacesEveryUnfinishedPhaseWithoutLogout(t *testing.T) {
 			if err := s.Account(context.Background(), job); err != nil {
 				t.Fatal(err)
 			}
-			if old.State != "failed" || row.Revision != 5 || len(store.attempts) != 2 || !strings.Contains(accountResult(store, 3), "10 minutes") {
+			if old.State != "failed" || row.Revision != 5 || len(store.attempts) != 2 || !strings.HasPrefix(accountResult(store, 3), "[Sign in](") {
 				t.Fatal("explicit login did not replace the unfinished attempt")
 			}
 			result := accountResult(store, 3)

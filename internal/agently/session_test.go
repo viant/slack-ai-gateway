@@ -732,7 +732,8 @@ func testSessionWorkerReconciliation(t *testing.T, mode string) {
 	}
 	delivery, err := scoped.ClaimDelivery(ctx)
 	storetest.Must(t, err)
-	if delivery == nil || delivery.Text != "verified answer" || delivery.RootTS != "123.456" {
+	wantText := "[View full response](" + f.server.URL + "/conversation/c)\n\nverified answer"
+	if delivery == nil || delivery.Text != wantText || delivery.RootTS != "123.456" {
 		t.Fatal("wrong persisted delivery")
 	}
 }

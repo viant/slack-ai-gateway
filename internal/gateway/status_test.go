@@ -62,7 +62,7 @@ func TestAuthenticationCompletedStatusExplainsQuestionWasNotSubmitted(t *testing
 	for _, mode := range []gateway.StatusMode{gateway.StatusMessage, gateway.StatusHybrid, gateway.StatusAgentSession} {
 		text := gateway.StatusText(gateway.GatewayJobProgress{
 			Mode: mode, Phase: "authentication_completed", Terminal: true, CreatedAt: now.Add(-time.Second),
-		}, now)
+		}, now, "")
 		if !strings.Contains(text, "Sign-in has completed. Your question was not submitted. Send it again.") || !strings.Contains(text, "Elapsed: 1s.") {
 			t.Fatalf("completed sign-in lacked submission guidance: %s", text)
 		}
@@ -70,6 +70,46 @@ func TestAuthenticationCompletedStatusExplainsQuestionWasNotSubmitted(t *testing
 			if strings.Contains(text, misleading) {
 				t.Fatalf("completed sign-in had a misleading status: %s", text)
 			}
+		}
+	}
+}
+
+func TestStatusDisplayNamePreservesDispositionAndElapsedText(t *testing.T) {
+	now := time.Unix(100, 0)
+	for _, tc := range []struct {
+		phase, neutral, named string
+		submitted             bool
+	}{
+		{"contacting", "Contacting the agent…", "Contacting Support & <Ops>…", true},
+		{"running", "Processing your request.", "Support & <Ops> is working on your request.", true},
+		{"backend_queued", "Your request is queued.", "Support & <Ops> has queued your request.", true},
+		{"backend_recovering", "Connection to the agent is temporarily unavailable. We are checking your existing request; it will not be submitted again.", "Connection to Support & <Ops> is temporarily unavailable. We are checking your existing request; it will not be submitted again.", true},
+		{"backend_blocked", "Connection to the agent requires administrator attention. Your existing request will not be submitted again.", "Connection to Support & <Ops> requires administrator attention. Your existing request will not be submitted again.", true},
+		{"authentication_required", "Sign in using the link in this thread. An existing request will not be submitted again.", "Sign in to Support & <Ops> using the link in this thread. An existing request will not be submitted again.", true},
+		{"authentication_required", "This question was not submitted. Sign in using the link in this thread, then send your question again.", "This question was not submitted. Sign in to Support & <Ops> using the link in this thread, then send your question again.", false},
+		{"authentication_unavailable", "Your session is temporarily unavailable. An existing request will not be submitted again.", "Your Support & <Ops> session is temporarily unavailable. An existing request will not be submitted again.", true},
+		{"authentication_unavailable", "Your session is temporarily unavailable. This question was not submitted; please try again later.", "Your Support & <Ops> session is temporarily unavailable. This question was not submitted; please try again later.", false},
+		{"not_submitted", "This question was not submitted. Please try again after the connection is restored.", "This question was not submitted to Support & <Ops>. Please try again after the connection is restored.", false},
+		{"failed", "The request could not be completed.", "Support & <Ops> could not complete this request.", true},
+		{"canceled", "The request was canceled.", "Support & <Ops> canceled this request.", true},
+	} {
+		for _, name := range []string{"", " \t ", "  Support & <Ops>  "} {
+			progress := gateway.GatewayJobProgress{Phase: tc.phase, Submitted: tc.submitted, CreatedAt: now.Add(-3 * time.Second)}
+			want := tc.neutral
+			if strings.TrimSpace(name) != "" {
+				want = tc.named
+			}
+			want = gateway.RenderText(want + " Elapsed: 3s.")[0].Text
+			if got := gateway.StatusText(progress, now, name); got != want {
+				t.Fatalf("phase=%s submitted=%v name=%q got=%q want=%q", tc.phase, tc.submitted, name, got, want)
+			}
+		}
+	}
+	for _, phase := range []string{"received", "queued", "blocked", "checking", "authentication_completed", "delivering", "delivered", "completed", "needs_review", "delivery_uncertain", "integration_changed", "integration_removed", "conversation_closed"} {
+		progress := gateway.GatewayJobProgress{Phase: phase, CreatedAt: now.Add(-3 * time.Second)}
+		neutral := gateway.StatusText(progress, now, "")
+		if named := gateway.StatusText(progress, now, "Support & <Ops>"); named != neutral {
+			t.Fatalf("display name changed backend-independent phase %s: %q / %q", phase, neutral, named)
 		}
 	}
 }
@@ -363,7 +403,7 @@ func TestNativeStatusErrorsAndDeliveryUseExistingWorkers(t *testing.T) {
 				}
 				return nil
 			}}
-			statuses := &gateway.StatusWorker{Store: s, Sender: sender, Policy: policy(), Now: func() time.Time { return now }}
+			statuses := &gateway.StatusWorker{Store: s, Sender: sender, Policy: policy(), DisplayName: "Support & <Ops>", Now: func() time.Time { return now }}
 			statusStep(t, statuses, "urgent", true)
 			work(t, gateway.Worker{Store: s, Policy: policy(), Clients: &fakeAgently{}, AgentID: "steward"})
 			delivery := &gateway.DeliveryWorker{Store: s, Sender: sender, Policy: policy()}

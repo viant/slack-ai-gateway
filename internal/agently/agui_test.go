@@ -83,7 +83,8 @@ func TestAGUIWireIdentityAndRestartAttachment(t *testing.T) {
 		}
 	})
 	turn, err := c.Query(context.Background(), gateway.Query{ConversationID: "c", MessageID: "request", AgentID: "steward", Text: "hello"}, nil)
-	if err != nil || turn.ID != "request" || turn.Content != "verified final" {
+	wantURL := c.(*Client).factory.base + "/conversation/c"
+	if err != nil || turn.ID != "request" || turn.Content != "verified final" || turn.ConversationURL != wantURL {
 		t.Fatalf("chat: %+v %v", turn, err)
 	}
 	// A fresh client has no process-local identity cache. ReadTurn must recover
@@ -91,7 +92,7 @@ func TestAGUIWireIdentityAndRestartAttachment(t *testing.T) {
 	original := c.(*Client)
 	c = &Client{factory: original.factory, principal: original.principal}
 	turn, err = c.ReadTurn(context.Background(), "c", "request", nil)
-	if err != nil || turn.ID != "request" || turn.Content != "verified final" || chats.Load() != 1 || attaches.Load() != 1 || reads.Load() != 2 {
+	if err != nil || turn.ID != "request" || turn.Content != "verified final" || turn.ConversationURL != wantURL || chats.Load() != 1 || attaches.Load() != 1 || reads.Load() != 2 {
 		t.Fatalf("attachment: %+v %v, chats=%d attaches=%d reads=%d", turn, err, chats.Load(), attaches.Load(), reads.Load())
 	}
 }

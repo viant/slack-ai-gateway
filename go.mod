@@ -6,7 +6,7 @@ require (
 	github.com/google/uuid v1.6.0
 	github.com/gorilla/websocket v1.5.3
 	github.com/slack-go/slack v0.30.1
-	github.com/viant/agently-core v0.1.60-0.20261109173735-a37e7fd49266
+	github.com/viant/agently-core v0.1.60-0.20261130155241-dfb7077e2f9e
 	github.com/viant/scy v0.35.1
 	golang.org/x/oauth2 v0.36.0
 	gopkg.in/yaml.v3 v3.0.1
@@ -104,7 +104,7 @@ require (
 	github.com/tidwall/sjson v1.2.5 // indirect
 	github.com/tiendc/go-deepcopy v1.7.2 // indirect
 	github.com/viant/afsc v1.18.0
-	github.com/viant/agently-core/protocol/primitive v0.1.0 // indirect
+	github.com/viant/agently-core/protocol/primitive v0.1.1-0.20261116175539-0774cb0aa2b2 // indirect
 	github.com/viant/agently-core/protocol/resource v0.1.0 // indirect
 	github.com/viant/agently-core/protocol/window v0.1.0 // indirect
 	github.com/viant/authz v0.1.2-0.20261112184253-02e92dcfc66b // indirect
@@ -112,14 +112,14 @@ require (
 	github.com/viant/bintly v0.2.0 // indirect
 	github.com/viant/datly v1.1.1-0.20261116204501-da0af64319ec
 	github.com/viant/embedius v0.5.8-0.20261108015858-2dbb2e0a515a // indirect
-	github.com/viant/forge v0.3.47-0.20261109173735-ebb545c0b9e6 // indirect
+	github.com/viant/forge v0.3.47-0.20261124183246-1ebb62c72815 // indirect
 	github.com/viant/gmetric v0.3.2 // indirect
 	github.com/viant/gosh v0.3.1 // indirect
 	github.com/viant/govalidator v0.3.4 // indirect
 	github.com/viant/igo v0.2.0 // indirect
-	github.com/viant/jsonrpc v0.25.1 // indirect
+	github.com/viant/jsonrpc v0.25.2-0.20261113180529-6b4100cf455d // indirect
 	github.com/viant/linager v0.1.0 // indirect
-	github.com/viant/mcp v0.24.2-0.20261108032237-21edf2c50ace // indirect
+	github.com/viant/mcp v0.24.2-0.20261116165220-428f5da35f09 // indirect
 	github.com/viant/mcp-protocol v0.19.2-0.20261114220942-9489f5fccb2b // indirect
 	github.com/viant/mcp-tasks v0.1.0 // indirect
 	github.com/viant/mcp-ui v0.2.1 // indirect
@@ -158,7 +158,7 @@ require (
 	go.opentelemetry.io/proto/otlp v1.10.0 // indirect
 	golang.org/x/image v0.38.0 // indirect
 	golang.org/x/mod v0.38.0 // indirect
-	golang.org/x/net v0.58.0 // indirect
+	golang.org/x/net v0.58.0
 	golang.org/x/sync v0.22.0 // indirect
 	golang.org/x/text v0.41.0 // indirect
 	golang.org/x/time v0.15.0 // indirect

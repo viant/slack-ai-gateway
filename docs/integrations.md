@@ -19,6 +19,12 @@ Each item in `integrations` has:
 
 - `name`: a stable logical identifier, unique within the configuration, with at
   most 128 bytes and no whitespace. Numeric database IDs are assigned internally.
+- `display_name`: an optional presentation name, such as `Viant Steward` or
+  `Support Assistant`. Omitted, empty or whitespace-only names select neutral
+  wording. Surrounding whitespace is removed; the remaining name is plain text.
+  The same name is used in textual progress, sign-in pages/invitations and response
+  links. It does not select an agent, change the authenticated account, or rename
+  the Slack app. Configure the latter separately in the Slack app manifest.
 - `transport`: `socket`.
 - `slack`: app/workspace, token resources and response/progress presentation.
 - `access`: independent `channels` and `direct_messages` blocks, with explicit
@@ -76,7 +82,7 @@ one storage transaction before intake or execution workers start:
 - Removing a name deactivates its previous assignment.
 - Returning to an inactive historical assignment creates a new row rather than
   reviving old conversations.
-- Changing credential resources, channel/user policies, response presentation or
+- Changing `display_name`, credential resources, channel/user policies, response presentation or
   status refresh settings alone does not create another assignment.
 - Disabling channels, DM or both changes access only. It retains assignment
   identity and history; it is not equivalent to removing the integration.

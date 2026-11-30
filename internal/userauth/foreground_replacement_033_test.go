@@ -41,7 +41,7 @@ func TestForegroundQuestionReplacesEveryUnfinishedPhaseBeforeExpiry(t *testing.T
 			if old.State != "failed" || row.Revision != 6 || len(store.attempts) != 3 || first == second {
 				t.Fatal("distinct questions did not supersede the previous login generation")
 			}
-			if !strings.HasPrefix(second, "Your question was not submitted. [Sign in to Viant Steward](") || !strings.HasSuffix(second, ", then send it again.") {
+			if !strings.HasPrefix(second, "Your question was not submitted. [Sign in](") || !strings.HasSuffix(second, ", then send it again.") {
 				t.Fatal("fresh link lost its concise sign-in or resubmission guidance")
 			}
 			for _, notice := range []string{first, second} {

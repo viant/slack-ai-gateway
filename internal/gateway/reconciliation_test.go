@@ -194,7 +194,7 @@ func TestHTTPQueryReconciliationAcrossRestart(t *testing.T) {
 				t.Fatalf("delivery: %v %v", ok, err)
 			}
 			msgs := sender.snapshot()
-			if len(msgs) != 1 || msgs[0].Text != "verified answer" || msgs[0].RootTS != m.RootTS {
+			if len(msgs) != 1 || msgs[0].Text != "[View full response]("+srv.URL+"/conversation/c)\n\nverified answer" || msgs[0].RootTS != m.RootTS {
 				t.Fatalf("wrong reply: %+v", msgs)
 			}
 			if creates.Load() != 1 || queries.Load() != 1 || reads.Load() < 1 {
@@ -269,7 +269,7 @@ func TestHTTPPresentationPersistsSlackDeduplicationAcrossRestart(t *testing.T) {
 			defer srv.Close()
 			factory, err := agently.NewFactory(srv.URL, srv.Client(), testCredentials{})
 			storetest.Must(t, err)
-			work(t, gateway.Worker{Store: s, Policy: policy(), Clients: factory, AgentID: "steward", ResponseMode: mode, AgentlyBaseURL: srv.URL})
+			work(t, gateway.Worker{Store: s, Policy: policy(), Clients: factory, AgentID: "steward", ResponseMode: mode, DisplayName: "Example Assistant"})
 			s = reopen() // Deliver stored presentation without another API call.
 			status, err := s.Status(ctx, 10)
 			storetest.Must(t, err)
@@ -285,7 +285,7 @@ func TestHTTPPresentationPersistsSlackDeduplicationAcrossRestart(t *testing.T) {
 				t.Fatalf("missing persisted delivery: %+v", messages)
 			}
 			got := messages[0]
-			prefix := "[View full response in Agently](" + srv.URL + "/conversation/c)\n\n### Key findings\nPublic findings.\n\n"
+			prefix := "[View full response in Example Assistant](" + srv.URL + "/conversation/c)\n\n### Key findings\nPublic findings.\n\n"
 			if !strings.HasPrefix(got.Text, prefix) || strings.Count(got.Text, "Public findings.") != 1 || strings.Contains(got.Text, "Later duplicate.") || strings.Contains(got.Text, "Internal routing.") || strings.Contains(got.Text, "Execution narration.") {
 				t.Fatalf("wrong public presentation: %q", got.Text)
 			}

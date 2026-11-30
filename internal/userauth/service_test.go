@@ -444,7 +444,7 @@ var formConfirmation = regexp.MustCompile(`name="confirmation" value="([^"]+)"`)
 
 func signInURL(t *testing.T, notice string) string {
 	t.Helper()
-	match := regexp.MustCompile(`\[Sign in to Viant Steward\]\((https?://[^)\s]+)\)`).FindStringSubmatch(notice)
+	match := regexp.MustCompile(`\[Sign in(?:\\.|[^\\\]])*\]\((https?://[^)\s]+)\)`).FindStringSubmatch(notice)
 	if len(match) != 2 {
 		t.Fatal("missing labelled sign-in link")
 	}

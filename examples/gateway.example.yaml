@@ -11,6 +11,8 @@ storage:
 
 integrations:
   - name: steward
+    # Optional presentation name; omit for neutral status/sign-in/link wording.
+    display_name: Viant Steward
     transport: socket
     slack:
       app_id: A_TEST

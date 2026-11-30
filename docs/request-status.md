@@ -1,6 +1,6 @@
 # Request status
 
-The gateway reports progress while waiting for Viant Steward, then sends completed
+The gateway reports progress while waiting for the backend, then sends completed
 answers through the durable outbox. It does not stream answer text to Slack.
 Set `slack.status` inside the chosen `integrations[]` entry; this is a fragment:
 
@@ -22,6 +22,14 @@ for the heartbeat, but share outbound pacing and Slack cooldowns. A fast final r
 can skip the first status entirely. Socket envelope ACKs separately follow durable
 inbox commit.
 
+Textual statuses use the integration's optional `display_name`: for example,
+`Viant Steward is working on your request.` Without a name, wording is neutral,
+such as `Processing your request.` A name change applies on the existing next
+phase/heartbeat update after restart, without changing the question's identity or
+saved status mode. Native `agent_session` status sends state values only; Slack
+controls that UI's wording. In `hybrid`, the textual message uses the configured
+name.
+
 The interval does not change update retries (30 seconds), the first-confirmation
 budget (120 seconds), or the continuous observation-uncertainty budget (15 minutes).
 Confirmed queued/running executions have no gateway lifetime cap. There is no
@@ -41,7 +49,7 @@ Final conversation-closure messages omit elapsed time and are not refreshed.
 | `queued` | An earlier unresolved request owns the thread |
 | `blocked` | Legacy progress awaiting automatic thread closure during recovery |
 | `contacting` | Local work or HTTP request started; no confirmed running state |
-| `backend_queued`, `running` | The correlated Agently turn confirmed this state |
+| `backend_queued`, `running` | The correlated backend execution confirmed this state |
 | `checking` | The current state cannot be confirmed; the existing request is checked without resubmission |
 | `backend_recovering` | Connection unavailable; existing submitted request will be checked without resubmission |
 | `backend_blocked` | Connection requires administrator attention; existing request will not be resubmitted |
@@ -50,9 +58,9 @@ Final conversation-closure messages omit elapsed time and are not refreshed.
 | `authentication_completed` | Sign-in finished while an unsubmitted question was preparing its invitation; resend the question. This is terminal and does not claim that an agent response was produced |
 | `not_submitted` | Question finished locally during an outage; it will never execute automatically |
 | `delivering` | A completed backend response is being prepared, or final response parts still await delivery confirmation |
-| `completed` | Agently succeeded and every final part is delivered |
-| `failed`, `canceled` | Agently confirmed failure or cancellation |
-| `delivered` | Local help was delivered without an Agently execution |
+| `completed` | The backend succeeded and every final part is delivered |
+| `failed`, `canceled` | The backend confirmed failure or cancellation |
+| `delivered` | Local help was delivered without a backend execution |
 | `needs_review` | Legacy state finalized by startup recovery; no automatic query replay |
 | `delivery_uncertain` | A final part is uncertain or permanently failed |
 | `conversation_closed` | Local handling ended; queued questions were not submitted; start a new thread |
@@ -194,7 +202,7 @@ never bypasses authorization. See [access policy](access-policy.md).
 | Deleted/uneditable message or permanent rejection | `failed`; no replacement message |
 | Valid `429` | Persist retry/cooldown across restart |
 | Slack authentication/metadata unavailable | Preserve work and stop safely |
-| Temporary Viant Steward/IdP failure | Keep Slack connected, recover authentication and observe started requests without replay |
+| Temporary Agently/IdP failure | Keep Slack connected, recover authentication and observe started requests without replay |
 | Shared `oob_session` authentication/readiness refusal | Keep Slack connected; retry after 60–75 seconds or longer `Retry-After`, without replay |
 | Shared `oob_session` invalid local backend configuration/credential resource, confirmed identity mismatch or security failure | Keep Slack connected in `blocked`; administrator fixes the cause and restarts |
 | New/unstarted question while backend unavailable | Persist a not-submitted reply; never run it automatically later |

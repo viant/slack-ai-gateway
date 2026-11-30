@@ -102,7 +102,7 @@ func (w *integrationStateWriter) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
-type integrationBackend struct{ agent string }
+type integrationBackend struct{ agent, conversationURL string }
 
 func (b integrationBackend) ForPrincipal(context.Context, string) (gateway.AgentlyClient, error) {
 	return b, nil
@@ -114,7 +114,7 @@ func (b integrationBackend) Query(_ context.Context, query gateway.Query, _ func
 	if query.AgentID != b.agent {
 		return gateway.Turn{}, fmt.Errorf("incorrect synthetic agent selection")
 	}
-	return gateway.Turn{ID: query.MessageID, State: "completed", Content: "reply-from-" + b.agent}, nil
+	return gateway.Turn{ID: query.MessageID, State: "completed", Content: "reply-from-" + b.agent, ConversationURL: b.conversationURL}, nil
 }
 func (b integrationBackend) ReadTurn(context.Context, string, string, func(gateway.Turn) error) (gateway.Turn, error) {
 	return gateway.Turn{}, fmt.Errorf("unexpected synthetic attachment")
@@ -153,6 +153,8 @@ func TestRunUsesOneDatabaseAndKeepsDifferentIntegrationsSeparate(t *testing.T) {
 		var document map[string]any
 		storetest.Must(t, yaml.Unmarshal(body, &document))
 		integrations := document["integrations"].([]any)
+		integrations[0].(map[string]any)["display_name"] = "  Finance helper  "
+		integrations[1].(map[string]any)["display_name"] = "  Support helper  "
 		document["oob_login_mode"] = "serial_per_user"
 		integrations[1].(map[string]any)["backend"] = map[string]any{"type": "agently", "base_url": "http://127.0.0.1:9192", "principal_id": "second-principal", "agent_id": "support-agent", "auth": map[string]any{"mode": "oob_session", "secret": map[string]any{"URL": "/unused/synthetic-oob", "Key": "blowfish://default"}}}
 		for _, value := range integrations {
@@ -169,21 +171,21 @@ func TestRunUsesOneDatabaseAndKeepsDifferentIntegrationsSeparate(t *testing.T) {
 		states := &integrationStateWriter{ready: map[string]chan struct{}{"steward": make(chan struct{}), "support": make(chan struct{})}}
 		var sent atomic.Int32
 		deps := dependencies{
-			login: func(_ context.Context, _, _, agent string, _ *scy.Resource, mode agently.OOBLoginMode) (gateway.AgentlyClientFactory, error) {
+			login: func(_ context.Context, base, _, agent string, _ *scy.Resource, mode agently.OOBLoginMode) (gateway.AgentlyClientFactory, error) {
 				if mode != agently.OOBLoginSerialPerUser {
 					t.Error("runtime did not pass the process OOB login mode to the backend")
 				}
-				return integrationBackend{agent: agent}, nil
+				return integrationBackend{agent: agent, conversationURL: base + "/conversation/same-native-id-in-different-integrations"}, nil
 			},
 			directory: func(config.SlackTokens, gateway.Route) gateway.SlackDirectory { return &routedDirectory{} },
 			connect: func(_ context.Context, _ config.SlackTokens, route gateway.Route, _ *slog.Logger) (runner.Source, gateway.SlackSender, error) {
-				id, agent := "steward", "steward"
+				id, agent, displayName := "steward", "steward", "Finance helper"
 				base := integrations[0].(map[string]any)["backend"].(map[string]any)["base_url"].(string)
 				if route.AppID == "A_SUPPORT" {
-					id, agent = "support", "support-agent"
+					id, agent, displayName = "support", "support-agent", "Support helper"
 					base = integrations[1].(map[string]any)["backend"].(map[string]any)["base_url"].(string)
 				}
-				want := "[View full response in Agently](" + base + "/conversation/same-native-id-in-different-integrations)\n\nreply-from-" + agent
+				want := "[View full response in " + displayName + "](" + base + "/conversation/same-native-id-in-different-integrations)\n\nreply-from-" + agent
 				return idleSource(func(ctx context.Context, sink gateway.EventSink, ready func()) error {
 					ready()
 					select {

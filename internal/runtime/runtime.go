@@ -29,11 +29,11 @@ type Runtime struct {
 	UserAuthentication    gateway.UserAuthentication
 	Sender                gateway.SlackSender
 	AgentID               string
+	DisplayName           string
 	Log                   *slog.Logger
 	StatusMode            gateway.StatusMode
 	StatusRefreshInterval time.Duration
 	ResponseMode          slackpresentation.ResponseMode
-	AgentlyBaseURL        string
 	delivered             atomic.Int64
 }
 
@@ -301,7 +301,7 @@ func (r *Runtime) runPrepared(ctx context.Context, scheduler *workScheduler) err
 	select {
 	case <-ready:
 		w := gateway.Worker{Store: r.Store, Policy: r.Policy, Clients: r.Clients, Backend: r.Backend, UserAuthentication: r.UserAuthentication, AgentID: r.AgentID, Execute: execute,
-			ResponseMode: r.ResponseMode, AgentlyBaseURL: r.AgentlyBaseURL, Log: log,
+			ResponseMode: r.ResponseMode, DisplayName: r.DisplayName, Log: log,
 			OnThreadClosed: func(jobID int64, requestID, reason string) {
 				log.Warn("thread_closed", "job_id", jobID, "gateway_request_id", requestID, "reason", reason)
 			}}
@@ -309,7 +309,7 @@ func (r *Runtime) runPrepared(ctx context.Context, scheduler *workScheduler) err
 			r.delivered.Add(1)
 			log.Info("reply_delivered", "delivery_id", d.ID, "job_id", d.JobID, "kind", d.Kind, "workspace_id", d.WorkspaceID, "channel_id", d.ChannelID, "slack_thread_root_message_id", d.RootTS, "slack_message_id", d.SlackTS)
 		}}
-		statuses := &gateway.StatusWorker{Store: r.Store, Sender: statusSender, Policy: deliveryPolicy, Backend: r.Backend, RefreshInterval: r.StatusRefreshInterval,
+		statuses := &gateway.StatusWorker{Store: r.Store, Sender: statusSender, Policy: deliveryPolicy, Backend: r.Backend, RefreshInterval: r.StatusRefreshInterval, DisplayName: r.DisplayName,
 			OnStatus: func(s gateway.GatewayJobProgress, result gateway.StatusResult, now time.Time) {
 				attrs := []any{"job_id", s.JobID, "job_integration_id", s.IntegrationID, "workspace_id", s.WorkspaceID, "channel_id", s.ChannelID, "mode", s.Mode, "target", s.Target, "slack_thread_root_message_id", s.RootTS, "phase", s.Phase, "acknowledged", result.Acknowledged || result.SlackTS != "", "agent_status", result.AgentStatus, "session_status", result.SessionStatus, "warning", result.Warning, "revision", s.Revision, "state", result.State, "reason", result.Reason}
 				if !result.RetryAt.IsZero() {

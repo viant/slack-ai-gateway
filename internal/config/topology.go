@@ -24,17 +24,19 @@ type Backend struct {
 // Integration is self-contained. Name identifies the logical configuration;
 // numeric database IDs belong to recorded assignments, not to this document.
 type Integration struct {
-	Name      string        `yaml:"name"`
-	Transport string        `yaml:"transport"`
-	Access    *Access       `yaml:"access"`
-	Slack     SlackSettings `yaml:"slack"`
-	Backend   Backend       `yaml:"backend"`
+	Name        string        `yaml:"name"`
+	DisplayName string        `yaml:"display_name"`
+	Transport   string        `yaml:"transport"`
+	Access      *Access       `yaml:"access"`
+	Slack       SlackSettings `yaml:"slack"`
+	Backend     Backend       `yaml:"backend"`
 }
 
 type ResolvedIntegration struct {
-	Name    string
-	Backend Backend
-	Config  Config
+	Name        string
+	DisplayName string
+	Backend     Backend
+	Config      Config
 }
 
 // A nonnil empty list deliberately selects zero active integrations. The native
@@ -103,7 +105,7 @@ func (c Config) Topology() ([]ResolvedIntegration, error) {
 			return nil, fmt.Errorf("the current Socket Mode runtime requires a distinct Slack app_id for each active integration; shared-bot routing is not implemented")
 		}
 		apps[local.Slack.AppID] = true
-		resolved = append(resolved, ResolvedIntegration{Name: integration.Name, Backend: backend, Config: local})
+		resolved = append(resolved, ResolvedIntegration{Name: integration.Name, DisplayName: strings.TrimSpace(integration.DisplayName), Backend: backend, Config: local})
 	}
 	return resolved, nil
 }

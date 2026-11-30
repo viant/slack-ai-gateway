@@ -159,7 +159,7 @@ func TestThreadClosure024FinishesQueuedQuestionsAndKeepsNewRootsIndependent(t *t
 						if !status.Terminal || status.Target == gateway.StatusTargetAgentSession && status.SessionState != "active" {
 							t.Fatalf("closed thread remained active work: %+v", status)
 						}
-						if status.Target == gateway.StatusTargetMessage && strings.Contains(gateway.StatusText(*status, now.Add(72*time.Hour)), "Elapsed:") {
+						if status.Target == gateway.StatusTargetMessage && strings.Contains(gateway.StatusText(*status, now.Add(72*time.Hour), ""), "Elapsed:") {
 							t.Fatal("final closure status retained a growing execution timer")
 						}
 					}
@@ -545,7 +545,7 @@ func TestThreadClosure024RecoveryUpdatesSettledLegacyStatus(t *testing.T) {
 			if final == nil || final.Target != gateway.StatusTargetMessage || final.SlackTS != knownTS || !final.Terminal || !gateway.ConversationClosed(final.Phase) {
 				t.Fatalf("settled legacy progress did not receive a closure update: %+v", final)
 			}
-			if strings.Contains(gateway.StatusText(*final, now.Add(72*time.Hour)), "Elapsed:") {
+			if strings.Contains(gateway.StatusText(*final, now.Add(72*time.Hour), ""), "Elapsed:") {
 				t.Fatal("legacy final update retained the offline execution timer")
 			}
 			storetest.Must(t, store.FinishStatus(ctx, *final, gateway.StatusResult{State: "settled", SlackTS: knownTS, Acknowledged: true}, now.Add(time.Second)))

@@ -30,6 +30,12 @@ For each individual integration, select `backend.auth.mode: user_oauth`, omit
 the independent DM user policy. Existing Slack tokens and `users:read` remain
 necessary. Use different Slack app IDs for independently active integrations.
 
+Set the integration's optional `display_name` to personalize invitations and
+browser pages, for example `Sign in to Viant Steward` and `Connected to Viant
+Steward as alice.` With no name they say `Sign in` and `Connected as alice.`
+The actual account name still comes from Agently; this setting does not change
+the integration identifier, callback URL, saved session or permissions.
+
 Agently owns the IdP client registration, client secret, scopes, token exchange
 and refresh. There is no second IdP client configuration in the gateway.
 

@@ -17,7 +17,7 @@ import (
 	"github.com/viant/slack-ai-gateway/internal/gateway"
 )
 
-var loginPage = template.Must(template.New("login").Parse(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Connect Viant Steward</title></head><body><main><h1>Connect Viant Steward</h1><p>Connect Slack account <code>{{.SlackUserID}}</code> for integration <strong>{{.Integration}}</strong> using your organization's sign-in page.</p><p>This link is private; do not share it. Continue only if you requested this connection from that Slack account.</p><form method="post" action="{{.Action}}"><input type="hidden" name="ticket" value="{{.Ticket}}"><input type="hidden" name="confirmation" value="{{.Confirmation}}"><button type="submit">Continue to sign in</button></form></main></body></html>`))
+var loginPage = template.Must(template.New("login").Parse(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{{.Heading}}</title></head><body><main><h1>{{.Heading}}</h1><p>Connect Slack account <code>{{.SlackUserID}}</code>{{if .DisplayName}} to <strong>{{.DisplayName}}</strong>{{end}} using your organization's sign-in page.</p><p>This link is private; do not share it. Continue only if you requested this connection from that Slack account.</p><form method="post" action="{{.Action}}"><input type="hidden" name="ticket" value="{{.Ticket}}"><input type="hidden" name="confirmation" value="{{.Confirmation}}"><button type="submit">Continue to sign in</button></form></main></body></html>`))
 
 const loginBeginTimeout = 10 * time.Second
 const loginCallbackTimeout = 30 * time.Second
@@ -111,8 +111,12 @@ func (s *Service) start(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Referrer-Policy", "same-origin")
 	w.Header().Set("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'; base-uri 'none'")
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	_ = loginPage.Execute(w, struct{ Action, Ticket, Confirmation, SlackUserID, Integration string }{
-		s.path + "/begin", ticket, tokenHash(browser + ":" + ticket), a.Session.SlackUserID, s.options.IntegrationName})
+	heading := "Connect your account"
+	if s.options.DisplayName != "" {
+		heading = "Connect " + s.options.DisplayName
+	}
+	_ = loginPage.Execute(w, struct{ Action, Ticket, Confirmation, SlackUserID, DisplayName, Heading string }{
+		s.path + "/begin", ticket, tokenHash(browser + ":" + ticket), a.Session.SlackUserID, s.options.DisplayName, heading})
 }
 
 func (s *Service) secure() bool { return len(s.base) >= 8 && s.base[:8] == "https://" }
@@ -227,7 +231,11 @@ func (s *Service) callback(w http.ResponseWriter, r *http.Request) {
 		s.fail(r.Context(), a.ID)
 		var remote *agently.BrowserError
 		if errors.Is(err, gateway.ErrDenied) || errors.As(err, &remote) && remote.Status == http.StatusForbidden {
-			s.page(w, http.StatusForbidden, "This account cannot access the configured Viant Steward agent. Contact an administrator.")
+			agent := "the configured agent"
+			if s.options.DisplayName != "" {
+				agent = s.options.DisplayName
+			}
+			s.page(w, http.StatusForbidden, "This account cannot access "+agent+". Contact an administrator.")
 			return
 		}
 		s.page(w, http.StatusServiceUnavailable, "Sign-in could not be completed. Return to Slack and use !account login to request a new link.")
@@ -281,7 +289,11 @@ func (s *Service) callback(w http.ResponseWriter, r *http.Request) {
 		published = &cachedSession{row: row, native: native}
 	}
 	http.SetCookie(w, &http.Cookie{Name: s.cookieName(a.ID), Value: "", Path: s.path + "/", HttpOnly: true, Secure: s.secure(), SameSite: http.SameSiteLaxMode, MaxAge: -1})
-	s.page(w, http.StatusOK, "Connected to Viant Steward as "+native.Principal+". Return to Slack and resend any question marked as not submitted. Existing requests will be checked again.")
+	connected := "Connected"
+	if s.options.DisplayName != "" {
+		connected += " to " + s.options.DisplayName
+	}
+	s.page(w, http.StatusOK, connected+" as "+native.Principal+". Return to Slack and resend any question marked as not submitted. Existing requests will be checked again.")
 }
 
 func (s *Service) fail(ctx context.Context, id int64) {
@@ -293,7 +305,12 @@ func (s *Service) fail(ctx context.Context, id int64) {
 func (s *Service) page(w http.ResponseWriter, code int, text string) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.WriteHeader(code)
-	_, _ = fmt.Fprintf(w, "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>Viant Steward sign-in</title></head><body><main><h1>Viant Steward sign-in</h1><p>%s</p></main></body></html>", template.HTMLEscapeString(text))
+	heading := "Sign in"
+	if s.options.DisplayName != "" {
+		heading += " to " + s.options.DisplayName
+	}
+	escapedHeading := template.HTMLEscapeString(heading)
+	_, _ = fmt.Fprintf(w, "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>%s</title></head><body><main><h1>%s</h1><p>%s</p></main></body></html>", escapedHeading, escapedHeading, template.HTMLEscapeString(text))
 }
 
 func (s *Service) attemptError(w http.ResponseWriter, err error, invalid string) {

@@ -98,7 +98,7 @@ func (b *routedBackend) CreateConversation(context.Context, string) (string, err
 }
 func (b *routedBackend) Query(_ context.Context, q gateway.Query, _ func(gateway.Turn) error) (gateway.Turn, error) {
 	b.queries.Add(1)
-	return gateway.Turn{ID: q.MessageID, State: "completed", Content: "offline reply"}, nil
+	return gateway.Turn{ID: q.MessageID, State: "completed", Content: "offline reply", ConversationURL: "http://127.0.0.1:9191/conversation/offline-conversation"}, nil
 }
 func (b *routedBackend) ReadTurn(context.Context, string, string, func(gateway.Turn) error) (gateway.Turn, error) {
 	return gateway.Turn{}, errors.New("unexpected read")
@@ -157,7 +157,7 @@ access:
 		backendReady := make(chan struct{})
 		out := &backendStateWriter{state: "ready", reached: backendReady}
 		directory := &routedDirectory{}
-		sender := &routedSender{cancel: cancel, wantResponse: "[View full response in Agently](http://127.0.0.1:9191/conversation/offline-conversation)\n\noffline reply"}
+		sender := &routedSender{cancel: cancel, wantResponse: "[View full response](http://127.0.0.1:9191/conversation/offline-conversation)\n\noffline reply"}
 		deps := dependencies{
 			login: func(context.Context, string, string, string, *scy.Resource, agently.OOBLoginMode) (gateway.AgentlyClientFactory, error) {
 				return backend, nil

@@ -99,7 +99,7 @@ func TestSettleNotifiesThreadClosureReasons(t *testing.T) {
 				job.BackendObservationUncertainSince = time.Now().Add(-16 * time.Minute)
 				w.finalSince = job.BackendObservationUncertainSince
 			}
-			err := w.settle(context.Background(), job, "conversation", Turn{ID: tc.turnID, State: tc.state}, tc.err)
+			err := w.settle(context.Background(), job, Turn{ID: tc.turnID, State: tc.state}, tc.err)
 			if tc.err == ErrBackendAuth {
 				if !errors.Is(err, ErrBackendAuth) {
 					t.Fatal("fatal auth failure suppressed")

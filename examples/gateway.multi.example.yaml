@@ -10,6 +10,7 @@ storage:
 
 integrations:
   - name: steward
+    display_name: Viant Steward
     transport: socket
     slack:
       app_id: A_STEWARD
@@ -48,6 +49,7 @@ integrations:
           Key: blowfish://default
 
   - name: support
+    display_name: Support Assistant
     transport: socket
     slack:
       app_id: A_SUPPORT

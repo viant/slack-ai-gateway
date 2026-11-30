@@ -19,7 +19,7 @@ import (
 	"github.com/viant/slack-ai-gateway/internal/gateway"
 )
 
-const ContractVersion = "github.com/viant/agently-core v0.1.59-0.20261104144409-65d86b32d5d9, AG-UI 1.0; see docs/agently-contract.md"
+const ContractVersion = "github.com/viant/agently-core v0.1.60-0.20261109173735-a37e7fd49266, AG-UI 1.0; see docs/agently-contract.md"
 const maxResponseBytes = 8 << 20
 
 // TokenProvider selects credentials for the execution principal, not the Slack
@@ -330,7 +330,8 @@ func (c *Client) readNativeTurn(ctx context.Context, conversationID, requestID, 
 	}
 	// Keep the worker's durable logical request identity at the adapter boundary;
 	// startedByMessageId and runId are not native turn identities.
-	result := gateway.Turn{ID: requestID, State: string(selected.Status)}
+	result := gateway.Turn{ID: requestID, State: string(selected.Status),
+		ConversationURL: strings.TrimRight(c.factory.base, "/") + "/conversation/" + url.PathEscape(conversationID)}
 	if selected.Elicitation != nil {
 		switch selected.Elicitation.Status {
 		case "accepted", "declined", "canceled", "failed": // resolved; turn status still governs publication

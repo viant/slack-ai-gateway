@@ -20,7 +20,7 @@ var (
 	ErrBackendAuth = errors.New("Backend session or execution identity rejected")
 	// User authentication failures affect the original Slack author only. They
 	// never transition the integration-wide backend connection lifecycle.
-	ErrUserAuthenticationRequired    = errors.New("Sign in to Viant Steward to continue")
+	ErrUserAuthenticationRequired    = errors.New("Sign in to continue")
 	ErrUserAuthenticationUnavailable = errors.New("User authentication is temporarily unavailable")
 	ErrBackendUnavailable            = errors.New("The agent backend is temporarily unavailable")
 	ErrSlackAuth                     = errors.New("Slack credentials rejected; runtime stopped")
@@ -198,9 +198,12 @@ type ProtocolSnapshot struct {
 type Turn struct {
 	// ID is the stable gateway request ID. Adapters resolve backend-native turn
 	// identities without changing the worker's durable correlation key.
-	ID               string
-	State            string // queued, running, completed, failed, canceled, waiting_for_user, unknown
-	Content          string
+	ID      string
+	State   string // queued, running, completed, failed, canceled, waiting_for_user, unknown
+	Content string
+	// ConversationURL is an optional browser link supplied by the backend adapter.
+	// It is presentation metadata, never an execution or authorization identity.
+	ConversationURL  string
 	ProtocolMessages json.RawMessage
 	ProtocolState    json.RawMessage
 	// StandaloneMessages contains only native public messages of this completed

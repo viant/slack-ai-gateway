@@ -199,7 +199,7 @@ and the native authentication style remain unchanged. No fixed pause is inserted
 This setting does not coordinate separate gateway or CLI processes and does not
 serialize conversations, queries or existing session refreshes. Restart after
 changing it. The default examples use serialization. See
-[connection recovery](operations.md#viant-steward-connection-recovery) for the
+[connection recovery](operations.md#agently-connection-recovery) for the
 first token-exchange `401` retry after 3–7 seconds, later retries after 60–75 seconds,
 and the server `Retry-After` floor.
 
@@ -220,7 +220,7 @@ its clients and connection pool. Each OOB login reads its configured resource
 again. Correcting a remote password/account/permission refusal can recover on the
 next authentication attempt without restart. Restart after changing YAML or
 correcting a hard local configuration or unreadable credential-resource problem,
-confirmed identity or security failure; see [connection recovery](operations.md#viant-steward-connection-recovery).
+confirmed identity or security failure; see [connection recovery](operations.md#agently-connection-recovery).
 Preserve
 existing sources until the replacement has been verified; no automatic
 configuration or credential hot reload is provided.

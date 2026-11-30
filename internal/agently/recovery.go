@@ -25,7 +25,7 @@ type missingSession struct {
 	retryAfterPresent bool
 }
 
-func (*missingSession) Error() string { return "Viant Steward session is unavailable" }
+func (*missingSession) Error() string { return "Agently session is unavailable" }
 func (*missingSession) Unwrap() error { return gateway.ErrBackendAuth }
 
 // Only redacted diagnostics leave the authentication boundary. candidate is a
@@ -203,7 +203,7 @@ func retryAfter(value string, now time.Time) time.Duration {
 func ValidateOOBReference(ctx context.Context, ref *scy.Resource) error {
 	secret, err := loadBasicSecret(ctx, ref)
 	if err != nil || secret == nil || secret.Username == "" || secret.Password == "" {
-		return &authFailure{message: "cannot load Viant Steward OOB credentials", permanent: true, stage: "local_configuration", category: "credentials_invalid"}
+		return &authFailure{message: "cannot load Agently OOB credentials", permanent: true, stage: "local_configuration", category: "credentials_invalid"}
 	}
 	return nil
 }
@@ -419,7 +419,7 @@ func (m *Manager) failed(generation uint64, err error) {
 		case api != nil:
 			// This API failure came from a conversation operation, not an auth
 			// endpoint. Keep its existing recovery delay and request semantics.
-			auth = &authFailure{message: "Viant Steward API request failed", stage: "backend_request", category: "remote_unavailable", status: api.Status,
+			auth = &authFailure{message: "Agently API request failed", stage: "backend_request", category: "remote_unavailable", status: api.Status,
 				retryAfter: api.RetryAfter, retryAfterPresent: api.retryAfterPresent, localRetryFloor: api.localRetryFloor}
 		default:
 			auth = loginFailure("identity", gateway.ErrBackendAuth.Error(), gateway.ErrBackendAuth, nil)
@@ -506,15 +506,15 @@ func (m *Manager) verifyOrLogin(ctx context.Context) (gateway.AgentlyClientFacto
 			if native, ok := current.(*Factory); ok {
 				candidate = native
 			}
-			return nil, loginFailure("readiness", "Viant Steward session verification failed", err, candidate)
+			return nil, loginFailure("readiness", "Agently session verification failed", err, candidate)
 		}
 	}
 	if m.login == nil {
-		return nil, &authFailure{message: "Viant Steward authentication is not configured", permanent: true, stage: "local_configuration", category: "configuration_invalid"}
+		return nil, &authFailure{message: "Agently authentication is not configured", permanent: true, stage: "local_configuration", category: "configuration_invalid"}
 	}
 	factory, err := m.login(ctx)
 	if err == nil && factory == nil {
-		err = &authFailure{message: "Viant Steward authentication returned no session", permanent: true, stage: "local_configuration", category: "configuration_invalid"}
+		err = &authFailure{message: "Agently authentication returned no session", permanent: true, stage: "local_configuration", category: "configuration_invalid"}
 	}
 	return factory, err
 }
@@ -524,7 +524,7 @@ func (m *Manager) verifyOrLogin(ctx context.Context) (gateway.AgentlyClientFacto
 // when /auth/me confirms that the old cookie session no longer exists.
 func (m *Manager) Run(ctx context.Context) error {
 	if !m.running.CompareAndSwap(false, true) {
-		return errors.New("Viant Steward recovery is already running")
+		return errors.New("Agently recovery is already running")
 	}
 	m.mu.Lock()
 	m.runContext = ctx
@@ -576,7 +576,7 @@ func (m *Manager) Run(ctx context.Context) error {
 					if ctx.Err() == nil && err != nil {
 						var missing *missingSession
 						if !errors.As(err, &missing) {
-							err = loginFailure("readiness", "Viant Steward session verification failed", err, nil)
+							err = loginFailure("readiness", "Agently session verification failed", err, nil)
 						}
 						m.failed(generation, err)
 					}
@@ -616,7 +616,7 @@ func (m *Manager) Run(ctx context.Context) error {
 		}
 		var failure *authFailure
 		if !errors.As(err, &failure) {
-			err = loginFailure("authentication", "Viant Steward authentication failed", err, nil)
+			err = loginFailure("authentication", "Agently authentication failed", err, nil)
 			_ = errors.As(err, &failure)
 		}
 		m.mu.Lock()

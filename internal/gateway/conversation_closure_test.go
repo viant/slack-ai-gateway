@@ -65,8 +65,8 @@ func TestConversationClosureNoticePreservesConfirmedOutcome(t *testing.T) {
 func TestConversationClosedStatusHasNoRunningClock(t *testing.T) {
 	for _, phase := range []string{"conversation_closed", ConversationClosureReason("reconciliation_deadline")} {
 		s := GatewayJobProgress{Phase: phase, CreatedAt: time.Now().Add(-72 * time.Hour)}
-		first := StatusText(s, time.Now())
-		if second := StatusText(s, time.Now().Add(time.Hour)); first != second || strings.Contains(first, "Elapsed:") {
+		first := StatusText(s, time.Now(), "")
+		if second := StatusText(s, time.Now().Add(time.Hour), ""); first != second || strings.Contains(first, "Elapsed:") {
 			t.Fatalf("closed conversation retained a running clock: %q / %q", first, second)
 		}
 	}

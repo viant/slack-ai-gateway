@@ -9,6 +9,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"html"
 	"io"
 	"math/big"
 	"net/http"
@@ -45,7 +46,11 @@ func TestSubmittedTaskResumesThroughNativeLoginInAnotherThread034(t *testing.T) 
 			name = "login_eight_minutes_after_backend_completion"
 		}
 		t.Run(name, func(t *testing.T) {
-			f := newNativeTask034(t)
+			displayName := ""
+			if completedAgo != 0 {
+				displayName = "Example Assistant"
+			}
+			f := newNativeTask034(t, displayName)
 			ctx := context.Background()
 			f.login(t, "initial-login", "300.1")
 			question := f.message("long-task", "100.1", "Run the synthetic long task")
@@ -109,7 +114,11 @@ func TestSubmittedTaskResumesThroughNativeLoginInAnotherThread034(t *testing.T) 
 			f.accept(t, loginMessage)
 			f.stepAccount(t)
 			login := f.deliver(t)
-			if login.RootTS != "200.1" || login.Format != gateway.ReplyMarkdown {
+			label := "Sign in"
+			if displayName != "" {
+				label += " to " + displayName
+			}
+			if login.RootTS != "200.1" || login.Format != gateway.ReplyMarkdown || !strings.HasPrefix(login.Text, "["+label+"](") {
 				t.Fatalf("login invitation left W2: %+v", login)
 			}
 			f.completeLogin(t, login.Text)
@@ -147,7 +156,12 @@ func TestSubmittedTaskResumesThroughNativeLoginInAnotherThread034(t *testing.T) 
 			f.pollNow(t, jobID)
 			f.step(t)
 			answer := f.deliver(t)
-			if answer.JobID != jobID || answer.RootTS != "100.1" || answer.ChannelID != question.ChannelID || answer.Kind != gateway.DeliveryResponse || answer.Text != "the original task finished" {
+			responseLabel := "View full response"
+			if displayName != "" {
+				responseLabel += " in " + displayName
+			}
+			wantAnswer := "[" + responseLabel + "](" + f.backendURL + "/conversation/conversation-alice)\n\nthe original task finished"
+			if answer.JobID != jobID || answer.RootTS != "100.1" || answer.ChannelID != question.ChannelID || answer.Kind != gateway.DeliveryResponse || answer.Text != wantAnswer {
 				t.Fatalf("final answer did not return to original W1: %+v", answer)
 			}
 			finished := f.job(t, jobID)
@@ -199,15 +213,17 @@ func TestSubmittedTaskResumesThroughNativeLoginInAnotherThread034(t *testing.T) 
 }
 
 type nativeTask034 struct {
-	store    storage.Store
-	sql      *sql.DB
-	service  *userauth.Service
-	webURL   string
-	intake   gateway.Intake
-	worker   gateway.Worker
-	delivery gateway.DeliveryWorker
-	sender   *nativeSender034
-	business *nativeBusiness034
+	store       storage.Store
+	sql         *sql.DB
+	service     *userauth.Service
+	webURL      string
+	backendURL  string
+	displayName string
+	intake      gateway.Intake
+	worker      gateway.Worker
+	delivery    gateway.DeliveryWorker
+	sender      *nativeSender034
+	business    *nativeBusiness034
 }
 
 type nativeDirectory034 struct{ nativeLoginDirectory }
@@ -314,7 +330,7 @@ func (b *nativeBusiness034) serve(t *testing.T, w http.ResponseWriter, r *http.R
 	}
 }
 
-func newNativeTask034(t *testing.T) *nativeTask034 {
+func newNativeTask034(t *testing.T, displayName string) *nativeTask034 {
 	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
@@ -406,7 +422,7 @@ func newNativeTask034(t *testing.T) *nativeTask034 {
 	identities, err := root.ReconcileIntegrations(ctx, []storage.Integration{{Name: "personal", AppID: "A", WorkspaceID: "T", BackendType: "agently", BackendURL: core.URL, BackendAgentID: "steward", IdentityMode: "slack_user"}})
 	storetest.Must(t, err)
 	scope := root.Scope(identities[0].ID)
-	service, err := userauth.New(userauth.Options{IntegrationName: "personal", IntegrationID: identities[0].ID, PublicURL: web.URL, WorkspaceID: "T", Directory: nativeDirectory034{}, Store: scope, Broker: broker})
+	service, err := userauth.New(userauth.Options{IntegrationName: "personal", IntegrationID: identities[0].ID, DisplayName: displayName, PublicURL: web.URL, WorkspaceID: "T", Directory: nativeDirectory034{}, Store: scope, Broker: broker})
 	storetest.Must(t, err)
 	current.Store(service)
 	resolver, err := gateway.NewChannelPolicyResolver(gateway.ChannelScope{}, gateway.AccessRules{DirectMessages: &gateway.DirectMessageRule{Enabled: true, Users: &gateway.UserRule{Scope: "workspace_members_only"}}})
@@ -417,9 +433,9 @@ func newNativeTask034(t *testing.T) *nativeTask034 {
 	storetest.Must(t, err)
 	t.Cleanup(func() { storetest.Must(t, raw.Close()) })
 	sender := &nativeSender034{}
-	return &nativeTask034{store: scope, sql: raw, service: service, webURL: web.URL, business: business, sender: sender,
+	return &nativeTask034{store: scope, sql: raw, service: service, webURL: web.URL, backendURL: core.URL, displayName: displayName, business: business, sender: sender,
 		intake:   gateway.Intake{Store: scope, Route: route, StatusMode: gateway.StatusHybrid},
-		worker:   gateway.Worker{Store: scope, Clients: service, UserAuthentication: service, Policy: policy, AgentID: "steward", Timing: gateway.QueryTiming{PollInitial: time.Millisecond}},
+		worker:   gateway.Worker{Store: scope, Clients: service, UserAuthentication: service, Policy: policy, AgentID: "steward", DisplayName: displayName, Timing: gateway.QueryTiming{PollInitial: time.Millisecond}},
 		delivery: gateway.DeliveryWorker{Store: scope, Sender: sender, Policy: policy}}
 }
 
@@ -482,12 +498,19 @@ func (f *nativeTask034) login(t *testing.T, event, root string) {
 
 func (f *nativeTask034) completeLogin(t *testing.T, notice string) {
 	t.Helper()
-	match := regexp.MustCompile(`\[Sign in to Viant Steward\]\((https?://[^)\s]+)\)`).FindStringSubmatch(notice)
+	match := regexp.MustCompile(`\[Sign in(?:\\.|[^\\\]])*\]\((https?://[^)\s]+)\)`).FindStringSubmatch(notice)
 	if len(match) != 2 {
 		t.Fatalf("native login invitation missing: %s", notice)
 	}
 	browser, authorize := nativeBeginLogin032(t, f.webURL, f.service.BasePath(), match[1])
-	nativeCompleteLogin032(t, browser, authorize, "alice", http.StatusOK)
+	body := nativeCompleteLogin032(t, browser, authorize, "alice", http.StatusOK)
+	connected := "Connected"
+	if f.displayName != "" {
+		connected += " to " + f.displayName
+	}
+	if !strings.Contains(html.UnescapeString(body), connected+" as alice.") {
+		t.Fatal("native callback did not distinguish assistant name from the actual connected account")
+	}
 	principal, err := f.service.Resolve(context.Background(), "U_alice", "alice")
 	storetest.Must(t, err)
 	if principal != "alice" {

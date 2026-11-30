@@ -39,6 +39,56 @@ func TestTopologyResolvesMultipleInstallationsAndBackendsOffline(t *testing.T) {
 	}
 }
 
+func TestTopologyDisplayNamesAreOptionalNormalizedPresentation(t *testing.T) {
+	body, err := os.ReadFile(filepath.Join("..", "..", "examples", "gateway.multi.example.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var lines []string
+	for _, line := range strings.Split(string(body), "\n") {
+		if !strings.HasPrefix(line, "    display_name:") {
+			lines = append(lines, line)
+		}
+	}
+	text := strings.Join(lines, "\n")
+	path := filepath.Join(t.TempDir(), "display-names.yaml")
+	if err = os.WriteFile(path, []byte(text), 0600); err != nil {
+		t.Fatal(err)
+	}
+	c, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resolved, err := c.Topology()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resolved[0].DisplayName != "" || resolved[1].DisplayName != "" {
+		t.Fatal("omitted display names must select neutral presentation")
+	}
+	text = strings.Replace(text, "  - name: steward\n", "  - name: steward\n    display_name: '  Finance & <Ops>  '\n", 1)
+	text = strings.Replace(text, "  - name: support\n", "  - name: support\n    display_name: '  Support  '\n", 1)
+	if err = os.WriteFile(path, []byte(text), 0600); err != nil {
+		t.Fatal(err)
+	}
+	c, err = Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resolved, err = c.Topology()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resolved[0].Name != "steward" || resolved[0].DisplayName != "Finance & <Ops>" || resolved[1].Name != "support" || resolved[1].DisplayName != "Support" {
+		t.Fatalf("display names changed routing names or crossed integrations: %+v", resolved)
+	}
+	c.Integrations[0].DisplayName = " \t\r\n "
+	resolved, err = c.Topology()
+	if err != nil || resolved[0].DisplayName != "" || resolved[1].DisplayName != "Support" {
+		t.Fatalf("whitespace display name did not select neutral presentation: %+v %v", resolved, err)
+	}
+}
+
 func TestTopologyRejectsAmbiguousAndUnresolvedRoutes(t *testing.T) {
 	for _, tc := range []struct {
 		name string

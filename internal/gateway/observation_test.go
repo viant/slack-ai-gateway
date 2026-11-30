@@ -46,7 +46,7 @@ func TestObservationHealthyQuietExecutionHasNoLifetimeLimit(t *testing.T) {
 		s := &observationStore{}
 		j := observationJob()
 		w := Worker{Store: s}
-		err := w.observeAttempt(t.Context(), j, "conversation", func(ctx context.Context, observe func(Turn) error) (Turn, error) {
+		err := w.observeAttempt(t.Context(), j, func(ctx context.Context, observe func(Turn) error) (Turn, error) {
 			for range 10000 {
 				if err := observe(Turn{ID: "run", State: "running"}); err != nil {
 					return Turn{}, err
@@ -73,7 +73,7 @@ func TestObservationFirstConfirmationTimeoutStartsUncertainty(t *testing.T) {
 		j := observationJob()
 		w := Worker{Store: s}
 		started := time.Now()
-		err := w.observeAttempt(t.Context(), j, "conversation", func(ctx context.Context, _ func(Turn) error) (Turn, error) {
+		err := w.observeAttempt(t.Context(), j, func(ctx context.Context, _ func(Turn) error) (Turn, error) {
 			<-ctx.Done()
 			return Turn{}, ctx.Err()
 		})
@@ -101,7 +101,7 @@ func TestObservationRetriesPreserveDeadlineAndRecoverFreshWindow(t *testing.T) {
 		if s.writes != 0 || !j.BackendObservationUncertainSince.Equal(original) {
 			t.Fatal("retry or restart renewed uncertainty")
 		}
-		if err := w.observeAttempt(t.Context(), j, "conversation", func(ctx context.Context, _ func(Turn) error) (Turn, error) {
+		if err := w.observeAttempt(t.Context(), j, func(ctx context.Context, _ func(Turn) error) (Turn, error) {
 			<-ctx.Done()
 			return Turn{}, ctx.Err()
 		}); err != nil {
@@ -112,7 +112,7 @@ func TestObservationRetriesPreserveDeadlineAndRecoverFreshWindow(t *testing.T) {
 		}
 		w.finalSince = original
 		w.finalDeadline = time.Now().Add(120 * time.Second)
-		if err := w.observeAttempt(t.Context(), j, "conversation", func(ctx context.Context, observe func(Turn) error) (Turn, error) {
+		if err := w.observeAttempt(t.Context(), j, func(ctx context.Context, observe func(Turn) error) (Turn, error) {
 			if err := observe(Turn{ID: "run", State: "running"}); err != nil {
 				return Turn{}, err
 			}
@@ -143,7 +143,7 @@ func TestObservationFinalProbeAndShutdown(t *testing.T) {
 			if shutdown {
 				cancel()
 			}
-			if err := w.observeAttempt(ctx, j, "conversation", func(context.Context, func(Turn) error) (Turn, error) { return Turn{}, errors.New("lost") }); err != nil {
+			if err := w.observeAttempt(ctx, j, func(context.Context, func(Turn) error) (Turn, error) { return Turn{}, errors.New("lost") }); err != nil {
 				t.Fatal(err)
 			}
 			if !j.BackendObservationUncertainSince.Equal(original) || s.writes != 0 {

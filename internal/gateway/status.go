@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 )
 
@@ -84,29 +85,40 @@ type StatusStore interface {
 	FinishStatus(context.Context, GatewayJobProgress, StatusResult, time.Time) error
 }
 
-func StatusText(s GatewayJobProgress, now time.Time) string {
+func StatusText(s GatewayJobProgress, now time.Time, displayName string) string {
 	if ConversationClosed(s.Phase) {
 		return "This Slack thread is closed for further requests. Start a new thread to continue."
+	}
+	name := strings.TrimSpace(displayName)
+	connection, contacting := "Connection to the agent", "Contacting the agent…"
+	working, queued := "Processing your request.", "Your request is queued."
+	failed, canceled := "The request could not be completed.", "The request was canceled."
+	signIn, session, destination := "Sign in", "Your session", ""
+	if name != "" {
+		connection, contacting = "Connection to "+name, "Contacting "+name+"…"
+		working, queued = name+" is working on your request.", name+" has queued your request."
+		failed, canceled = name+" could not complete this request.", name+" canceled this request."
+		signIn, session, destination = "Sign in to "+name, "Your "+name+" session", " to "+name
 	}
 	text := map[string]string{
 		"received":                   "Received your request. Waiting to start.",
 		"queued":                     "Your request is queued behind an earlier request in this thread.",
 		"blocked":                    "This request is blocked by an earlier request that needs operator attention.",
-		"contacting":                 "Contacting Viant Steward…",
-		"running":                    "Viant Steward is working on your request.",
-		"backend_queued":             "Viant Steward has queued your request.",
-		"backend_recovering":         "Connection to Viant Steward is temporarily unavailable. We are checking your existing request; it will not be submitted again.",
-		"backend_blocked":            "Connection to Viant Steward requires administrator attention. Your existing request will not be submitted again.",
-		"authentication_required":    "Sign in to Viant Steward using the link in this thread. An existing request will not be submitted again.",
-		"authentication_unavailable": "Your Viant Steward session is temporarily unavailable. An existing request will not be submitted again.",
+		"contacting":                 contacting,
+		"running":                    working,
+		"backend_queued":             queued,
+		"backend_recovering":         connection + " is temporarily unavailable. We are checking your existing request; it will not be submitted again.",
+		"backend_blocked":            connection + " requires administrator attention. Your existing request will not be submitted again.",
+		"authentication_required":    signIn + " using the link in this thread. An existing request will not be submitted again.",
+		"authentication_unavailable": session + " is temporarily unavailable. An existing request will not be submitted again.",
 		"authentication_completed":   "Sign-in has completed. Your question was not submitted. Send it again.",
-		"not_submitted":              "This question was not submitted to Viant Steward. Please try again after the connection is restored.",
+		"not_submitted":              "This question was not submitted" + destination + ". Please try again after the connection is restored.",
 		"checking":                   "Checking your existing request; it will not be submitted again.",
 		"delivering":                 "The response is ready. Delivering it to this thread…",
 		"delivered":                  "The response has been posted below.",
 		"completed":                  "Completed. The response has been posted below.",
-		"failed":                     "Viant Steward could not complete this request.",
-		"canceled":                   "Viant Steward canceled this request.",
+		"failed":                     failed,
+		"canceled":                   canceled,
 		"needs_review":               "This request needs operator attention. It will not be retried automatically.",
 		"delivery_uncertain":         "The response could not be fully confirmed as delivered. Operator attention is required.",
 		"integration_changed":        IntegrationNotice("integration_changed"),
@@ -118,9 +130,9 @@ func StatusText(s GatewayJobProgress, now time.Time) string {
 	if !s.Submitted {
 		switch s.Phase {
 		case "authentication_required":
-			text = "This question was not submitted. Sign in to Viant Steward using the link in this thread, then send your question again."
+			text = "This question was not submitted. " + signIn + " using the link in this thread, then send your question again."
 		case "authentication_unavailable":
-			text = "Your Viant Steward session is temporarily unavailable. This question was not submitted; please try again later."
+			text = session + " is temporarily unavailable. This question was not submitted; please try again later."
 		}
 	}
 	elapsed := max(time.Duration(0), now.Sub(s.CreatedAt)).Truncate(time.Second)
@@ -134,6 +146,7 @@ type StatusWorker struct {
 	Backend         BackendAvailability
 	Now             func() time.Time
 	RefreshInterval time.Duration
+	DisplayName     string
 	OnStatus        func(GatewayJobProgress, StatusResult, time.Time)
 }
 
@@ -218,7 +231,7 @@ func (w *StatusWorker) Prepare(ctx context.Context, local Store, kind string) (*
 			}
 		}
 		if s.Target != StatusTargetAgentSession {
-			text = StatusText(visible, w.now())
+			text = StatusText(visible, w.now(), w.DisplayName)
 		}
 		receipt, sendErr := w.Sender.SendStatus(sendCtx, s, text)
 		result := StatusResult{State: "ready", SlackTS: receipt.SlackTS, Acknowledged: receipt.Acknowledged,

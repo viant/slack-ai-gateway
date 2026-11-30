@@ -261,14 +261,14 @@ func runTopology(ctx context.Context, c config.Config, root storage.Store, out i
 			directory = deps.directory(tokens, route)
 		}
 		runtime := &runner.Runtime{StatusMode: local.StatusMode(), StatusRefreshInterval: local.StatusRefreshInterval(), Store: scope, Route: route, Backend: backend,
-			Source: source, Sender: sender, AgentID: local.Agently.AgentID, Log: integrationLog, ResponseMode: local.ResponseMode(), AgentlyBaseURL: local.Agently.BaseURL,
+			Source: source, Sender: sender, AgentID: local.Agently.AgentID, DisplayName: integration.DisplayName, Log: integrationLog, ResponseMode: local.ResponseMode(),
 			Policy: gateway.ConfiguredPolicy{Route: route, PrincipalID: local.Agently.PrincipalID, Directory: directory}}
 		if integration.Backend.Auth.Mode == "user_oauth" {
 			broker, err := agently.NewBrowserBroker(local.Agently.BaseURL, local.Agently.AgentID, nil)
 			if err != nil {
 				return err
 			}
-			authentication, err := userauth.New(userauth.Options{IntegrationName: integration.Name, IntegrationID: identity.ID, PublicURL: c.UserAuth.PublicURL,
+			authentication, err := userauth.New(userauth.Options{IntegrationName: integration.Name, DisplayName: integration.DisplayName, IntegrationID: identity.ID, PublicURL: c.UserAuth.PublicURL,
 				WorkspaceID: route.WorkspaceID, Directory: directory, Store: scope, Broker: broker})
 			if err != nil {
 				return err

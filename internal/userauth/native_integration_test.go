@@ -160,7 +160,7 @@ func TestIndividualLoginThroughNativeCoreAndDurableGatewayRestart(t *testing.T) 
 	}
 	service := makeService()
 	current.Store(service)
-	signInPattern := regexp.MustCompile(`\[Sign in to Viant Steward\]\((https?://[^)\s]+)\)`)
+	signInPattern := regexp.MustCompile(`\[Sign in\]\((https?://[^)\s]+)\)`)
 	for index, subject := range []string{"alice", "bob"} {
 		user := "U_" + subject
 		message := gateway.Message{ThreadKey: gateway.ThreadKey{WorkspaceID: "T", ChannelID: "D_" + subject, RootTS: fmt.Sprintf("1.%06d", index+1)}, AppID: "A", EventID: "E_" + subject, AuthorID: user, MessageTS: fmt.Sprintf("1.%06d", index+1), Surface: gateway.SurfaceDirectMessage, Text: "synthetic question", StatusMode: gateway.StatusAgentSession}

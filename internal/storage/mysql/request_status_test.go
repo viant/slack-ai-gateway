@@ -115,7 +115,7 @@ func TestStatusProjectionLongRequestAndMultipartDelivery(t *testing.T) {
 	if a.ObservedState != "running" || !a.ObservedAt.Equal(confirmedAt) {
 		t.Fatal("last confirmation lost or invented")
 	}
-	if text := gateway.StatusText(*a, now); !strings.Contains(text, "will not be submitted again") || strings.Contains(text, "Last confirmed state:") {
+	if text := gateway.StatusText(*a, now, ""); !strings.Contains(text, "will not be submitted again") || strings.Contains(text, "Last confirmed state:") {
 		t.Fatal("checking must retain the no-resubmission notice without adding diagnostic history to Slack")
 	}
 	confirmStatus(t, s, a, now)

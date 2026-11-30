@@ -248,7 +248,7 @@ the acknowledgement. The admission timer also excludes residence in the SDK's
 event buffer. Investigate bursts and transport write errors separately from the
 time spent in the admission handler; increasing its timeout can delay later events.
 
-## Viant Steward connection recovery
+## Agently connection recovery
 
 This section describes shared `oob_session` authentication. Individual `user_oauth`
 uses per-user sessions without integration-wide backend readiness; see
@@ -336,7 +336,7 @@ durable Slack reply explaining that the question was not submitted. This also
 closes previously accepted but unstarted questions, including on gateway restart.
 These questions **never execute automatically after recovery**; the user may
 submit a new question after readiness returns. A locally completed notice is not
-a successful Viant Steward execution. Deduplication, access checks, ordering and
+a successful backend execution. Deduplication, access checks, ordering and
 uncertain-delivery rules still apply in every status mode, including `agent_session`.
 
 A readiness transition closes admission before dispatching cleanup to thread

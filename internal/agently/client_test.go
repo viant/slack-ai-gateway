@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -72,6 +73,42 @@ func TestSessionMutationOriginWithHTTPSAndBasePath(t *testing.T) {
 			}
 			if calls.Load() != 1 {
 				t.Fatal("request not sent exactly once")
+			}
+		})
+	}
+}
+
+func TestCanonicalTurnConversationURLPreservesBasePathAndEscapesID(t *testing.T) {
+	const conversationID = "example /?#🙂"
+	for _, prefix := range []string{"", "/prefix"} {
+		t.Run("base"+prefix, func(t *testing.T) {
+			var calls atomic.Int64
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				calls.Add(1)
+				if r.Method != http.MethodGet || r.URL.EscapedPath() != prefix+"/v1/conversations/"+url.PathEscape(conversationID)+"/transcript" || r.URL.RawQuery != "" {
+					t.Error("canonical read lost the configured prefix or escaped identity")
+				}
+				w.Header().Set("Content-Type", "application/json")
+				if err := json.NewEncoder(w).Encode(map[string]any{"conversation": map[string]any{
+					"conversationId": conversationID,
+					"turns":          []any{map[string]any{"turnId": "native-turn", "status": "completed", "assistant": map[string]any{"final": map[string]string{"content": "answer"}}}},
+				}}); err != nil {
+					t.Error(err)
+				}
+			}))
+			defer srv.Close()
+			base := srv.URL + prefix + "///"
+			factory, err := NewFactory(base, srv.Client(), tokenFunc(func(context.Context, string) (string, error) {
+				return "test-credential", nil
+			}))
+			if err != nil {
+				t.Fatal(err)
+			}
+			client := &Client{factory: factory, principal: "example-user"}
+			turn, err := client.readNativeTurn(context.Background(), conversationID, "request", "native-turn")
+			wantURL := srv.URL + prefix + "/conversation/" + url.PathEscape(conversationID)
+			if err != nil || turn.Content != "answer" || turn.ConversationURL != wantURL || calls.Load() != 1 {
+				t.Fatalf("canonical conversation URL: turn=%+v calls=%d err=%v", turn, calls.Load(), err)
 			}
 		})
 	}

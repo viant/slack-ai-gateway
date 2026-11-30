@@ -126,7 +126,7 @@ func TestAuthenticationStatusDescribesSubmissionAccurately(t *testing.T) {
 		for _, phase := range []string{"authentication_required", "authentication_unavailable"} {
 			for _, submitted := range []bool{false, true} {
 				s := GatewayJobProgress{Mode: mode, Submitted: submitted, Phase: phase, CreatedAt: time.Now()}
-				text := StatusText(s, time.Now())
+				text := StatusText(s, time.Now(), "")
 				if submitted && (!strings.Contains(text, "existing request") || !strings.Contains(text, "not be submitted again")) {
 					t.Fatalf("submitted request lost reconciliation guidance: %s", text)
 				}
