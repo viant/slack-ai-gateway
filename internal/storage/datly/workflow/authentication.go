@@ -323,6 +323,14 @@ func (x *execution) requireUserAuthentication(ctx context.Context, in *Input, ou
 		return gateway.ErrConflict
 	}
 	out.AccountWork = control
+	if rq.QueryNotSent != nil {
+		if control || rq.CreationNotSent {
+			return gateway.ErrConflict
+		}
+		if err := x.resetUnsentQuery(ctx, j, rq.QueryNotSent); err != nil {
+			return err
+		}
+	}
 	if finishedJob(j) {
 		return nil
 	}
@@ -426,10 +434,31 @@ func (x *execution) requireUserAuthentication(ctx context.Context, in *Input, ou
 		}
 	}
 	deduplicate := j.GatewayExecutionReason == rq.Reason && (rq.Reason != "authentication_required" || reusable || passiveSignedOut)
+	// Authorization can clear a stale display reason before ReadTurn confirms
+	// the execution. Existing notice timestamps retain that same interruption
+	// across those retries without another query or a durable episode flag.
+	sameEpisodeNotice := false
+	if j.BackendSubmissionStartedAt != nil && j.BackendObservationUncertainSince != nil {
+		for _, d := range j.SlackOutgoingMessages {
+			if d.SlackMessageKind == gateway.DeliveryAuthenticationNotice && !d.CreatedAt.Before(*j.BackendObservationUncertainSince) &&
+				(!passiveSignedOut || !d.CreatedAt.Before(s.UpdatedAt)) {
+				sameEpisodeNotice = true
+				break
+			}
+		}
+	}
+	if !issue && sameEpisodeNotice {
+		deduplicate = true
+	}
 	if passiveSignedOut {
-		// Both reasons describe the same interruption until a confirmed
-		// observation or ready-session reconciliation clears the job reason.
-		deduplicate = j.GatewayExecutionReason == "authentication_required" || j.GatewayExecutionReason == "authentication_unavailable"
+		// Deliberate logout remains passive. A new unusable invitation can
+		// still be renewed above when sign-in is actually required.
+		deduplicate = sameEpisodeNotice || j.GatewayExecutionReason == "authentication_required" || j.GatewayExecutionReason == "authentication_unavailable"
+	}
+	if rq.QueryNotSent != nil {
+		// The committed provisional marker is being withdrawn. A previous
+		// interruption notice cannot describe this terminal non-submission.
+		deduplicate = false
 	}
 	if !deduplicate {
 		index := authenticationNoticeIndex(j)

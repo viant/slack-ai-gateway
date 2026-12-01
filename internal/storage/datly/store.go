@@ -348,6 +348,10 @@ func (s *Store) CloseThread(ctx context.Context, id int64, reason string) (bool,
 func (s *Store) Reject(ctx context.Context, id int64, text string, parts ...gateway.ReplyPart) error {
 	return s.apply(ctx, &workflow.Input{Action: "reject", ID: id, Text: text, Parts: parts})
 }
+
+func (s *Store) RejectUnsubmittedQuery(ctx context.Context, proof gateway.QueryNotSentProof, reason string) error {
+	return s.apply(ctx, &workflow.Input{Action: "reject", ID: proof.JobID, Text: reason, QueryNotSent: &proof})
+}
 func (s *Store) Delivered(ctx context.Context, id int64, text string) error {
 	return s.apply(ctx, &workflow.Input{Action: "delivered", ID: id, Text: text})
 }

@@ -261,7 +261,15 @@ func (w Worker) step(ctx context.Context, j *GatewayJob) (result error) {
 	preparing = false
 	return w.execute(func() error {
 		return w.observeAttempt(runtimeContext, j, func(attempt context.Context, observe func(Turn) error) (Turn, error) {
-			return client.Query(attempt, Query{ConversationID: b.ConversationID, MessageID: j.GatewayRequestID, AgentID: w.AgentID, Text: j.Text, ProtocolMessages: b.ProtocolMessages, ProtocolState: b.ProtocolState}, observe)
+			turn, queryErr := client.Query(attempt, Query{ConversationID: b.ConversationID, MessageID: j.GatewayRequestID, AgentID: w.AgentID, Text: j.Text, ProtocolMessages: b.ProtocolMessages, ProtocolState: b.ProtocolState}, observe)
+			if errors.Is(queryErr, ErrQueryNotSent) {
+				// Only this fresh invocation can authorize releasing its provisional
+				// marker. Reconciliation through ReadTurn never reconstructs proof.
+				j.QueryNotSent = &QueryNotSentProof{ThreadKey: j.ThreadKey, Decision: b.Decision,
+					JobID: j.ID, GatewayRequestID: j.GatewayRequestID, ClaimCount: j.ClaimCount,
+					ConversationBindingID: b.ID, ConversationID: b.ConversationID}
+			}
+			return turn, queryErr
 		})
 	})
 }
@@ -343,6 +351,9 @@ func (w Worker) settle(ctx context.Context, j *GatewayJob, turn Turn, err error)
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
 	defer cancel()
 	if err != nil {
+		if handled, saveErr := w.settleUnsubmittedQuery(ctx, j, err); handled {
+			return saveErr
+		}
 		if handled, authErr := w.handleUserAuthentication(ctx, j, err); handled {
 			return authErr
 		}
@@ -429,6 +440,51 @@ func (w Worker) settle(ctx context.Context, j *GatewayJob, turn Turn, err error)
 		return w.Store.Complete(ctx, j.ID, turn.ID, result, parts, ProtocolSnapshot{Messages: turn.ProtocolMessages, State: turn.ProtocolState})
 	}
 	return w.Store.Complete(ctx, j.ID, turn.ID, result, parts)
+}
+
+// settleUnsubmittedQuery consumes only trusted evidence from the fresh Query
+// branch. The Store checks the claim and binding again in the same transaction
+// as the terminal outcome and notice. Failed persistence leaves the marker intact.
+func (w Worker) settleUnsubmittedQuery(ctx context.Context, j *GatewayJob, cause error) (bool, error) {
+	if j.QueryNotSent == nil || !errors.Is(cause, ErrQueryNotSent) {
+		return false, nil
+	}
+	var err error
+	switch {
+	case errors.Is(cause, ErrDenied):
+		err = w.Store.RejectUnsubmittedQuery(ctx, *j.QueryNotSent, "policy_denied")
+	case errors.Is(cause, ErrBackendProtocol), errors.Is(cause, ErrBackendAuth) && w.Backend == nil:
+		return false, nil // Preserve confirmed identity and protocol failures.
+	default:
+		if handled, authErr := w.handleUserAuthentication(ctx, j, cause); handled {
+			err = authErr
+		} else if w.UserAuthentication != nil {
+			// A preflight timeout/cancellation can bypass auth classification.
+			// This fresh persistence context still records definite non-submission.
+			err = w.UserAuthentication.Unavailable(ctx, j)
+		} else {
+			reason := "backend_unavailable"
+			if w.Backend != nil && w.Backend.State() == BackendBlocked {
+				reason = "backend_blocked"
+			}
+			err = w.Store.RejectUnsubmittedQuery(ctx, *j.QueryNotSent, reason)
+		}
+	}
+	if errors.Is(err, ErrConflict) {
+		// A newer claim, closure or confirmed result owns the durable state.
+		// Discard this late invocation's proof without changing that work or
+		// turning an expected ownership race into a runtime persistence failure.
+		if w.Log != nil {
+			w.Log.Info("query_submission_proof_stale", "job_id", j.ID, "gateway_request_id", j.GatewayRequestID,
+				"claim_count", j.ClaimCount, "conversation_binding_id", j.QueryNotSent.ConversationBindingID)
+		}
+		return true, nil
+	}
+	if err == nil && w.Log != nil {
+		w.Log.Info("query_not_submitted", "job_id", j.ID, "gateway_request_id", j.GatewayRequestID,
+			"claim_count", j.ClaimCount, "conversation_binding_id", j.QueryNotSent.ConversationBindingID)
+	}
+	return true, err
 }
 
 func (w Worker) closeThread(ctx context.Context, j *GatewayJob, reason string) error {

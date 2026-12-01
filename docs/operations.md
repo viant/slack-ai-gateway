@@ -377,6 +377,18 @@ arrives, a confirmed conversation ID is saved but that question is closed as
 not submitted. The gateway obtains a fresh client and checks the epoch again
 before the first query marker. An unknown Create is never repeated automatically.
 
+A fresh Query may still fail during read-only preflight after its provisional
+start marker is saved. Only invocation-local proof that the chat POST never
+entered the underlying transport permits atomic cleanup of that marker and a
+`not_submitted` outcome. The existing conversation stays ready for later
+questions. Cleanup checks the current claim, request and binding identities and
+refuses already observed or closed work. The `query_not_submitted` diagnostic
+records job, request, claim and binding IDs without prompt or credential data.
+An obsolete proof rejected by those fences is logged as
+`query_submission_proof_stale` and leaves newer work untouched.
+Missing runs and restarted observation cannot supply this proof; no prompt is
+automatically replayed.
+
 Started requests retain their stored conversation/run/turn identifiers. Recovery
 attaches/reads the existing request without repeating a create or query POST;
 the current 20-minute uncertainty deadline is retained across outages and

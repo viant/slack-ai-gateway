@@ -40,6 +40,7 @@ type Input struct {
 	At                   time.Time
 	Text                 string
 	GatewayRequestID     string
+	QueryNotSent         *gateway.QueryNotSentProof `json:"-"`
 	Parts                []gateway.ReplyPart
 	Kind                 string
 	Limit                int

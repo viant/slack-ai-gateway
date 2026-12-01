@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/viant/agently-core/sdk"
@@ -80,6 +81,9 @@ func (f *Factory) ForPrincipal(_ context.Context, principal string) (gateway.Age
 type Client struct {
 	factory   *Factory
 	principal string
+	// Set only on a Query-local copy. Entering the underlying chat transport
+	// ends proof that the prompt was not dispatched, regardless of its result.
+	queryDispatched *atomic.Bool
 }
 
 // APIError never includes response bodies, URLs, tokens, prompts or raw transport
@@ -184,6 +188,9 @@ func (t classifiedTransport) RoundTrip(req *http.Request) (*http.Response, error
 			return nil, err
 		}
 	}
+	if t.client.queryDispatched != nil && req.Method == http.MethodPost && req.URL.String() == t.client.factory.base+"/v1/ag-ui/run" {
+		t.client.queryDispatched.Store(true)
+	}
 	response, err := t.base.RoundTrip(req)
 	if err != nil {
 		return nil, &APIError{}
@@ -286,7 +293,7 @@ func (c *Client) CreateConversation(ctx context.Context, agent string) (string, 
 	return out.ID, nil
 }
 
-func (c *Client) Query(ctx context.Context, q gateway.Query, observe func(gateway.Turn) error) (gateway.Turn, error) {
+func (c *Client) Query(ctx context.Context, q gateway.Query, observe func(gateway.Turn) error) (turn gateway.Turn, err error) {
 	if !validID(q.ConversationID) || !validID(q.MessageID) || q.AgentID == "" {
 		return gateway.Turn{}, gateway.ErrBackendProtocol
 	}
@@ -295,6 +302,29 @@ func (c *Client) Query(ctx context.Context, q gateway.Query, observe func(gatewa
 			return gateway.Turn{}, c.factory.rejectIdentity("conversation_identity")
 		}
 	}
+	var dispatched atomic.Bool
+	local := *c
+	local.queryDispatched = &dispatched
+	c = &local
+	defer func() {
+		if err == nil || dispatched.Load() {
+			return
+		}
+		var failure *authFailure
+		if errors.As(err, &failure) && failure.identity {
+			return // A confirmed identity rejection retains its fatal handling.
+		}
+		if errors.Is(err, gateway.ErrBackendAuth) && !UserSessionMissing(err) {
+			return // A confirmed identity rejection retains its fatal handling.
+		}
+		var api *APIError
+		if errors.As(err, &api) && api.Status == http.StatusForbidden {
+			// A read-only preflight denial rejects this unsent question. It
+			// does not prove the conversation's identity is wrong or closed.
+			err = errors.Join(gateway.ErrDenied, err)
+		}
+		err = errors.Join(gateway.ErrQueryNotSent, err)
+	}()
 	threadID, err := c.conversationThread(ctx, q.ConversationID)
 	if err != nil {
 		return gateway.Turn{}, err

@@ -29,6 +29,10 @@ var (
 	// not to have reached the transport. Authentication errors alone cannot
 	// distinguish that case from an ambiguous result of a dispatched mutation.
 	ErrConversationNotSent = errors.New("conversation creation was not submitted")
+	// ErrQueryNotSent is invocation-local evidence that a fresh Query failed
+	// before its chat POST entered the underlying transport. ReadTurn must never
+	// produce it; an absent backend run is not evidence of non-submission.
+	ErrQueryNotSent = errors.New("query was not submitted")
 )
 
 // CreationNotSubmittedReason is a private storage command disposition. Storage
@@ -110,9 +114,26 @@ type GatewayJob struct {
 	BackendObservedAt                time.Time
 	BackendObservationUncertainSince time.Time
 	PollAttempts                     int
+	ClaimCount                       int
 	// CreationNotSent is in-process evidence from the current create attempt.
 	// It is never reconstructed from a stored state or a generic HTTP error.
 	CreationNotSent bool `json:"-"`
+	// QueryNotSent fences trusted evidence from this fresh Query invocation.
+	// It is never recovered from durable state or accepted from Slack.
+	QueryNotSent *QueryNotSentProof `json:"-"`
+}
+
+// QueryNotSentProof binds a client's definite non-submission to the current
+// durable execution claim. Storage validates every identity before clearing a
+// provisional submission marker in its existing transaction.
+type QueryNotSentProof struct {
+	ThreadKey
+	Decision
+	JobID                 int64
+	GatewayRequestID      string
+	ClaimCount            int
+	ConversationBindingID int64
+	ConversationID        string
 }
 
 type ReplyFormat string
@@ -328,6 +349,9 @@ type Store interface {
 	// It returns true only when this invocation newly closed the physical thread.
 	CloseThread(context.Context, int64, string) (bool, error)
 	Reject(context.Context, int64, string, ...ReplyPart) error
+	// RejectUnsubmittedQuery ends only the proven unsent fresh Query, preserving
+	// its ready conversation binding. It shares Reject's native transaction.
+	RejectUnsubmittedQuery(context.Context, QueryNotSentProof, string) error
 	ClaimDelivery(context.Context) (*SlackOutgoingMessage, error)
 	GetDeliveryContext(context.Context, SlackOutgoingMessage) (*DeliveryContext, error)
 	Delivered(context.Context, int64, string) error

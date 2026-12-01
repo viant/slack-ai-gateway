@@ -179,11 +179,11 @@ func (s *Service) requireLogin(ctx context.Context, job *gateway.GatewayJob, exp
 	}
 	signIn := "[" + escapedLabel.String() + "](" + link + ")"
 	text := "Your question was not submitted. " + signIn + ", then send it again."
-	if !job.BackendSubmissionStartedAt.IsZero() {
+	if !job.BackendSubmissionStartedAt.IsZero() && job.QueryNotSent == nil {
 		text = signIn + " to check your existing request. Your question will not be submitted again."
 	}
 	request := authstate.RequireRequest{Reason: "authentication_required", JobID: job.ID, SlackUserID: job.AuthorID,
-		TicketHash: tokenHash(ticket), NoticeText: text, ExpiresAt: s.now().UTC().Add(LoginLifetime), CreationNotSent: job.CreationNotSent}
+		TicketHash: tokenHash(ticket), NoticeText: text, ExpiresAt: s.now().UTC().Add(LoginLifetime), CreationNotSent: job.CreationNotSent, QueryNotSent: job.QueryNotSent}
 	if job.JobKind == gateway.JobAccountLogin {
 		text = signIn + ", then return to Slack and send your question."
 		request.NoticeText = text
@@ -231,15 +231,15 @@ func (s *Service) Unavailable(ctx context.Context, job *gateway.GatewayJob) erro
 	if s.options.DisplayName != "" {
 		authentication += " to " + s.options.DisplayName
 	}
-	text := authentication + " is temporarily unavailable. Your question was not submitted. Please try again later."
-	if !job.BackendSubmissionStartedAt.IsZero() {
-		text = authentication + " is temporarily unavailable. We will check your existing request; your question will not be submitted again."
+	text := authentication + " was temporarily unavailable when this question was processed. Your question was not submitted. Please try again."
+	if !job.BackendSubmissionStartedAt.IsZero() && job.QueryNotSent == nil {
+		text = authentication + " was temporarily unavailable during the last attempt to check this request. Its outcome was not confirmed; the question was not submitted again."
 	}
 	var plain strings.Builder
 	for _, part := range gateway.RenderText(text) {
 		plain.WriteString(part.Text)
 	}
-	_, err := s.options.Store.RequireUserAuth(ctx, authstate.RequireRequest{Reason: "authentication_unavailable", JobID: job.ID, SlackUserID: job.AuthorID, NoticeText: plain.String(), CreationNotSent: job.CreationNotSent})
+	_, err := s.options.Store.RequireUserAuth(ctx, authstate.RequireRequest{Reason: "authentication_unavailable", JobID: job.ID, SlackUserID: job.AuthorID, NoticeText: plain.String(), CreationNotSent: job.CreationNotSent, QueryNotSent: job.QueryNotSent})
 	return err
 }
 
@@ -502,10 +502,14 @@ func (c *userClient) CreateConversation(ctx context.Context, agent string) (stri
 }
 func (c *userClient) Query(ctx context.Context, q gateway.Query, observe func(gateway.Turn) error) (gateway.Turn, error) {
 	if err := c.current(); err != nil {
-		return gateway.Turn{}, err
+		return gateway.Turn{}, errors.Join(gateway.ErrQueryNotSent, err)
 	}
 	turn, err := c.inner.Query(ctx, q, observe)
-	return turn, c.service.clientFailure(ctx, c.user, c.entry, err)
+	result := c.service.clientFailure(ctx, c.user, c.entry, err)
+	if errors.Is(err, gateway.ErrQueryNotSent) && !errors.Is(result, gateway.ErrQueryNotSent) {
+		result = errors.Join(gateway.ErrQueryNotSent, result)
+	}
+	return turn, result
 }
 func (c *userClient) ReadTurn(ctx context.Context, conversation, request string, observe func(gateway.Turn) error) (gateway.Turn, error) {
 	if err := c.current(); err != nil {

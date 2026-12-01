@@ -151,9 +151,9 @@ func TestDisplayNameUnavailableNoticeUsesEscapedPlainText035(t *testing.T) {
 				if err := s.Unavailable(context.Background(), job); err != nil {
 					t.Fatal(err)
 				}
-				suffix := " is temporarily unavailable. Your question was not submitted. Please try again later."
+				suffix := " was temporarily unavailable when this question was processed. Your question was not submitted. Please try again."
 				if submitted {
-					suffix = " is temporarily unavailable. We will check your existing request; your question will not be submitted again."
+					suffix = " was temporarily unavailable during the last attempt to check this request. Its outcome was not confirmed; the question was not submitted again."
 				}
 				if got := store.requests[0].NoticeText; got != tc.want+suffix {
 					t.Fatalf("unavailable notice=%q want=%q", got, tc.want+suffix)

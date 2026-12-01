@@ -173,11 +173,18 @@ func (x *execution) jobs(ctx context.Context, in *Input, out *Output) error {
 		x.affectJob(j)
 		out.GatewayJob = jobValue(j)
 		out.GatewayJob.State = "processing"
+		out.GatewayJob.ClaimCount = j.GatewayExecutionClaimCount + 1
 		return nil
 	}
 	j, err := x.job(ctx, in.ID, true)
 	if err != nil {
 		return err
+	}
+	if in.QueryNotSent != nil {
+		if in.Action != "reject" {
+			return gateway.ErrConflict
+		}
+		return x.rejectUnsubmittedQuery(ctx, j, in.QueryNotSent, in.Text)
 	}
 	if accountJob(j) {
 		if in.Action != "reject" || in.Text != "policy_denied" {
@@ -373,8 +380,19 @@ func (x *execution) bindJob(ctx context.Context, in *Input, out *Output, j *jr.G
 	row := jobUpdate(j)
 	id := int(b.ID)
 	row.SetConversationBindingId(&id)
+	restored := d.Mode == "slack_user" && d.OwnerID == j.SlackPromptAuthorId && j.BackendSubmissionStartedAt != nil &&
+		(j.GatewayExecutionReason == "authentication_required" || j.GatewayExecutionReason == "authentication_unavailable")
+	if restored {
+		// Successful authorization restores access, not knowledge of this run.
+		// Reuse the existing binding write and retain its uncertainty deadline.
+		row.SetGatewayExecutionReason("")
+		row.SetGatewayStatusUpdatedAt(timestamp(time.Now()))
+	}
 	if err = x.writeJobs(ctx, []*jw.GatewayJob{row}); err != nil {
 		return err
+	}
+	if restored {
+		x.affectJob(j)
 	}
 	out.ConversationBinding = b
 	return nil
@@ -459,7 +477,7 @@ func deref[T any](v *T) (z T) {
 func jobValue(j *jr.GatewayJob) *gateway.GatewayJob {
 	m := gateway.Message{ThreadKey: gateway.ThreadKey{WorkspaceID: j.SlackWorkspaceId, ChannelID: j.SlackChannelId, RootTS: j.SlackThreadRootMessageId}, AppID: j.SlackAppId, EventID: j.SlackEventId, AuthorID: j.SlackPromptAuthorId, MessageTS: j.SlackPromptMessageId, Text: deref(j.PromptText), HasAttachments: j.PromptHasAttachments != 0, Surface: gateway.MessageSurface(j.SlackConversationType), JobKind: gateway.JobKind(j.GatewayJobKind)}
 	m.Mentioned = m.MessageSurface() == gateway.SurfaceChannel
-	out := &gateway.GatewayJob{ID: int64(j.Id), Message: m, ConversationBindingID: int64(deref(j.ConversationBindingId)), GatewayRequestID: j.GatewayRequestId, State: j.GatewayExecutionState, Result: deref(j.GatewayExecutionResultText), Reason: j.GatewayExecutionReason, PollAttempts: j.BackendPollAttempts, BackendObservedState: j.BackendObservedState, BackendObservedAt: deref(j.BackendObservedAt), BackendObservationUncertainSince: deref(j.BackendObservationUncertainSince)}
+	out := &gateway.GatewayJob{ID: int64(j.Id), Message: m, ConversationBindingID: int64(deref(j.ConversationBindingId)), GatewayRequestID: j.GatewayRequestId, ClaimCount: j.GatewayExecutionClaimCount, State: j.GatewayExecutionState, Result: deref(j.GatewayExecutionResultText), Reason: j.GatewayExecutionReason, PollAttempts: j.BackendPollAttempts, BackendObservedState: j.BackendObservedState, BackendObservedAt: deref(j.BackendObservedAt), BackendObservationUncertainSince: deref(j.BackendObservationUncertainSince)}
 	if j.ConversationBinding != nil {
 		out.Decision = gateway.Decision{Mode: j.ConversationBinding.GatewayAccessMode, PrincipalID: j.ConversationBinding.BackendPrincipalId, OwnerID: j.ConversationBinding.GatewayBindingOwnerId}
 	}

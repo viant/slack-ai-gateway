@@ -122,12 +122,17 @@ invitation deduplication, renewal and uncertainty budget.
 
 While signed out, a submitted job emits at most one notice per continuous
 authentication interruption, even if checks alternate between authentication
-being unavailable and being required. Confirmed backend observation or ready
-session reconciliation ends that episode; a later interruption may notify again.
+being unavailable and being required. Successful authorization clears the stale
+authentication status in the existing progress message, while retaining the
+continuous uncertainty deadline and interruption-notice deduplication until a
+current backend observation confirms the execution. A later interruption may
+notify again after that confirmation.
 An interruption already in progress before logout remains the same episode.
 The notice describes a past pause and conditionally asks for sign-in, so its
 wording remains valid if it arrives after login completes. Already queued or
-in-flight notices are not canceled, and older Slack history is not rewritten.
+in-flight notices remain history, and older Slack messages are not rewritten.
+Only superseded pending authentication notices may be retired when a question is
+proven not to have been submitted and receives its terminal disposition.
 
 If a successful sign-in commits while an ordinary question is preparing its
 invitation, the saved session wins: no new invitation is issued. An unsubmitted
@@ -156,6 +161,23 @@ releases the local creation reservation and finishes the question as
 is restored, send the question again in the same Slack thread; the original
 question is never submitted automatically. A dispatched POST with an unknown
 outcome retains the conservative conversation-closure policy.
+
+This also applies to the chat POST for a new question in an existing conversation.
+If its read-only preflight or credential-generation check fails before the chat
+POST enters the transport, the gateway atomically finishes that question as
+`not_submitted`, using the current claim and binding to fence the cleanup. The
+existing backend conversation stays available for later questions from its
+original owner. A successful conversation creation followed by an unsent chat
+also preserves that known conversation. Sign in or wait for access to recover,
+then send the question again; it is never automatically replayed. An attachment,
+a missing run, or a restart without committed cleanup cannot establish that a
+previous prompt was unsent.
+
+Ordinary outage notices describe the failed attempt in the past tense. Current
+authentication and execution status appears in the editable progress message.
+Restoring access changes progress back to checking the existing request without
+extending its uncertainty deadline or repeatedly posting the same interruption
+notice.
 
 Sign-in links are private, single-use account-link invitations for the original
 Slack recipient. Do not forward them. The confirmation page identifies the

@@ -89,6 +89,20 @@ in the same Slack thread. An HTTP error from an actual creation POST, a timeout
 after dispatch, or an interrupted process without a committed disposition still
 uses the conservative unknown-creation policy.
 
+The same distinction applies to a fresh query in a known conversation. The
+adapter performs read-only preflight checks after the durable query-start marker.
+If that invocation proves its chat POST never entered the underlying transport,
+the gateway atomically clears the provisional marker, finishes only that question
+as `not_submitted`, and preserves the ready conversation and its history. The
+user can send another question in the same Slack thread after access returns.
+The cleanup is fenced by the current job claim, request and binding identities;
+an actual backend execution observation or a newer claim prevents it. Once the
+POST enters the underlying transport, even a connection error or HTTP rejection
+retains the existing reconciliation policy. An attachment uses the same AG-UI
+POST endpoint but can never supply this fresh-query evidence. A restart before
+cleanup commits also retains the conservative policy; missing runs alone cannot
+prove non-submission.
+
 The local `gateway_job` row combines execution and progress facts. Its numeric `id`
 links outgoing Slack messages, while `gateway_request_id` remains the separate
 128-bit random value encoded as 32 hexadecimal characters. It is not a formatted

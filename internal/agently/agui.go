@@ -174,7 +174,12 @@ func (c *Client) observeRun(ctx context.Context, conversationID, threadID, runID
 func terminalTurn(t gateway.Turn) bool {
 	return t.State == "completed" || t.State == "failed" || t.State == "canceled"
 }
-func observationError(err error) error {
+func observationError(err error) (safe error) {
+	defer func() {
+		if errors.Is(err, gateway.ErrQueryNotSent) && !errors.Is(safe, gateway.ErrQueryNotSent) {
+			safe = errors.Join(gateway.ErrQueryNotSent, safe)
+		}
+	}()
 	if errors.Is(err, gateway.ErrBackendUnavailable) {
 		return gateway.ErrBackendUnavailable
 	}

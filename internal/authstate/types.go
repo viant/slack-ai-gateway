@@ -6,6 +6,8 @@ import (
 	"context"
 	"errors"
 	"time"
+
+	"github.com/viant/slack-ai-gateway/internal/gateway"
 )
 
 var ErrInvalidAttempt = errors.New("login attempt is invalid, expired or already used")
@@ -67,6 +69,9 @@ type RequireRequest struct {
 	// CreationNotSent releases only the current, proven undispatched creation.
 	// It is trusted worker evidence, never a browser callback parameter.
 	CreationNotSent bool `json:"-"`
+	// QueryNotSent is fresh invocation evidence, never recovered from a row or
+	// accepted from a browser callback or other external request.
+	QueryNotSent *gateway.QueryNotSentProof `json:"-"`
 }
 
 type Selector struct {

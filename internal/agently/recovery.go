@@ -714,10 +714,14 @@ func (c *managedClient) CreateConversation(ctx context.Context, agent string) (s
 
 func (c *managedClient) Query(ctx context.Context, query gateway.Query, observe func(gateway.Turn) error) (gateway.Turn, error) {
 	if err := c.manager.valid(c.generation); err != nil {
-		return gateway.Turn{}, err
+		return gateway.Turn{}, errors.Join(gateway.ErrQueryNotSent, err)
 	}
 	turn, err := c.inner.Query(ctx, query, observe)
-	return turn, c.result(ctx, err)
+	result := c.result(ctx, err)
+	if errors.Is(err, gateway.ErrQueryNotSent) && !errors.Is(result, gateway.ErrQueryNotSent) {
+		result = errors.Join(gateway.ErrQueryNotSent, result)
+	}
+	return turn, result
 }
 
 func (c *managedClient) ReadTurn(ctx context.Context, conversation, turnID string, observe func(gateway.Turn) error) (gateway.Turn, error) {
