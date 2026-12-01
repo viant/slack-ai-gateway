@@ -149,6 +149,14 @@ link first displays confirmation so a link preview cannot start or consume login
 After connecting, the user sends the question again. Login attempts expire after
 ten minutes and are single-use.
 
+If access is lost while preparing the first backend conversation and the native
+client proves that its creation POST was not dispatched, the gateway atomically
+releases the local creation reservation and finishes the question as
+`not_submitted`. Existing sign-in or availability handling applies. After access
+is restored, send the question again in the same Slack thread; the original
+question is never submitted automatically. A dispatched POST with an unknown
+outcome retains the conservative conversation-closure policy.
+
 Sign-in links are private, single-use account-link invitations for the original
 Slack recipient. Do not forward them. The confirmation page identifies the
 Slack user and integration being connected; browser binding does not independently
@@ -203,24 +211,22 @@ implemented, while scheduled historical-data deletion remains outside this chang
 
 ## Prepare the real integration
 
-Prepare the expanded gateway schema before running the new binary; existing
-prerelease definitions are not automatically upgraded. Use fresh disposable
-databases for development or explicitly review and apply the required DDL through
-your schema tooling. Never run the destructive E2E initializer against data you
-intend to keep.
+Prepare the matching gateway schema before running the binary. Use fresh
+disposable databases for development or explicitly apply the required DDL
+through your schema tooling. Never run the destructive E2E initializer against
+data you intend to keep.
 
-The current schema uses `session_value`. MySQL schema version 5 and SQLite
-migration 004 only rename the earlier column; they do not convert or invalidate
-session data.
-MySQL schema version 7 and SQLite migration 006 add `gateway_job_kind`, defaulting
-to `prompt`. Existing rows retain prompt semantics; their text is not parsed
-again as commands. Prepare this additive schema change before deploying the new
-binary. The same upgrade adds a session/revision/ID index for the current
-per-user login-attempt lookup, while preserving the job index.
+The MySQL version-1 baseline already includes `session_value`,
+`gateway_job_kind`, the optional `slack_user_display_name` label, and the
+session/revision/ID index for per-user login-attempt lookup. Reapplication to the
+canonical baseline preserves sessions, account identifiers and existing rows;
+it does not complete missing schema fields in an already-versioned database.
 
-MySQL schema version 6 and SQLite migration 005 add the optional
-`slack_user_display_name` label. Existing sessions and account identifiers are
-preserved, and old rows start with an empty label.
+SQLite retains its separate history: migration 004 renames the session column
+without converting or invalidating values, migration 005 adds the optional
+Slack label, and migration 006 adds job classification and the login-attempt
+index. Historical prompts default to `prompt`; their text is not parsed again
+as commands.
 
 Register the exact gateway callback in both Agently's allowed OAuth redirects
 and the existing IdP client registration. Browser clients need access to the

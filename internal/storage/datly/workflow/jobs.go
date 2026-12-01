@@ -266,6 +266,15 @@ func (x *execution) jobs(ctx context.Context, in *Input, out *Output) error {
 			}
 		}
 	case "reject":
+		if in.Text == gateway.CreationNotSubmittedReason {
+			now := timestamp(time.Now())
+			if err := x.releaseUnsentCreation(ctx, j, now); err != nil {
+				return err
+			}
+			closeUnstarted(row, "backend_unavailable", now)
+			row.SetGatewayExecutionOutcome("not_submitted")
+			break
+		}
 		if localBackendFailure(in.Text) {
 			if (j.GatewayExecutionState != "pending" && j.GatewayExecutionState != "processing") || j.BackendSubmissionStartedAt != nil ||
 				(j.ConversationBinding != nil && (j.ConversationBinding.GatewayBindingState == "creating" || j.ConversationBinding.GatewayBindingState == "needs_review")) {
@@ -307,6 +316,24 @@ func (x *execution) jobs(ctx context.Context, in *Input, out *Output) error {
 		return x.touchBinding(ctx, deref(j.ConversationBindingId), time.Now())
 	}
 	return nil
+}
+
+// releaseUnsentCreation is called only with evidence from the current client
+// attempt, in the same native transaction that terminalizes that question.
+// Durable "creating" alone never proves that a remote POST was not dispatched.
+func (x *execution) releaseUnsentCreation(ctx context.Context, j *jr.GatewayJob, now time.Time) error {
+	b := j.ConversationBinding
+	if j.GatewayExecutionState != "processing" || j.BackendSubmissionStartedAt != nil || b == nil ||
+		b.Id != deref(j.ConversationBindingId) || b.IntegrationId != j.IntegrationId ||
+		b.SlackChannelId != j.SlackChannelId || b.SlackThreadRootMessageId != j.SlackThreadRootMessageId ||
+		b.GatewayBindingState != "creating" || b.BackendConversationId != nil || b.ClosedAt != nil {
+		return gateway.ErrConflict
+	}
+	row := &bw.ConversationBinding{}
+	row.SetId(b.Id)
+	row.SetGatewayBindingState("reserved")
+	row.SetUpdatedAt(now)
+	return x.writeBindings(ctx, []*bw.ConversationBinding{row})
 }
 func jobUpdate(j *jr.GatewayJob) *jw.GatewayJob {
 	r := &jw.GatewayJob{}

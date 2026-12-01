@@ -166,13 +166,13 @@ unsubmitted-work cleanup. Submitted work is not closed only because it is old. I
 working backend session for this repair. Repeated startup does not repeat the
 notice or change the original finish dates.
 
-The 15-minute uncertainty budget starts at the first unconfirmed observation,
+The 20-minute uncertainty budget starts at the first unconfirmed observation,
 stored in nullable `backend_observation_uncertain_since`. Repeated errors, status
 updates and restarts preserve it, including downtime. Current confirmation clears
 it. Confirmed queued/running work has no gateway lifetime cap. After uncertainty
 expires, one final verification attempt has up to 120 seconds, including readiness
 and cooldown waits. An interrupted final check may repeat after restart without
-renewing the 15-minute window. There is no prompt replay or automatic backend
+renewing the 20-minute window. There is no prompt replay or automatic backend
 cancellation.
 One collective durable notice distinguishes a possibly executed question from a
 definitely unsubmitted one and directs the user to start a new Slack thread.
@@ -248,6 +248,29 @@ the acknowledgement. The admission timer also excludes residence in the SDK's
 event buffer. Investigate bursts and transport write errors separately from the
 time spent in the admission handler; increasing its timeout can delay later events.
 
+## Slack credential diagnostics
+
+Slack startup failures use `integration_unavailable`; a stopped running
+integration uses `integration_stopped`. When known, both retain `token_type`,
+`phase`, safe `slack_code` and `http_status`. Missing native details are omitted.
+
+| `token_type` | Configuration to check | Operations |
+| --- | --- | --- |
+| `app` | `integrations[].slack.app_token_secret` | Socket Mode connection |
+| `bot` | `integrations[].slack.bot_token_secret` | Preflight, messages, progress updates and metadata |
+
+`phase=load_secret` identifies a local resource-read/decode problem; it does not
+mean Slack rejected a token. Other phases identify the known operation, such as
+`preflight`, `socket_connect`, `send_message`, `update_message`,
+`set_session_status` or `metadata`. Network disconnects retain the existing
+transport/reconnect behavior. An SDK event without an API code is not used to
+invent one. Token values, raw SDK errors and response bodies are excluded.
+
+For rejected credentials, correct the corresponding secret and restart. A broken
+bot token may prevent even an error notice from reaching Slack. Other healthy
+integrations remain independent; no new Slack credential retry or rotation loop
+is added.
+
 ## Agently connection recovery
 
 This section describes shared `oob_session` authentication. Individual `user_oauth`
@@ -263,7 +286,7 @@ No configuration switch or schema migration is needed for this behavior.
 | `starting` | Initial authentication/verification is in progress; transient failures retry |
 | `ready` | Expected session identity, protected metadata and configured agent verified |
 | `recovering` | A previously ready connection failed; the existing session is checked first |
-| `blocked` | Invalid local configuration or unreadable credential resource, confirmed identity mismatch or security violation; correct the cause and restart |
+| `blocked` | Invalid local configuration or credential-reference definition, confirmed identity mismatch or security violation; correct the cause and restart |
 
 Wait for both `slack_connection state=ready` and `agently_backend state=ready`
 before sending a new question. `agently_backend_retry` records `stage`, `category`,
@@ -306,8 +329,11 @@ Network failures, timeouts, `408`, `429` and server errors retain the existing
 exponential backoff of approximately 1–30 seconds, with jitter and longer
 `Retry-After` respected. Native session/token refresh is reused. A protected
 `401` with a valid cookie keeps the existing cooldown of at least 30 seconds;
-it does not immediately start another OOB login. A missing session can trigger a
-new OOB login. Each integration has one authentication attempt at a time. The
+it does not immediately start another OOB login. When verification still returns
+the same protected `401` after that cooldown, the manager can perform full OOB
+instead of repeatedly keeping the unusable session. A successful verification
+reuses the existing session. A missing session can also trigger a new OOB login.
+Each integration has one authentication attempt at a time. The
 default `oob_login_mode: serial_per_user` prevents overlapping OOB flows for the
 same OAuth token endpoint and credential username within one gateway process,
 including when the setting is omitted. Set the optional root field to `parallel`
@@ -353,7 +379,7 @@ before the first query marker. An unknown Create is never repeated automatically
 
 Started requests retain their stored conversation/run/turn identifiers. Recovery
 attaches/reads the existing request without repeating a create or query POST;
-the current 15-minute uncertainty deadline is retained across outages and
+the current 20-minute uncertainty deadline is retained across outages and
 restarts. Current confirmation ends that uncertainty period; a later outage starts
 a new one. The 120-second first-confirmation limit does not interrupt a healthy
 attached stream. Status messages explain that the connection is unavailable without
@@ -364,7 +390,12 @@ backend is unavailable. Historical `needs_review` rows, including older
 `backend_auth_or_identity_rejected` records, are finalized at startup; this does
 not resubmit their questions or reopen their backend conversation.
 
-For `blocked`, correct the local configuration or unreadable credential resource,
+Backend credential-resource read, permission, decode and incomplete-content
+failures retry through the existing Manager without a total attempt limit.
+Each attempt remains bounded and shutdown cancels recovery. Repair the resource
+and wait for verified readiness; there is no separate secret-polling loop.
+
+For `blocked`, correct the local configuration or credential-reference definition,
 confirmed identity mismatch or endpoint/redirect/state/PKCE security problem,
 then restart. A remote `403`
 alone does not prove an identity mismatch. Every recovery attempt still verifies

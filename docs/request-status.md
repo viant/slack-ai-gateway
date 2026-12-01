@@ -31,7 +31,7 @@ controls that UI's wording. In `hybrid`, the textual message uses the configured
 name.
 
 The interval does not change update retries (30 seconds), the first-confirmation
-budget (120 seconds), or the continuous observation-uncertainty budget (15 minutes).
+budget (120 seconds), or the continuous observation-uncertainty budget (20 minutes).
 Confirmed queued/running executions have no gateway lifetime cap. There is no
 status-disable or answer-streaming switch.
 
@@ -79,18 +79,18 @@ replace an already prepared or confirmed-complete response with an outage status
 
 ## Automatic conversation closure
 
-A confirmed queued/running execution may continue beyond 15 minutes, including
+A confirmed queued/running execution may continue beyond 20 minutes, including
 through a quiet tool call. The first current confirmation of an attachment has
 a 120-second budget; a missing turn immediately after `RUN_STARTED` remains
 contacting while that budget is available.
 
 The first failure to confirm the state saves `backend_observation_uncertain_since`.
 Repeated errors and restarts do not move this timestamp. A current correlated
-confirmation clears it; historical replay alone cannot clear it. After 15 minutes
+confirmation clears it; historical replay alone cannot clear it. After 20 minutes
 of continuous uncertainty the gateway makes a final verification attempt of up
 to 120 seconds, including any wait for backend readiness/cooldown. If the outcome
 remains unknown, local handling ends. A restart can repeat an interrupted short
-final check, but never grants another 15-minute window. No replacement prompt is
+final check, but never grants another 20-minute window. No replacement prompt is
 submitted. If abrupt process termination prevented the uncertainty write, its
 start is recorded at first detection after restart.
 An unsafe or unsupported execution state, uncertain conversation creation or an

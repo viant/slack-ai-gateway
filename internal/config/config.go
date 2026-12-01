@@ -286,9 +286,9 @@ func (c Config) ValidateAgently() error {
 		if strings.TrimSpace(c.Agently.PrincipalID) == "" {
 			return fmt.Errorf("oob_session requires principal_id")
 		}
-		if c.Agently.Auth.Secret.Validate() != nil {
-			return fmt.Errorf("agently.auth.secret requires a resource URL")
-		}
+		// OOB reference validation belongs to backend initialization. A bad
+		// credential definition blocks only that integration's backend, so
+		// Slack can still explain its unavailability to the user.
 	case "user_oauth":
 		if c.Agently.PrincipalID != "" || c.Agently.Auth.Secret != nil {
 			return fmt.Errorf("user_oauth does not accept principal_id or an account secret")
@@ -341,27 +341,32 @@ func (SlackTokens) GoString() string { return "[Slack credentials redacted]" }
 
 // LoadSlackTokens is invoked only by an explicitly started Slack runtime.
 func (c Config) LoadSlackTokens(ctx context.Context) (tokens SlackTokens, err error) {
+	role := ""
 	defer func() {
 		if recover() != nil {
-			tokens, err = SlackTokens{}, fmt.Errorf("cannot decode Slack credentials")
+			tokens, err = SlackTokens{}, gateway.NewSlackFailure(role, "load_secret", nil)
 		}
 	}()
 	if err := c.ValidateSlack(); err != nil {
 		return SlackTokens{}, err
 	}
 	app := *c.Slack.AppTokenSecret
+	role = "app"
 	appSecret, err := scy.New().Load(ctx, &app)
 	if err != nil || appSecret == nil {
-		return SlackTokens{}, fmt.Errorf("cannot load Slack app token")
+		return SlackTokens{}, gateway.NewSlackFailure("app", "load_secret", nil)
 	}
 	bot := *c.Slack.BotTokenSecret
+	role = "bot"
 	botSecret, err := scy.New().Load(ctx, &bot)
 	if err != nil || botSecret == nil {
-		return SlackTokens{}, fmt.Errorf("cannot load Slack bot token")
+		return SlackTokens{}, gateway.NewSlackFailure("bot", "load_secret", nil)
 	}
 	tokens = SlackTokens{App: appSecret.String(), Bot: botSecret.String()}
-	if !strings.HasPrefix(tokens.App, "xapp-") || !strings.HasPrefix(tokens.Bot, "xoxb-") || strings.ContainsAny(tokens.App+tokens.Bot, " \r\n\t") {
-		return SlackTokens{}, fmt.Errorf("Slack token resources are invalid")
+	for _, token := range []struct{ role, value, prefix string }{{"app", tokens.App, "xapp-"}, {"bot", tokens.Bot, "xoxb-"}} {
+		if !strings.HasPrefix(token.value, token.prefix) || strings.ContainsAny(token.value, " \r\n\t") {
+			return SlackTokens{}, gateway.NewSlackFailure(token.role, "load_secret", nil)
+		}
 	}
 	return tokens, nil
 }

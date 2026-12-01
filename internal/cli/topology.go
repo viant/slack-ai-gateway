@@ -207,7 +207,7 @@ func runTopology(ctx context.Context, c config.Config, root storage.Store, out i
 		}
 		tokens, err := local.LoadSlackTokens(ctx)
 		if err != nil {
-			integrationLog.Error("integration_unavailable", "reason", "slack_credentials_unavailable")
+			integrationLog.Error("integration_unavailable", append([]any{"reason", "slack_credentials_unavailable"}, gateway.SlackLogAttrs(err)...)...)
 			if err = scope.FailCleanup(ctx, "slack_credentials_unavailable"); err != nil {
 				return err
 			}
@@ -218,15 +218,11 @@ func runTopology(ctx context.Context, c config.Config, root storage.Store, out i
 			// Each Slack author selects a private native BFF session below. A
 			// missing user session must not create an integration-wide manager.
 		} else if integration.Backend.Type == "agently" {
-			var credentialErr error
-			if deps.validateSecret != nil {
-				if credentialErr = deps.validateSecret(ctx, local.Agently.Auth.Secret); credentialErr != nil {
-					integrationLog.Error("integration_backend_unavailable", "reason", "backend_credentials_unavailable")
-				}
-			}
 			login = func(ctx context.Context) (gateway.AgentlyClientFactory, error) {
-				if credentialErr != nil {
-					return nil, gateway.ErrBackendAuth
+				if deps.validateSecret != nil {
+					if err := deps.validateSecret(ctx, local.Agently.Auth.Secret); err != nil {
+						return nil, err
+					}
 				}
 				a := local.Agently
 				return deps.login(ctx, a.BaseURL, a.PrincipalID, a.AgentID, a.Auth.Secret, local.OOBLoginMode)
@@ -250,7 +246,7 @@ func runTopology(ctx context.Context, c config.Config, root storage.Store, out i
 		}
 		source, sender, err := deps.connect(ctx, tokens, route, integrationLog)
 		if err != nil {
-			integrationLog.Error("integration_unavailable", "reason", "slack_preflight_failed")
+			integrationLog.Error("integration_unavailable", append([]any{"reason", "slack_preflight_failed"}, gateway.SlackLogAttrs(err)...)...)
 			if err = scope.FailCleanup(ctx, "slack_transport_unavailable"); err != nil {
 				return err
 			}

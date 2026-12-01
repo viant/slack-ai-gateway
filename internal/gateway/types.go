@@ -25,7 +25,16 @@ var (
 	ErrBackendUnavailable            = errors.New("The agent backend is temporarily unavailable")
 	ErrSlackAuth                     = errors.New("Slack credentials rejected; runtime stopped")
 	ErrMetadataUnavailable           = errors.New("Slack policy metadata unavailable")
+	// ErrConversationNotSent is attached only where the creating POST is known
+	// not to have reached the transport. Authentication errors alone cannot
+	// distinguish that case from an ambiguous result of a dispatched mutation.
+	ErrConversationNotSent = errors.New("conversation creation was not submitted")
 )
+
+// CreationNotSubmittedReason is a private storage command disposition. Storage
+// atomically releases a proven unsent creation and records backend_unavailable;
+// it is never a persisted execution state or a reason supplied by Slack.
+const CreationNotSubmittedReason = "creation_not_submitted"
 
 type ThreadKey struct {
 	WorkspaceID string
@@ -101,6 +110,9 @@ type GatewayJob struct {
 	BackendObservedAt                time.Time
 	BackendObservationUncertainSince time.Time
 	PollAttempts                     int
+	// CreationNotSent is in-process evidence from the current create attempt.
+	// It is never reconstructed from a stored state or a generic HTTP error.
+	CreationNotSent bool `json:"-"`
 }
 
 type ReplyFormat string

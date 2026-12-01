@@ -81,6 +81,14 @@ Correlation IDs are not a backend idempotency guarantee. An uncertain conversati
 creation closes local handling because no safe lookup/retry contract is available.
 The original prompt is never automatically repeated.
 
+If the native client proves that a creation POST was never dispatched, the
+gateway atomically releases its local `creating` reservation and finishes that
+question as `not_submitted`. Existing sign-in or backend recovery handles the
+access failure. After access is restored, the user can send the question again
+in the same Slack thread. An HTTP error from an actual creation POST, a timeout
+after dispatch, or an interrupted process without a committed disposition still
+uses the conservative unknown-creation policy.
+
 The local `gateway_job` row combines execution and progress facts. Its numeric `id`
 links outgoing Slack messages, while `gateway_request_id` remains the separate
 128-bit random value encoded as 32 hexadecimal characters. It is not a formatted
@@ -103,7 +111,7 @@ wait 2, 4, 8, then 15 seconds. These are implementation defaults, not YAML optio
 Four admission workers are shared process-wide; execution observers run outside
 them, and questions within one thread remain ordered.
 
-The first unconfirmed observation saves a 15-minute uncertainty deadline that
+The first unconfirmed observation saves a 20-minute uncertainty deadline that
 survives restart. Current confirmation clears it. After expiry a final current
 verification has up to 120 seconds, including readiness/cooldown waits, before
 local handling closes. Historical needs_review and interrupted uncertain creation
@@ -167,7 +175,10 @@ does not establish protected API access or downstream tool permissions.
 Recovery first verifies the existing cookie session, allowing Agently's native
 token refresh to run. A protected `401` retains the native refresh cooldown of
 at least 30 seconds; it does not immediately repeat OOB login. A new OOB flow is
-attempted only when `/me` confirms the cookie session is missing. Authentication
+also permitted when the same protected `401` persists after that cooldown and
+one more verification, even if `/me` still recognizes the identity. Successful
+verification reuses the session. A missing session can trigger OOB directly;
+other verification failures retain their existing classification. Authentication
 is serialized, and stale worker clients cannot invalidate a newer verified
 generation. A query-specific `403` remains a local access/closure condition.
 
@@ -176,13 +187,14 @@ authentication with exponential intervals around 1, 2, 4, 8, 16 and 30 seconds,
 with jitter and any longer `Retry-After` respected. Remote login, token/session
 exchange and readiness refusals, including HTTP `401`/`403`, rejected passwords,
 missing remote agents and invalid remote OAuth configuration, retry 60–75 seconds
-after each failed attempt finishes. Longer `Retry-After` values take precedence.
+after each failed attempt finishes. The first token-exchange `401` in an outage
+uses the existing shorter 3–7-second delay. Longer `Retry-After` values take precedence.
 Each attempt is bounded by 90 seconds; its duration is additional to the retry
 interval. Correcting the remote cause can restore readiness without restarting.
 The existing manager publishes readiness to the existing scheduler; no new work
 queue, shared login session or cross-integration login mutex is introduced.
 
-Invalid local gateway configuration/unreadable secrets, confirmed
+Invalid local gateway configuration or credential-reference definitions, confirmed
 principal/provider/ownership/conversation-agent mismatches, and endpoint,
 redirect/state/PKCE security violations remain hard failures. They enter `blocked`
 or retain their existing local startup rejection; correct the cause and restart.
@@ -191,13 +203,15 @@ Remote refusal retries retain every verification; they do not bypass access
 checks or automatically change OAuth AuthStyle. The underlying provider cause of
 an observed token-exchange `401` still requires evidence.
 
-Offline `validate-config` checks the declared authentication mode and
-native resource shape (including a nonempty URL); it does not load credentials
-or verify the referenced location. Runtime setup/login checks the supported
-file/AWS source, decoding and readability. Unreadable backend credentials block
-that integration's execution while its authorized Slack transport can still
-deliver notices and end historical progress.
-Each new OOB login reads its configured resource again.
+Offline `validate-config` checks the declared authentication mode and topology;
+it does not load credentials or verify the referenced location. Backend login
+validates the supported file/AWS resource definition before I/O. A missing,
+malformed or unsupported reference blocks only that integration's backend until
+configuration is corrected and the process restarted. Resource read, decode and
+credential-content failures instead use the existing bounded login attempts and
+backoff indefinitely, until recovery or shutdown. Correcting the referenced
+secret can restore access without restart. Authorized Slack transport remains
+available to deliver notices. Each new OOB login reads the resource again.
 Slack token and MySQL credential rotation require restart; no account switching
 or general configuration hot reload is provided.
 
@@ -227,7 +241,7 @@ Root `agently.turn` activity snapshots confirm queued/running state through the
 existing native SDK stream. A missing canonical turn immediately after
 `RUN_STARTED` is an initial visibility race, not an observation failure. Each
 attachment has up to 120 seconds for its first current confirmation. Once
-confirmed, a quiet healthy stream may remain attached for longer than 15 minutes.
+confirmed, a quiet healthy stream may remain attached for longer than 20 minutes.
 Subagent frames cannot settle the root execution.
 
 Reattachment starts with a current canonical read. Replayed state-change hints
@@ -238,7 +252,7 @@ returns the current canonical state to the existing reattachment scheduler.
 Terminal results and response text are always read canonically.
 
 The first actual loss of confirmation sets a durable uncertainty timestamp; only
-a current correlated state clears it. At 15 minutes of continuous uncertainty,
+a current correlated state clears it. At 20 minutes of continuous uncertainty,
 a final attempt has up to 120 seconds, including backend readiness/cooldown waits,
 before local Slack handling closes. Neither closing the local thread nor
 detaching the SDK stream cancels backend execution or repeats its prompt.

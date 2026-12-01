@@ -6,6 +6,7 @@ require (
 	github.com/google/uuid v1.6.0
 	github.com/gorilla/websocket v1.5.3
 	github.com/slack-go/slack v0.30.1
+	github.com/viant/afs v1.30.1
 	github.com/viant/agently-core v0.1.60-0.20261130155241-dfb7077e2f9e
 	github.com/viant/scy v0.35.1
 	golang.org/x/oauth2 v0.36.0
@@ -183,7 +184,6 @@ require (
 	github.com/ncruces/go-strftime v1.0.0 // indirect
 	github.com/pkg/errors v0.9.1 // indirect
 	github.com/remyoudompheng/bigfft v0.0.0-20230129092748-24d4a6f8daec // indirect
-	github.com/viant/afs v1.30.1 // indirect
 	github.com/viant/toolbox v0.39.0 // indirect
 	github.com/viant/xunsafe v0.11.1 // indirect
 	golang.org/x/crypto v0.55.0 // indirect

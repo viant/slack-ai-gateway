@@ -4,7 +4,6 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"fmt"
-	"os"
 	"strings"
 	"testing"
 
@@ -78,7 +77,7 @@ func authenticationUpgradeDigest(t *testing.T, db *sql.DB, queries ...string) st
 func authenticationUpgradeBusiness(t *testing.T, db *sql.DB) string {
 	t.Helper()
 	return authenticationUpgradeDigest(t, db,
-		"SELECT id,name,active,slack_app_id,slack_workspace_id,backend_type,backend_endpoint,backend_agent_id,backend_principal_id,created_at,updated_at FROM integration ORDER BY id",
+		"SELECT * FROM integration ORDER BY id",
 		"SELECT * FROM conversation_binding ORDER BY id", "SELECT * FROM gateway_job ORDER BY id")
 }
 
@@ -86,9 +85,9 @@ func authenticationUpgradeCurrent(t *testing.T, db *sql.DB) {
 	t.Helper()
 	var version, tables int
 	storetest.Must(t, db.QueryRowContext(t.Context(), "SELECT get_schema_version()").Scan(&version))
-	storetest.Must(t, db.QueryRowContext(t.Context(), "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=DATABASE() AND table_name IN ('backend_user_session','backend_login_attempt')").Scan(&tables))
-	if version != 7 || tables != 2 {
-		t.Fatalf("incomplete authentication upgrade: version=%d tables=%d", version, tables)
+	storetest.Must(t, db.QueryRowContext(t.Context(), "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=DATABASE() AND table_name IN ('integration','conversation_binding','gateway_job','slack_outgoing_message','slack_delivery_resolution','slack_agent_session_publication','backend_user_session','backend_login_attempt')").Scan(&tables))
+	if version != 1 || tables != 8 {
+		t.Fatalf("incomplete baseline: version=%d tables=%d", version, tables)
 	}
 	var defaultMode, nullable string
 	storetest.Must(t, db.QueryRowContext(t.Context(), "SELECT column_default,is_nullable FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name='integration' AND column_name='backend_identity_mode'").Scan(&defaultMode, &nullable))
@@ -97,179 +96,97 @@ func authenticationUpgradeCurrent(t *testing.T, db *sql.DB) {
 	}
 }
 
-func authenticationCanonicalTable(t *testing.T, table string) string {
+func authenticationUpgradeSeedAccount(t *testing.T, db *sql.DB) {
 	t.Helper()
-	definition, err := os.ReadFile("../../../script/mysql/schema_versioned.ddl")
-	storetest.Must(t, err)
-	start := strings.Index(string(definition), "CREATE TABLE IF NOT EXISTS "+table+" (")
-	if start < 0 {
-		t.Fatalf("canonical table %s absent", table)
-	}
-	remaining := string(definition[start:])
-	end := strings.Index(remaining, ";\n")
-	if end < 0 {
-		t.Fatalf("canonical table %s terminator absent", table)
-	}
-	return remaining[:end+1]
+	authenticationUpgradeExec(t, db,
+		"INSERT INTO backend_user_session(id,integration_id,slack_user_id,backend_principal_id,session_value,session_state,session_revision,created_at,updated_at) VALUES(701,101,'U-kept','linked-subject','opaque/native-session-🙂','ready',7,'2026-11-19 12:00:00.123','2026-11-19 12:01:00.456')",
+		"INSERT INTO backend_login_attempt(id,backend_user_session_id,job_id,session_revision,login_ticket_hash,login_state,expires_at,created_at,updated_at) VALUES(801,701,501,7,REPEAT('a',64),'pending','2026-12-19 12:00:00.123','2026-11-19 12:01:00.456','2026-11-19 12:01:00.456')")
 }
 
-func TestSchema028FreshAndCurrentReapplication(t *testing.T) {
-	db, cfg := authenticationUpgradeFixture(t) // Fresh fixture applies canonical DDL.
+// Compare physical definitions, including generated constraint names. A current
+// version may recreate its provisioning routines, but must not alter its tables.
+func baselineSchemaSnapshot(t *testing.T, db *sql.DB) string {
+	t.Helper()
+	return authenticationUpgradeDigest(t, db,
+		"SELECT table_name,column_name,ordinal_position,column_type,is_nullable,column_default,extra,character_set_name,collation_name FROM information_schema.columns WHERE table_schema=DATABASE() ORDER BY table_name,ordinal_position",
+		"SELECT table_name,index_name,non_unique,seq_in_index,column_name,sub_part,collation,index_type,is_visible FROM information_schema.statistics WHERE table_schema=DATABASE() ORDER BY table_name,index_name,seq_in_index",
+		"SELECT table_name,constraint_name,column_name,ordinal_position,referenced_table_schema,referenced_table_name,referenced_column_name FROM information_schema.key_column_usage WHERE constraint_schema=DATABASE() ORDER BY table_name,constraint_name,ordinal_position",
+		"SELECT table_name,constraint_name,update_rule,delete_rule FROM information_schema.referential_constraints WHERE constraint_schema=DATABASE() ORDER BY table_name,constraint_name")
+}
+
+func TestSchemaBaselineFreshAndVersionOneReapplication(t *testing.T) {
+	db, cfg := authenticationUpgradeFixture(t) // The owned fixture bootstraps from an empty database.
 	authenticationUpgradeCurrent(t, db)
 	authenticationUpgradeSeed(t, db)
-	before := authenticationUpgradeBusiness(t, db)
-	output, err := applyGatewayDefinition(t, cfg)
-	if err != nil {
-		t.Fatalf("current schema reapplication failed: %v %s", err, output)
-	}
-	authenticationUpgradeCurrent(t, db)
-	if authenticationUpgradeBusiness(t, db) != before {
-		t.Fatal("reapplying the current schema changed business rows")
-	}
-}
-
-func TestSchema028PreAuthenticationVersionTwoUpgradePreservesRows(t *testing.T) {
-	for _, partial := range []string{"absent", "column_only", "session_table_only", "column_and_session_table", "all_prerelease_objects", "current_version_partial"} {
-		t.Run(partial, func(t *testing.T) {
-			db, cfg := authenticationUpgradeFixture(t)
-			authenticationUpgradeExec(t, db,
-				"DROP TABLE backend_login_attempt", "DROP TABLE backend_user_session",
-				"ALTER TABLE integration DROP COLUMN backend_identity_mode", "CALL set_schema_version(2)")
-			authenticationUpgradeSeed(t, db)
-			columnPresent := partial == "column_only" || partial == "column_and_session_table" || partial == "all_prerelease_objects" || partial == "current_version_partial"
-			sessionPresent := partial == "session_table_only" || partial == "column_and_session_table" || partial == "all_prerelease_objects" || partial == "current_version_partial"
-			if columnPresent {
-				authenticationUpgradeExec(t, db, "ALTER TABLE integration ADD COLUMN backend_identity_mode VARCHAR(128) NOT NULL DEFAULT 'shared' AFTER backend_principal_id",
-					"UPDATE integration SET backend_identity_mode='slack_user' WHERE id=101")
-			}
-			var sessionBefore, attemptBefore string
-			if sessionPresent {
-				authenticationUpgradeExec(t, db, authenticationCanonicalTable(t, "backend_user_session"),
-					"INSERT INTO backend_user_session(id,integration_id,slack_user_id,backend_principal_id,session_value,session_state,session_revision,created_at,updated_at) VALUES(701,101,'U-kept','linked-subject','synthetic protected fixture','ready',7,'2026-11-19 12:00:00.123','2026-11-19 12:01:00.456')")
-				sessionBefore = authenticationUpgradeDigest(t, db, "SELECT * FROM backend_user_session ORDER BY id")
-			}
-			if partial == "all_prerelease_objects" {
-				authenticationUpgradeExec(t, db, authenticationCanonicalTable(t, "backend_login_attempt"),
-					"INSERT INTO backend_login_attempt(id,backend_user_session_id,job_id,session_revision,login_ticket_hash,login_state,expires_at,created_at,updated_at) VALUES(801,701,501,7,REPEAT('a',64),'pending','2026-11-19 12:10:00.123','2026-11-19 12:00:00.123','2026-11-19 12:01:00.456')")
-				attemptBefore = authenticationUpgradeDigest(t, db, "SELECT * FROM backend_login_attempt ORDER BY id")
-			}
-			if partial == "current_version_partial" {
-				authenticationUpgradeExec(t, db, "CALL set_schema_version(3)")
-			}
-			before := authenticationUpgradeBusiness(t, db)
-			for range 2 { // First upgrade, then idempotent current-version replay.
-				output, err := applyGatewayDefinition(t, cfg)
-				if err != nil {
-					t.Fatalf("additive authentication upgrade failed: %v %s", err, output)
-				}
-				authenticationUpgradeCurrent(t, db)
-				if authenticationUpgradeBusiness(t, db) != before {
-					t.Fatal("authentication upgrade changed stable integration, binding or job data")
-				}
-				for _, table := range []string{"integration", "conversation_binding", "gateway_job"} {
-					var count int
-					storetest.Must(t, db.QueryRowContext(t.Context(), "SELECT COUNT(*) FROM "+table).Scan(&count))
-					if count != 2 {
-						t.Fatalf("%s row count changed: %d", table, count)
-					}
-				}
-				var first, second string
-				storetest.Must(t, db.QueryRowContext(t.Context(), "SELECT backend_identity_mode FROM integration WHERE id=101").Scan(&first))
-				storetest.Must(t, db.QueryRowContext(t.Context(), "SELECT backend_identity_mode FROM integration WHERE id=102").Scan(&second))
-				wantFirst := "shared"
-				if columnPresent {
-					wantFirst = "slack_user"
-				}
-				if first != wantFirst || second != "shared" {
-					t.Fatal("upgrade replaced an existing identity mode or failed to default old assignments to shared")
-				}
-				if sessionPresent && authenticationUpgradeDigest(t, db, "SELECT * FROM backend_user_session ORDER BY id") != sessionBefore {
-					t.Fatal("upgrade changed an existing account link")
-				}
-				if attemptBefore != "" && authenticationUpgradeDigest(t, db, "SELECT * FROM backend_login_attempt ORDER BY id") != attemptBefore {
-					t.Fatal("upgrade changed an existing login attempt")
-				}
-			}
-		})
-	}
-}
-
-func TestSchema028RejectsFutureAndIncompatibleBeforeAdditions(t *testing.T) {
-	for _, future := range []bool{true, false} {
-		name := "renamed_legacy_table"
-		if future {
-			name = "future_version"
+	authenticationUpgradeSeedAccount(t, db)
+	leafCascadeSeedMessages(t, db)
+	authenticationUpgradeExec(t, db, "INSERT INTO slack_agent_session_publication(initial_integration_id,slack_channel_id,slack_thread_root_message_id,latest_status_job_id,status_source_job_id,slack_initiator_user_id,created_at,updated_at) VALUES(101,'C','root-1',501,501,'U1','2026-11-19 12:00:00.123','2026-11-19 12:01:00.456')")
+	before := leafCascadeBusiness(t, db) + baselineSchemaSnapshot(t, db)
+	for range 2 {
+		if output, err := applyGatewayDefinition(t, cfg); err != nil {
+			t.Fatalf("baseline reapplication failed: %v %s", err, output)
 		}
-		t.Run(name, func(t *testing.T) {
+		authenticationUpgradeCurrent(t, db)
+		if leafCascadeBusiness(t, db)+baselineSchemaSnapshot(t, db) != before {
+			t.Fatal("version-one reapplication changed business/authentication data or physical schema")
+		}
+	}
+}
+
+func TestSchemaBaselineRejectsFutureVersionsWithoutChanges(t *testing.T) {
+	for _, version := range []int{2, 7} {
+		t.Run(fmt.Sprint(version), func(t *testing.T) {
 			db, cfg := authenticationUpgradeFixture(t)
-			authenticationUpgradeExec(t, db,
-				"DROP TABLE backend_login_attempt", "DROP TABLE backend_user_session",
-				"ALTER TABLE integration DROP COLUMN backend_identity_mode", "CALL set_schema_version(2)")
 			authenticationUpgradeSeed(t, db)
-			wantVersion, wantError := 2, "Incompatible gateway schema"
-			if future {
-				authenticationUpgradeExec(t, db, "CALL set_schema_version(8)")
-				wantVersion, wantError = 8, "Installed gateway schema is newer"
-			} else {
-				authenticationUpgradeExec(t, db, "CREATE TABLE integrations(id BIGINT PRIMARY KEY)")
-			}
-			before := authenticationUpgradeBusiness(t, db)
+			authenticationUpgradeExec(t, db, fmt.Sprintf("CALL set_schema_version(%d)", version))
+			before := authenticationUpgradeBusiness(t, db) + baselineSchemaSnapshot(t, db)
 			output, err := applyGatewayDefinition(t, cfg)
-			if err == nil || !strings.Contains(string(output), wantError) {
-				t.Fatalf("unsupported schema accepted: err=%v output=%s", err, output)
+			if err == nil || !strings.Contains(string(output), "Installed gateway schema is newer") {
+				t.Fatalf("future schema accepted: err=%v output=%s", err, output)
 			}
-			if authenticationUpgradeBusiness(t, db) != before {
-				t.Fatal("failed upgrade changed business rows")
-			}
-			var version, additions int
-			storetest.Must(t, db.QueryRowContext(t.Context(), "SELECT get_schema_version()").Scan(&version))
-			storetest.Must(t, db.QueryRowContext(t.Context(), "SELECT (SELECT COUNT(*) FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name='integration' AND column_name='backend_identity_mode')+(SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=DATABASE() AND table_name IN ('backend_user_session','backend_login_attempt'))").Scan(&additions))
-			if version != wantVersion || additions != 0 {
-				t.Fatal("failed schema validation performed an authentication upgrade")
+			var actual int
+			storetest.Must(t, db.QueryRowContext(t.Context(), "SELECT get_schema_version()").Scan(&actual))
+			if actual != version || authenticationUpgradeBusiness(t, db)+baselineSchemaSnapshot(t, db) != before {
+				t.Fatal("future-version rejection changed data, tables or version")
 			}
 		})
 	}
 }
 
-func TestSchema028RejectsMalformedAuthenticationBeforeAdditions(t *testing.T) {
-	for _, layout := range []string{"wrong_mode_type", "wrong_mode_default", "malformed_session", "malformed_attempt"} {
-		t.Run(layout, func(t *testing.T) {
-			db, cfg := authenticationUpgradeFixture(t)
-			authenticationUpgradeExec(t, db,
-				"DROP TABLE backend_login_attempt", "DROP TABLE backend_user_session",
-				"ALTER TABLE integration DROP COLUMN backend_identity_mode", "CALL set_schema_version(2)")
-			authenticationUpgradeSeed(t, db)
-			var unchangedQuery string
-			switch layout {
-			case "wrong_mode_type":
-				authenticationUpgradeExec(t, db, "ALTER TABLE integration ADD COLUMN backend_identity_mode INT NOT NULL DEFAULT 0")
-				unchangedQuery = "SELECT data_type FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name='integration' AND column_name='backend_identity_mode'"
-			case "wrong_mode_default":
-				authenticationUpgradeExec(t, db, "ALTER TABLE integration ADD COLUMN backend_identity_mode VARCHAR(128) NOT NULL DEFAULT 'Shared'")
-				unchangedQuery = "SELECT column_default FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name='integration' AND column_name='backend_identity_mode'"
-			case "malformed_session":
-				authenticationUpgradeExec(t, db, "CREATE TABLE backend_user_session(id BIGINT PRIMARY KEY AUTO_INCREMENT)")
-				unchangedQuery = "SELECT column_name FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name='backend_user_session' ORDER BY ordinal_position"
-			case "malformed_attempt":
-				authenticationUpgradeExec(t, db, authenticationCanonicalTable(t, "backend_user_session"), authenticationCanonicalTable(t, "backend_login_attempt"))
-			}
-			if layout == "malformed_attempt" {
-				// Create the correct parent first, then remove one required child
-				// column. No application data is copied or repaired by the DDL.
-				unchangedQuery = "SELECT column_name FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name='backend_login_attempt' ORDER BY ordinal_position"
-				authenticationUpgradeExec(t, db, "ALTER TABLE backend_login_attempt DROP COLUMN oauth_state_hash")
-			}
-			before := authenticationUpgradeBusiness(t, db)
-			layoutBefore := authenticationUpgradeDigest(t, db, unchangedQuery)
-			output, err := applyGatewayDefinition(t, cfg)
-			if err == nil || !strings.Contains(string(output), "Incompatible gateway authentication") {
-				t.Fatalf("malformed authentication schema accepted: err=%v output=%s", err, output)
-			}
-			var version int
-			storetest.Must(t, db.QueryRowContext(t.Context(), "SELECT get_schema_version()").Scan(&version))
-			if version != 2 || authenticationUpgradeBusiness(t, db) != before || authenticationUpgradeDigest(t, db, unchangedQuery) != layoutBefore {
-				t.Fatal("failed authentication upgrade changed data, layout or version")
-			}
-		})
+func TestSchemaBaselineRetriesCompatibleIntegrationPrefix(t *testing.T) {
+	db, cfg := authenticationUpgradeFixture(t)
+	authenticationUpgradeSeed(t, db)
+	// Reconstruct an interrupted bootstrap after its compatible first table.
+	// All DDL here affects only the database owned by this native fixture.
+	authenticationUpgradeExec(t, db,
+		"DROP TABLE backend_login_attempt", "DROP TABLE backend_user_session",
+		"DROP TABLE slack_agent_session_publication", "DROP TABLE slack_delivery_resolution",
+		"DROP TABLE slack_outgoing_message", "DROP TABLE gateway_job", "DROP TABLE conversation_binding",
+		"DELETE FROM schema_version")
+	before := authenticationUpgradeDigest(t, db, "SELECT * FROM integration ORDER BY id")
+	for range 2 {
+		if output, err := applyGatewayDefinition(t, cfg); err != nil {
+			t.Fatalf("compatible partial bootstrap failed: %v %s", err, output)
+		}
+		authenticationUpgradeCurrent(t, db)
+		if authenticationUpgradeDigest(t, db, "SELECT * FROM integration ORDER BY id") != before {
+			t.Fatal("partial bootstrap changed existing integration rows")
+		}
+	}
+}
+
+func assertBaselineDefinitionRejected(t *testing.T, db *sql.DB, cfg *driver.Config, message string) {
+	t.Helper()
+	var version int
+	storetest.Must(t, db.QueryRowContext(t.Context(), "SELECT get_schema_version()").Scan(&version))
+	before := leafCascadeBusiness(t, db) + baselineSchemaSnapshot(t, db)
+	output, err := applyGatewayDefinition(t, cfg)
+	if err == nil || !strings.Contains(string(output), message) {
+		t.Fatalf("malformed baseline definition accepted: err=%v output=%s", err, output)
+	}
+	var actual int
+	storetest.Must(t, db.QueryRowContext(t.Context(), "SELECT get_schema_version()").Scan(&actual))
+	if actual != version || leafCascadeBusiness(t, db)+baselineSchemaSnapshot(t, db) != before {
+		t.Fatal("failed baseline validation changed data, physical schema or version")
 	}
 }

@@ -2,7 +2,6 @@ package mysql
 
 import (
 	"context"
-	"database/sql"
 	"net"
 	"os"
 	"os/exec"
@@ -14,45 +13,64 @@ import (
 	"github.com/viant/slack-ai-gateway/internal/storetest"
 )
 
-func TestSchema026ChecksExistingTablesWithoutVersionMetadata(t *testing.T) {
-	for _, legacy := range []bool{true, false} {
-		name := "conforming_schema"
-		if legacy {
-			name = "obsolete_boolean_schema"
-		}
-		t.Run(name, func(t *testing.T) {
-			dsn := fixtureDSN(t)
-			cfg, err := driver.ParseDSN(dsn)
-			storetest.Must(t, err)
-			db, err := sql.Open("mysql", dsn)
-			storetest.Must(t, err)
-			t.Cleanup(func() { storetest.Must(t, db.Close()) })
-			_, err = db.Exec("DELETE FROM schema_version")
-			storetest.Must(t, err)
-			if legacy {
-				_, err = db.Exec("ALTER TABLE gateway_job DROP COLUMN backend_observation_uncertain_since, ADD COLUMN backend_observation_uncertain TINYINT NOT NULL DEFAULT 0")
-				storetest.Must(t, err)
+func TestSchemaBaselineChecksUnversionedExistingTables(t *testing.T) {
+	for _, layout := range []string{"conforming", "missing_required_column"} {
+		t.Run(layout, func(t *testing.T) {
+			db, cfg := authenticationUpgradeFixture(t)
+			authenticationUpgradeSeed(t, db)
+			authenticationUpgradeSeedAccount(t, db)
+			leafCascadeSeedMessages(t, db)
+			authenticationUpgradeExec(t, db, "DELETE FROM schema_version")
+			if layout == "missing_required_column" {
+				authenticationUpgradeExec(t, db, "ALTER TABLE gateway_job DROP COLUMN backend_observation_uncertain_since")
 			}
-			output, applyErr := applyGatewayDefinition(t, cfg)
-			if legacy {
-				if applyErr == nil || !strings.Contains(string(output), "Incompatible gateway schema") {
-					t.Fatalf("obsolete unversioned schema was accepted: err=%v output=%s", applyErr, output)
+			before := leafCascadeBusiness(t, db) + baselineSchemaSnapshot(t, db)
+			output, err := applyGatewayDefinition(t, cfg)
+			if layout != "conforming" {
+				if err == nil || !strings.Contains(string(output), "Incompatible gateway schema") {
+					t.Fatalf("incompatible unversioned schema was accepted: err=%v output=%s", err, output)
 				}
-				var versions, sinceColumns int
-				storetest.Must(t, db.QueryRow("SELECT COUNT(*) FROM schema_version").Scan(&versions))
-				storetest.Must(t, db.QueryRow("SELECT COUNT(*) FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name='gateway_job' AND column_name='backend_observation_uncertain_since'").Scan(&sinceColumns))
-				if versions != 0 || sinceColumns != 0 {
-					t.Fatal("failed validation changed the installed schema/version")
+				var versions int
+				storetest.Must(t, db.QueryRowContext(t.Context(), "SELECT COUNT(*) FROM schema_version").Scan(&versions))
+				if versions != 0 {
+					t.Fatal("incompatible unversioned schema was assigned a version")
 				}
-				return
+			} else {
+				if err != nil {
+					t.Fatalf("conforming unversioned schema was rejected: %v %s", err, output)
+				}
+				authenticationUpgradeCurrent(t, db)
 			}
-			if applyErr != nil {
-				t.Fatalf("conforming unversioned schema was rejected: %v %s", applyErr, output)
+			if leafCascadeBusiness(t, db)+baselineSchemaSnapshot(t, db) != before {
+				t.Fatal("unversioned schema handling changed existing data or table definitions")
+			}
+		})
+	}
+}
+
+func TestSchemaBaselineVersionOneDoesNotRepairMissingObjects(t *testing.T) {
+	for _, object := range []string{"job_kind", "slack_name", "attempt_index"} {
+		t.Run(object, func(t *testing.T) {
+			db, cfg := authenticationUpgradeFixture(t)
+			authenticationUpgradeSeed(t, db)
+			authenticationUpgradeSeedAccount(t, db)
+			switch object {
+			case "job_kind":
+				authenticationUpgradeExec(t, db, "ALTER TABLE gateway_job DROP COLUMN gateway_job_kind")
+			case "slack_name":
+				authenticationUpgradeExec(t, db, "ALTER TABLE backend_user_session DROP COLUMN slack_user_display_name")
+			case "attempt_index":
+				authenticationUpgradeExec(t, db, "CREATE INDEX fixture_session_fk ON backend_login_attempt(backend_user_session_id)", "DROP INDEX backend_login_attempt_session ON backend_login_attempt")
+			}
+			before := leafCascadeBusiness(t, db) + baselineSchemaSnapshot(t, db)
+			output, err := applyGatewayDefinition(t, cfg)
+			if err != nil {
+				t.Fatalf("version-one baseline was not skipped: %v %s", err, output)
 			}
 			var version int
-			storetest.Must(t, db.QueryRow("SELECT MAX(version_number) FROM schema_version").Scan(&version))
-			if version != 7 {
-				t.Fatalf("conforming schema version = %d, want 7", version)
+			storetest.Must(t, db.QueryRowContext(t.Context(), "SELECT get_schema_version()").Scan(&version))
+			if version != 1 || leafCascadeBusiness(t, db)+baselineSchemaSnapshot(t, db) != before {
+				t.Fatal("reapplication silently repaired a damaged version-one schema")
 			}
 		})
 	}

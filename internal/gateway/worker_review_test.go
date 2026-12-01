@@ -96,7 +96,7 @@ func TestSettleNotifiesThreadClosureReasons(t *testing.T) {
 			}}
 			job := &GatewayJob{ID: 42, GatewayRequestID: "m"}
 			if tc.name == "deadline" {
-				job.BackendObservationUncertainSince = time.Now().Add(-16 * time.Minute)
+				job.BackendObservationUncertainSince = time.Now().Add(-21 * time.Minute)
 				w.finalSince = job.BackendObservationUncertainSince
 			}
 			err := w.settle(context.Background(), job, Turn{ID: tc.turnID, State: tc.state}, tc.err)

@@ -44,7 +44,7 @@ type QueryTiming struct {
 
 // ReconciliationMaxWait bounds one continuous loss of observation, not the
 // duration of an execution whose current state has been confirmed.
-const ReconciliationMaxWait = 15 * time.Minute
+const ReconciliationMaxWait = 20 * time.Minute
 
 func (t QueryTiming) defaults() QueryTiming {
 	if t.Timeout <= 0 {
@@ -194,6 +194,24 @@ func (w Worker) step(ctx context.Context, j *GatewayJob) (result error) {
 		persistCtx, persistCancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
 		defer persistCancel()
 		if createErr != nil || id == "" {
+			if errors.Is(createErr, ErrConversationNotSent) {
+				j.CreationNotSent = true
+				if handled, authErr := w.handleUserAuthentication(persistCtx, j, createErr); handled {
+					return authErr
+				}
+				// A create timeout may have expired during its identity GET.
+				// The wrappers deliberately retain that error when their context
+				// is canceled; proof that POST was not dispatched still permits
+				// the existing unavailable disposition using this fresh context.
+				if !errors.Is(createErr, ErrDenied) {
+					if w.UserAuthentication != nil {
+						return w.UserAuthentication.Unavailable(persistCtx, j)
+					}
+					if w.Backend != nil {
+						return w.Store.Reject(persistCtx, j.ID, CreationNotSubmittedReason)
+					}
+				}
+			}
 			if errors.Is(createErr, ErrBackendAuth) && w.Backend == nil {
 				return w.authCloseThread(ctx, j, createErr)
 			}

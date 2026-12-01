@@ -6,12 +6,18 @@ observation and Slack progress. One binding maps an integration's Slack thread t
 its backend conversation. Neither a request nor a progress publication replaces
 that conversation mapping.
 
-The authoritative definitions are the ordered migrations in `migrations/sqlite/` and
-`script/mysql/schema_versioned.ddl`. Generated Datly readers/writers use the same
-physical names on both engines. Version metadata is separate from these eight
-tables. Compatible SQLite databases use the explicit `migrate` command; MySQL
-upgrades use explicit versioned DDL application. Incompatible prerelease schemas
-are rejected rather than reset automatically.
+The authoritative definitions are the ordered migrations in `migrations/sqlite/`
+and the MySQL version-1 baseline in `script/mysql/schema_versioned.ddl`. Generated
+Datly readers/writers use the same physical names on both engines. Version
+metadata is separate from these eight tables. Compatible SQLite databases use
+the explicit `migrate` command; MySQL provisioning uses explicit DDL application.
+The baseline creates an empty MySQL database at version 1. Canonical version-1
+reapplication skips business-table DDL and preserves data; it does not repair
+schema drift or revalidate business-table compatibility. Compatible unversioned
+gateway tables are retained when completing the baseline through native
+`CREATE TABLE IF NOT EXISTS`. Recognizably incompatible unversioned definitions
+and newer versions are rejected. Future MySQL changes add one exact-version
+transition with the next version set only after its changes succeed.
 
 ## Relationships
 
@@ -331,10 +337,8 @@ every timestamp or adding a second retention-state projection.
 The observation fields retain the last confirmed backend state and its timestamp.
 A nullable `backend_observation_uncertain_since` records the start of a continuous
 loss of current confirmation. Repeated errors and restarts do not advance it; a
-current confirmation clears it. The 15-minute uncertainty budget is independent
-of total execution duration. This replaces the former boolean column without
-adding a new versioned migration; existing databases require an explicit schema
-cutover before using the corresponding binary.
+current confirmation clears it. The 20-minute uncertainty budget is independent
+of total execution duration.
 
 `gateway_job.gateway_job_kind` distinguishes prompts from local DM account
 commands. Existing records default to `prompt`. Account commands use the same

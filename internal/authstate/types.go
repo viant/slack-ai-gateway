@@ -64,6 +64,9 @@ type RequireRequest struct {
 	NoticeText       string
 	ExpiresAt        time.Time
 	ExpectedRevision *int64
+	// CreationNotSent releases only the current, proven undispatched creation.
+	// It is trusted worker evidence, never a browser callback parameter.
+	CreationNotSent bool `json:"-"`
 }
 
 type Selector struct {

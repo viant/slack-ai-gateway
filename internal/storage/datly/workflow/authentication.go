@@ -329,6 +329,14 @@ func (x *execution) requireUserAuthentication(ctx context.Context, in *Input, ou
 	if j.GatewayExecutionState != "processing" && j.GatewayExecutionState != "querying" {
 		return gateway.ErrConflict
 	}
+	if rq.CreationNotSent {
+		if control {
+			return gateway.ErrConflict
+		}
+		if err := x.releaseUnsentCreation(ctx, j, now); err != nil {
+			return err
+		}
+	}
 	s, err := x.userSession(ctx, 0, rq.SlackUserID)
 	if err != nil {
 		return err

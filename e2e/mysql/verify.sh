@@ -53,7 +53,6 @@ assert_job_kind() {
 }
 assert_session_value() {
   [ "$(sql "SELECT COUNT(*) FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name='backend_user_session' AND column_name='session_value' AND data_type='longtext' AND is_nullable='NO'")" = 1 ]
-  [ "$(sql "SELECT COUNT(*) FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name='backend_user_session' AND column_name='session_ciphertext'")" = 0 ]
   [ "$(sql "SELECT COUNT(*) FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name='backend_user_session' AND column_name='slack_user_display_name' AND data_type='text' AND is_nullable='NO'")" = 1 ]
 }
 business_checksum() {
@@ -64,7 +63,7 @@ auto_increment_values() {
 }
 
 load_schema
-[ "$(sql 'SELECT get_schema_version()')" = 7 ]
+[ "$(sql 'SELECT get_schema_version()')" = 1 ]
 assert_runtime_indexes
 assert_leaf_cascades
 assert_session_value
@@ -81,7 +80,6 @@ assert_job_kind
 [ "$(sql "SELECT COUNT(*) FROM information_schema.columns WHERE table_schema=DATABASE() AND (column_name LIKE '%\_at' OR column_name LIKE '%\_until') AND (data_type!='datetime' OR datetime_precision!=3)")" = 0 ]
 [ "$(sql "SELECT COUNT(*) FROM information_schema.columns WHERE table_schema=DATABASE() AND ((table_name='gateway_job' AND column_name IN ('prompt_text','gateway_execution_result_text')) OR (table_name='slack_outgoing_message' AND column_name='slack_message_text')) AND is_nullable='YES'")" = 3 ]
 [ "$(sql "SELECT COUNT(*) FROM (SELECT constraint_name,table_name FROM information_schema.key_column_usage WHERE table_schema=DATABASE() AND referenced_table_name IS NOT NULL GROUP BY constraint_name,table_name HAVING COUNT(*)>1) composite_fks")" = 0 ]
-[ "$(sql "SELECT COUNT(*) FROM information_schema.columns WHERE table_schema=DATABASE() AND column_name IN ('turn_id','installation_id','message_ts','root_thread_ts','slack_ts','query_started_at','message_surface','conversation_id','request_id','latest_status_request_id','status_source_request_id')")" = 0 ]
 [ "$(sql "SELECT COUNT(*) FROM information_schema.columns WHERE table_schema=DATABASE() AND column_name='updated_at'")" = 6 ]
 [ "$(sql "SELECT GROUP_CONCAT(column_name ORDER BY seq_in_index) FROM information_schema.statistics WHERE table_schema=DATABASE() AND table_name='gateway_job' AND index_name='gateway_job_thread'")" = integration_id,slack_channel_id,slack_thread_root_message_id,gateway_execution_state,id ]
 [ "$(sql "SELECT GROUP_CONCAT(column_name ORDER BY seq_in_index) FROM information_schema.statistics WHERE table_schema=DATABASE() AND table_name='slack_outgoing_message' AND index_name='slack_outgoing_message_cooldown'")" = slack_delivery_state,slack_delivery_next_attempt_at,job_id ]
@@ -133,43 +131,62 @@ sql "UPDATE slack_agent_session_publication SET status_source_job_id=1 WHERE ini
 [ "$(sql 'SELECT COUNT(DISTINCT id)=COUNT(*) AND MIN(id)>0 FROM slack_agent_session_publication')" = 1 ]
 reject "INSERT INTO slack_agent_session_publication(initial_integration_id,slack_channel_id,slack_thread_root_message_id,latest_status_job_id,status_source_job_id,slack_initiator_user_id,updated_at,created_at) VALUES (1,'C','123.456',1,1,'U','1970-01-01 00:00:00.001','1970-01-01 00:00:00.001')" 'one publication per original assignment thread'
 
-# Reconstruct version 1 only inside this script's owned disposable container.
-# Version 2 adds indexes; it must preserve rows, explicit IDs and UTF-8 content.
-# Version 3 adds individual authentication storage; loading reaches the current version.
-# Version 4 changes only the two owned delivery leaf delete rules to CASCADE.
-# Version 5 renames the native session value column without rewriting rows.
-# Version 6 adds optional Slack display metadata without changing account identity.
-# Version 7 adds job classification, defaulting historical rows to prompts.
+# Authentication rows and delivery audit records must also survive reapplication.
+sql "INSERT INTO backend_user_session(integration_id,slack_user_id,slack_user_display_name,backend_principal_id,session_value,session_state,session_revision,created_at,updated_at) VALUES (1,'U','Fixture User','principal','synthetic-native-session','ready',3,'1970-01-01 00:00:00.001','1970-01-01 00:00:00.001')"
+sql "INSERT INTO backend_login_attempt(backend_user_session_id,job_id,session_revision,login_ticket_hash,oauth_state_hash,browser_binding_hash,login_state,expires_at,created_at,updated_at) VALUES (1,1,2,REPEAT('a',64),REPEAT('b',64),REPEAT('c',64),'failed','1970-01-01 00:10:00.001','1970-01-01 00:00:00.001','1970-01-01 00:00:00.001')"
+sql "INSERT INTO slack_delivery_resolution(outgoing_message_id,resolution_action,duplicate_delivery_risk_accepted,created_at) VALUES (1,'retry',1,'1970-01-01 00:00:00.001')"
+
+# Canonical version 1 is already complete. Reapplication must preserve its rows,
+# explicit IDs, counters and indexes without running historical repair steps.
 [ "$(docker inspect --format '{{ index .Config.Labels "com.viant.slack-ai-gateway.e2e" }}' "$container")" = schema-test ]
-before_upgrade=$(business_checksum)
+before_reapply=$(business_checksum)
 before_auto_increment=$(auto_increment_values)
-sql 'DROP INDEX gateway_job_state ON gateway_job; DROP INDEX slack_agent_session_publication_cooldown ON slack_agent_session_publication; CALL set_schema_version(1)'
-[ "$(sql 'SELECT get_schema_version()')" = 1 ]
-[ "$(sql "SELECT COUNT(*) FROM information_schema.statistics WHERE table_schema=DATABASE() AND index_name IN ('gateway_job_state','slack_agent_session_publication_cooldown')")" = 0 ]
 load_schema
-[ "$(sql 'SELECT get_schema_version()')" = 7 ]
+[ "$(sql 'SELECT get_schema_version()')" = 1 ]
 assert_runtime_indexes
 assert_leaf_cascades
 assert_session_value
 assert_job_kind
-[ "$(business_checksum)" = "$before_upgrade" ]
+[ "$(business_checksum)" = "$before_reapply" ]
 [ "$(auto_increment_values)" = "$before_auto_increment" ]
 [ "$(sql "SELECT id=1 AND prompt_text=REPEAT('Unicode 😀 ',10000) AND gateway_request_id=REPEAT('r',255) FROM gateway_job WHERE slack_event_id='E1'")" = 1 ]
 [ "$(sql "SELECT id=1 AND slack_message_text=REPEAT('😀',12000) FROM slack_outgoing_message WHERE job_id=1 AND slack_message_index=0")" = 1 ]
+[ "$(sql "SELECT id=1 AND backend_principal_id='principal' AND session_value='synthetic-native-session' AND session_revision=3 AND session_state='ready' AND slack_user_display_name='Fixture User' FROM backend_user_session WHERE slack_user_id='U'")" = 1 ]
+
+# A compatible unversioned layout is adopted through the native baseline path;
+# its business rows are retained, including credentials and delivery audit.
+sql 'DELETE FROM schema_version'
+[ "$(sql 'SELECT get_schema_version()')" = 0 ]
 load_schema
-[ "$(sql 'SELECT get_schema_version()')" = 7 ]
+[ "$(sql 'SELECT get_schema_version()')" = 1 ]
 assert_runtime_indexes
 assert_leaf_cascades
 assert_session_value
 assert_job_kind
-[ "$(business_checksum)" = "$before_upgrade" ]
+[ "$(business_checksum)" = "$before_reapply" ]
 [ "$(auto_increment_values)" = "$before_auto_increment" ]
 
-# Old developer baseline must fail explicitly; never auto-migrate or reset it.
-sql "CREATE DATABASE slack_ai_gateway_old_baseline; CREATE TABLE slack_ai_gateway_old_baseline.schema_version(version_number INT UNSIGNED PRIMARY KEY); INSERT INTO slack_ai_gateway_old_baseline.schema_version VALUES(1); CREATE TABLE slack_ai_gateway_old_baseline.integrations(id VARCHAR(128) PRIMARY KEY,installation_id VARCHAR(128),agent_id VARCHAR(128))"
-if sed 's/`slack_ai_gateway`/`slack_ai_gateway_old_baseline`/g' "$repo_root/script/mysql/schema_versioned.ddl" | docker exec --interactive --env MYSQL_PWD "$container" mysql --host=127.0.0.1 --protocol=tcp --user=root >/dev/null 2>&1; then
-  echo 'Expected old developer baseline rejection' >&2
+# This script cannot downgrade a future schema or alter its business rows.
+sql 'CALL set_schema_version(2)'
+if load_schema >/dev/null 2>&1; then
+  echo 'Expected newer schema version rejection' >&2
   exit 1
 fi
-[ "$(sql 'SELECT COUNT(*) FROM slack_ai_gateway_old_baseline.schema_version WHERE version_number=1')" = 1 ]
+[ "$(sql 'SELECT get_schema_version()')" = 2 ]
+assert_runtime_indexes
+assert_leaf_cascades
+[ "$(business_checksum)" = "$before_reapply" ]
+[ "$(auto_increment_values)" = "$before_auto_increment" ]
+sql 'CALL set_schema_version(1)'
+
+# A malformed unversioned table is rejected before creating business tables or
+# recording version 1. Existing data and the empty version table are retained.
+sql "CREATE DATABASE slack_ai_gateway_incompatible; CREATE TABLE slack_ai_gateway_incompatible.schema_version(version_number INT UNSIGNED PRIMARY KEY); CREATE TABLE slack_ai_gateway_incompatible.gateway_job(id BIGINT PRIMARY KEY,gateway_job_kind VARCHAR(64) NOT NULL DEFAULT 'prompt'); INSERT INTO slack_ai_gateway_incompatible.gateway_job VALUES(101,'sentinel')"
+if sed 's/`slack_ai_gateway`/`slack_ai_gateway_incompatible`/g' "$repo_root/script/mysql/schema_versioned.ddl" | docker exec --interactive --env MYSQL_PWD "$container" mysql --host=127.0.0.1 --protocol=tcp --user=root >/dev/null 2>&1; then
+  echo 'Expected incompatible unversioned schema rejection' >&2
+  exit 1
+fi
+[ "$(sql 'SELECT COUNT(*) FROM slack_ai_gateway_incompatible.schema_version')" = 0 ]
+[ "$(sql "SELECT COUNT(*) FROM slack_ai_gateway_incompatible.gateway_job WHERE id=101 AND gateway_job_kind='sentinel'")" = 1 ]
+[ "$(sql "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='slack_ai_gateway_incompatible'")" = 2 ]
 echo 'MySQL schema acceptance passed; local fixture was not modified.'

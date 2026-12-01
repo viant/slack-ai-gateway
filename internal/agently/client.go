@@ -138,7 +138,11 @@ func (c *Client) request(ctx context.Context, method, path string, input any, ac
 	}
 	response, err := c.httpClient(false).Do(req)
 	if err != nil {
-		return nil, observationError(err)
+		safe := observationError(err)
+		if errors.Is(err, gateway.ErrConversationNotSent) {
+			safe = errors.Join(gateway.ErrConversationNotSent, safe)
+		}
+		return nil, safe
 	}
 	return response, nil
 }
@@ -174,6 +178,9 @@ type classifiedTransport struct {
 func (t classifiedTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	if guard := t.client.factory.guard; guard != nil {
 		if err := guard(); err != nil {
+			if req.Method == http.MethodPost && req.URL.String() == t.client.factory.base+"/v1/conversations" {
+				return nil, errors.Join(gateway.ErrConversationNotSent, err)
+			}
 			return nil, err
 		}
 	}
@@ -257,7 +264,11 @@ func (c *Client) CreateConversation(ctx context.Context, agent string) (string, 
 			return "", c.factory.rejectIdentity("conversation_identity")
 		}
 		if err := c.verifyIdentity(ctx); err != nil {
-			return "", err
+			var failure *authFailure
+			if errors.As(err, &failure) && failure.identity {
+				return "", err // A confirmed mismatch keeps its fatal disposition.
+			}
+			return "", errors.Join(gateway.ErrConversationNotSent, err)
 		}
 	}
 	var out struct {

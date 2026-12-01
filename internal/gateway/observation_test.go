@@ -55,7 +55,7 @@ func TestObservationHealthyQuietExecutionHasNoLifetimeLimit(t *testing.T) {
 			if s.writes != 1 {
 				t.Fatalf("duplicate observations wrote %d times", s.writes)
 			}
-			time.Sleep(18 * time.Minute)
+			time.Sleep(25 * time.Minute)
 			if ctx.Err() != nil {
 				t.Fatalf("healthy execution was interrupted: %v", ctx.Err())
 			}
@@ -87,7 +87,7 @@ func TestObservationRetriesPreserveDeadlineAndRecoverFreshWindow(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		s := &observationStore{}
 		j := observationJob()
-		j.BackendObservationUncertainSince = time.Now().Add(-14 * time.Minute)
+		j.BackendObservationUncertainSince = time.Now().Add(-19 * time.Minute)
 		j.BackendObservedState = "running"
 		original := j.BackendObservationUncertainSince
 		w := Worker{Store: s}
@@ -107,7 +107,7 @@ func TestObservationRetriesPreserveDeadlineAndRecoverFreshWindow(t *testing.T) {
 		}); err != nil {
 			t.Fatal(err)
 		}
-		if !s.next.Equal(original.Add(15*time.Minute)) || s.closed != 0 {
+		if !s.next.Equal(original.Add(20*time.Minute)) || s.closed != 0 {
 			t.Fatal("final check was skipped or deadline moved")
 		}
 		w.finalSince = original
@@ -116,7 +116,7 @@ func TestObservationRetriesPreserveDeadlineAndRecoverFreshWindow(t *testing.T) {
 			if err := observe(Turn{ID: "run", State: "running"}); err != nil {
 				return Turn{}, err
 			}
-			time.Sleep(18 * time.Minute)
+			time.Sleep(25 * time.Minute)
 			if ctx.Err() != nil {
 				t.Fatal("final probe kept its timeout after healthy confirmation")
 			}

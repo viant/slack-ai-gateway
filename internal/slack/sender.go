@@ -49,7 +49,7 @@ func (s *Sender) SendStatus(ctx context.Context, status gateway.GatewayJobProgre
 	defer cancel()
 	response, err := api.SetAgentSessionStatusContext(ctx, sdk.AgentSessionSetStatusParameters{Status: status.SessionState, ChannelID: status.ChannelID, ThreadTS: status.RootTS, InitiatorUserID: status.InitiatorUserID})
 	if err != nil {
-		return gateway.StatusReceipt{}, classifySendError(err)
+		return gateway.StatusReceipt{}, classifyOperationError(err, "bot", "set_session_status")
 	}
 	if response == nil {
 		return gateway.StatusReceipt{}, &gateway.SendError{Kind: gateway.SendUnknown, Category: "unknown"}
@@ -80,7 +80,7 @@ func (s *Sender) sendMessageStatus(ctx context.Context, status gateway.GatewayJo
 		sdk.MsgOptionText(text, false), sdk.MsgOptionDisableMarkdown(), sdk.MsgOptionParse(false),
 		sdk.MsgOptionDisableLinkUnfurl(), sdk.MsgOptionDisableMediaUnfurl())
 	if err != nil {
-		return "", classifySendError(err)
+		return "", classifyOperationError(err, "bot", "update_message")
 	}
 	if channel != status.ChannelID {
 		return "", &gateway.SendError{Kind: gateway.SendUnknown, Category: "destination_mismatch"}
@@ -120,7 +120,7 @@ func (s *Sender) Send(ctx context.Context, d gateway.SlackOutgoingMessage) (stri
 	}
 	channel, ts, err := s.api.PostMessageContext(ctx, d.ChannelID, options...)
 	if err != nil {
-		return "", classifySendError(err)
+		return "", classifyOperationError(err, "bot", "send_message")
 	}
 	if channel != d.ChannelID {
 		return "", &gateway.SendError{Kind: gateway.SendUnknown, Category: "destination_mismatch"}
@@ -129,6 +129,19 @@ func (s *Sender) Send(ctx context.Context, d gateway.SlackOutgoingMessage) (stri
 		return "", &gateway.SendError{Kind: gateway.SendUnknown, Category: "missing_message_id"}
 	}
 	return ts, nil
+}
+
+func classifyOperationError(err error, tokenType, phase string) *gateway.SendError {
+	classified := classifySendError(err)
+	classified.TokenType, classified.Phase = tokenType, phase
+	return classified
+}
+
+func operationFailure(err error, tokenType, phase string, cause error) *gateway.SlackFailure {
+	classified := classifyOperationError(err, tokenType, phase)
+	diagnostic := gateway.NewSlackFailure(tokenType, phase, cause)
+	diagnostic.Code, diagnostic.Category, diagnostic.HTTPStatus = classified.Code, classified.Category, classified.HTTPStatus
+	return diagnostic
 }
 
 func classifySendError(err error) *gateway.SendError {

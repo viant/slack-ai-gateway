@@ -72,7 +72,7 @@ type recoveringBackend struct{ BackendLifecycle }
 func (recoveringBackend) State() BackendState { return BackendRecovering }
 
 func TestReconciliationDeadlineDoesNotRestartDuringBackendRecovery(t *testing.T) {
-	s := &interruptedStore{job: &GatewayJob{ID: 1, GatewayRequestID: "existing-run", BackendSubmissionStartedAt: time.Now().Add(-time.Hour), BackendObservationUncertainSince: time.Now().Add(-16 * time.Minute)}}
+	s := &interruptedStore{job: &GatewayJob{ID: 1, GatewayRequestID: "existing-run", BackendSubmissionStartedAt: time.Now().Add(-time.Hour), BackendObservationUncertainSince: time.Now().Add(-21 * time.Minute)}}
 	// Final verification waits for readiness within its bounded budget. It does
 	// not renew the durable uncertainty deadline or require a new authentication loop.
 	w := Worker{Store: s, Backend: recoveringBackend{}, Timing: QueryTiming{Timeout: time.Millisecond}}

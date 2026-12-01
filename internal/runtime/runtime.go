@@ -190,7 +190,7 @@ func (r *Runtime) runPrepared(ctx context.Context, scheduler *workScheduler) err
 		if ctx.Err() != nil && err == nil {
 			return nil
 		}
-		return runtimeFailure(message, true)
+		return runtimeFailure(message, true, err)
 	}
 	stopBackend := func() {}
 	if r.Backend != nil {
@@ -270,7 +270,7 @@ func (r *Runtime) runPrepared(ctx context.Context, scheduler *workScheduler) err
 				message = "Slack credentials rejected; runtime stopped"
 			}
 			local := errors.Is(err, gateway.ErrBackendAuth) || errors.Is(err, gateway.ErrSlackAuth) || errors.Is(err, gateway.ErrMetadataUnavailable) || send != nil && send.Kind == gateway.SendCredentials
-			recordFatal(runtimeFailure(message, local))
+			recordFatal(runtimeFailure(message, local, err))
 			return true
 		}
 		return false

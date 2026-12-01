@@ -28,11 +28,23 @@ type Source struct {
 	log       *slog.Logger
 }
 
-func (s *Source) Run(ctx context.Context, sink gateway.EventSink, ready func()) error {
+func (s *Source) Run(ctx context.Context, sink gateway.EventSink, ready func()) (runErr error) {
 	ctx, cancel := context.WithCancel(ctx)
 	done := make(chan error, 1)
 	go func() { done <- s.session.RunContext(ctx) }()
-	defer func() { cancel(); <-done }()
+	defer func() {
+		cancel()
+		joined := <-done
+		var diagnostic *gateway.SlackFailure
+		if errors.As(runErr, &diagnostic) && diagnostic.Phase == "socket_connect" && diagnostic.Category == "" {
+			// The empty SDK invalid-auth event can race RunContext's typed
+			// completion. Preserve details available from the existing join.
+			native := operationFailure(joined, "app", "socket_connect", nil)
+			if native.Code != "" || native.HTTPStatus != 0 {
+				runErr = native
+			}
+		}
+	}()
 	verified := false
 	for {
 		select {
@@ -44,7 +56,11 @@ func (s *Source) Run(ctx context.Context, sink gateway.EventSink, ready func()) 
 			if ctx.Err() != nil {
 				return nil
 			}
-			return fmt.Errorf("Slack socket stopped; verify connection and app credentials")
+			phase := "socket_connect"
+			if verified {
+				phase = "socket_transport"
+			}
+			return operationFailure(err, "app", phase, nil)
 		case event, open := <-s.session.events():
 			if !open {
 				return fmt.Errorf("Slack event stream closed")
@@ -61,10 +77,16 @@ func (s *Source) Run(ctx context.Context, sink gateway.EventSink, ready func()) 
 				ready()
 				s.log.Info("slack_connection", "state", "ready")
 			case socketmode.EventTypeInvalidAuth:
-				return fmt.Errorf("Slack app authentication failed")
+				// SDK v0.30.1 also emits this empty event for HTTP 404. It does
+				// not expose a Slack API code or HTTP status on the event.
+				return gateway.NewSlackFailure("app", "socket_connect", nil)
 			case socketmode.EventTypeConnectionError, socketmode.EventTypeIncomingError, socketmode.EventTypeErrorWriteFailed:
 				// Never log Data: SDK errors may contain credentials or raw payloads.
-				s.log.Warn("slack_transport_error", "kind", string(event.Type))
+				phase := "socket_connect"
+				if verified {
+					phase = "socket_transport"
+				}
+				s.log.Warn("slack_transport_error", "kind", string(event.Type), "token_type", "app", "phase", phase)
 			case socketmode.EventTypeErrorBadMessage:
 				s.log.Warn("slack_ignored", "reason", "malformed_or_unsupported_payload")
 				// The SDK can reject an unsupported inner event before exposing a

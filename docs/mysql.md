@@ -64,19 +64,24 @@ schema explicitly and configure the gateway's DSN for that database. The gateway
 `run`, `status` and `resolve-delivery` commands do not create, migrate or repair a
 MySQL schema and do not check its version. `migrate` supports SQLite only.
 
-Schema version 7 adds `gateway_job.gateway_job_kind` as
-`VARCHAR(128) NOT NULL DEFAULT 'prompt'`. Existing records keep prompt semantics;
-historical message text is never reclassified. Rows, keys and cascade rules are
-preserved. The versioned DDL can be reapplied and rejects an incompatible job-kind
-column before changing schema metadata. The same upgrade adds
-`backend_login_attempt_session (backend_user_session_id, session_revision, id)`
-for the per-user latest-attempt lookup; the existing job index remains.
+The current MySQL schema is a single **version-1 baseline** containing all eight
+business tables, individual authentication, account-command classification,
+runtime indexes and the two delivery-leaf cascades. An empty database starts at
+version 0; `schema_upgrade_1` creates the complete definition and sets version 1
+only after successful creation. Compatible unversioned gateway tables are
+retained through native `CREATE TABLE IF NOT EXISTS`; no row-emptiness check is
+required.
 
-Version 6 added `backend_user_session.slack_user_display_name` as unindexed
-`TEXT NOT NULL DEFAULT ('')`. The current DDL also adds this field if missing,
-preserving existing sessions. Apply the current DDL explicitly before deploying
-the new binary; use direct DDL for an in-place update, rather than the destructive
-E2E initializer. Older DDL rejects newer installed schema versions.
+Reapplying the script to a canonical version-1 database preserves its business
+tables and rows. It does not repair missing columns, indexes or foreign keys in
+an already-versioned database. Version 1 skips all business-table DDL and
+compatibility checks. Recognizably incompatible unversioned definitions and
+newer installed versions are rejected.
+
+Each future MySQL change must add a new procedure for one exact source version,
+with its next version recorded at the end. For example, the next change will
+perform `1 -> 2`; repeated application at version 2 will skip that completed
+step.
 
 ## Configure the gateway
 
@@ -127,42 +132,29 @@ Validation checks configuration without loading credentials or connecting.
 Commands that open MySQL load its credential resource at that point. Missing or
 unavailable storage causes an error; the gateway never switches to SQLite.
 
-Schema version 2 adds only `gateway_job_state` and
-`slack_agent_session_publication_cooldown`. Reapply the versioned DDL explicitly
-with the runtime stopped to add them to a compatible version-1 database; existing
-rows are preserved. The gateway does not apply this upgrade during startup.
-SQLite uses the separate additive migration `002_runtime_indexes.sql`, applied
-by the existing explicit `migrate` command.
+The MySQL baseline includes `gateway_job_state`,
+`slack_agent_session_publication_cooldown`, `integration.backend_identity_mode`,
+`backend_user_session` and `backend_login_attempt`. The latter has both its job
+index and `backend_login_attempt_session (backend_user_session_id,
+session_revision, id)` for per-user latest-attempt lookup.
 
-Schema version 3 adds `integration.backend_identity_mode` with the default
-`shared`, plus `backend_user_session` and `backend_login_attempt`. Applying
-`script/mysql/schema_versioned.ddl` directly with the native MySQL client upgrades
-a compatible version-2 database without copying, deleting or renumbering its
-integration, conversation, job or delivery rows. Existing identity modes and
-account links are preserved. Compatible partial authentication additions are
-completed on reapplication; malformed layouts and future versions are rejected.
-
-Schema version 4 changes only two delete rules to `ON DELETE CASCADE`:
+Two delete rules use `ON DELETE CASCADE`:
 `slack_outgoing_message.job_id` → `gateway_job.id`, and
 `slack_delivery_resolution.outgoing_message_id` → `slack_outgoing_message.id`.
-Explicitly reapplying the versioned DDL upgrades compatible older versions while
-preserving existing rows and IDs. Other foreign keys remain restrictive.
-SQLite applies the same two rules through the additive
-`003_leaf_delivery_cascade.sql` migration using the explicit `migrate` command.
-Its existing `001_initial.sql` and `002_runtime_indexes.sql` history is preserved;
-incompatible earlier initial-schema checksums are still rejected.
+Other foreign keys remain restrictive. `gateway_job.gateway_job_kind` is
+`VARCHAR(128) NOT NULL DEFAULT 'prompt'`; historical prompt text is not
+reclassified as commands. `backend_user_session.slack_user_display_name` is
+unindexed `TEXT NOT NULL DEFAULT ('')`. The native Agently session ID is stored
+directly in `session_value`, without an application session-encryption key.
 
-Schema version 5 only renames `backend_user_session.session_ciphertext` to
-`session_value`. SQLite makes the same change through `004_session_value.sql`;
-the existing migration history stays unchanged. No session data is converted or
-invalidated. Individual sign-in stores the native Agently session ID directly
-and does not require an application session-encryption key.
+SQLite retains its independent ordered migrations, including
+`002_runtime_indexes.sql`, `003_leaf_delivery_cascade.sql` and
+`004_session_value.sql`. The MySQL baseline does not renumber or rewrite SQLite's
+recorded migration history.
 
 Stop the gateway before applying this DDL. Use direct DDL application when
 keeping existing data: **`endly -t=init` still drops and recreates its local
-database**. Fresh databases finish at version 7. Older renamed registries and
-incompatible prerelease initial shapes still require a separately prepared
-database; this upgrade does not convert them.
+database**. Fresh databases finish at version 1.
 
 The [eight business tables](schema.md) use eleven single-column foreign keys to
 stable parent IDs. `integration` records Slack app/workspace and backend/agent

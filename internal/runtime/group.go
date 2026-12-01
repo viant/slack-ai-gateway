@@ -23,15 +23,22 @@ type Group struct {
 	Log          *slog.Logger
 }
 
-type integrationFailure struct{ cause error }
+type integrationFailure struct {
+	cause       error
+	diagnostics []any
+}
 
 func (e *integrationFailure) Error() string { return e.cause.Error() }
 func (e *integrationFailure) Unwrap() error { return e.cause }
 
-func runtimeFailure(message string, local bool) error {
+func runtimeFailure(message string, local bool, diagnostic ...error) error {
 	err := errors.New(message)
 	if local {
-		return &integrationFailure{cause: err}
+		failure := &integrationFailure{cause: err}
+		if len(diagnostic) != 0 {
+			failure.diagnostics = gateway.SlackLogAttrs(diagnostic[0])
+		}
+		return failure
 	}
 	return err
 }
@@ -100,7 +107,7 @@ func (g *Group) Run(ctx context.Context) (runErr error) {
 		var local *integrationFailure
 		if errors.As(result.err, &local) {
 			stopped++
-			log.Error("integration_stopped", "integration_name", result.id, "reason", local.Error())
+			log.Error("integration_stopped", append([]any{"integration_name", result.id, "reason", local.Error()}, local.diagnostics...)...)
 			continue
 		}
 		if fatal == nil {

@@ -133,7 +133,7 @@ func TestUserWorkerPreservesSubmittedRequestAcrossRelogin(t *testing.T) {
 func TestUserWorkerExpiredUncertaintyClosesWithoutRenewingLogin(t *testing.T) {
 	w, s, _, a := workerUserFixture028(t)
 	s.job.BackendSubmissionStartedAt = time.Now().Add(-time.Hour)
-	s.job.BackendObservationUncertainSince = time.Now().Add(-16 * time.Minute)
+	s.job.BackendObservationUncertainSince = time.Now().Add(-21 * time.Minute)
 	a.errors["alice"] = ErrUserAuthenticationRequired
 	if _, err := w.Step(context.Background()); err != nil {
 		t.Fatal(err)

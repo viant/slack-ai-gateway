@@ -18,6 +18,8 @@ const (
 
 // SendError never retains upstream errors, bodies, URLs, credentials or content.
 type SendError struct {
+	TokenType  string // role of the credential used by the known operation
+	Phase      string // fixed operation name; never inferred from error text
 	Code       string // bounded Slack API error identifier, sanitized by the adapter
 	Kind       SendErrorKind
 	RetryAfter time.Duration
@@ -111,7 +113,7 @@ func (w *DeliveryWorker) Prepare(ctx context.Context, local Store) (*PreparedOut
 				if errors.Is(err, ErrSlackAuth) {
 					cause = ErrSlackAuth
 				}
-				return deliveryNotSent(d, cause)
+				return deliveryNotSent(d, WithSlackDiagnostics(cause, err))
 			}
 			if fresh {
 				w.verifiedJob, w.verifiedAt = d.JobID, time.Now()

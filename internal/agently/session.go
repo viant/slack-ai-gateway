@@ -199,6 +199,19 @@ func loginOOB(ctx context.Context, base, principal, agent string, ref *scy.Resou
 	f.tokens = nil
 	f.http.Timeout = min(f.http.Timeout, 30*time.Second)
 	f.http.Jar, _ = cookiejar.New(nil)
+	// Load through the native resource path on every login attempt. Only a
+	// locally invalid definition is permanent; the resource can be repaired.
+	secret, err := loadSecret(ctx, ref)
+	if err != nil {
+		var failure *authFailure
+		if errors.As(err, &failure) {
+			return nil, failure
+		}
+		return nil, &authFailure{message: "cannot load Agently OOB credentials", stage: "credential_load", category: "credentials_unavailable"}
+	}
+	if secret == nil || secret.Username == "" || secret.Password == "" {
+		return nil, &authFailure{message: "Agently OOB credentials are incomplete", stage: "credential_load", category: "credentials_unavailable"}
+	}
 	c := &Client{factory: f, principal: principal}
 	var config oauthDiscovery
 	if err = c.do(ctx, http.MethodGet, "/v1/api/auth/oauth/config", nil, &config); err != nil {
@@ -213,10 +226,6 @@ func loginOOB(ctx context.Context, base, principal, agent string, ref *scy.Resou
 	}
 	clone := *oauthConfig
 	clone.Scopes = config.headlessScopes()
-	secret, err := loadSecret(ctx, ref)
-	if err != nil || secret == nil || secret.Username == "" || secret.Password == "" {
-		return nil, &authFailure{message: "cannot load Agently OOB credentials", permanent: true, stage: "local_configuration", category: "credentials_invalid"}
-	}
 	// IdP requests use a separate client, never the Agently cookie jar.
 	idpClient := *f.http
 	idpClient.Jar = nil

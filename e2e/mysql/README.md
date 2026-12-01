@@ -54,16 +54,21 @@ project's own container and persistent volume, bound to `127.0.0.1:3309`.
 **Every invocation drops and recreates only the `slack_ai_gateway` database**,
 then applies `script/mysql/schema_versioned.ddl`. All previous local gateway
 tables and rows are removed, including conversation mappings and pending work.
-There is no migration of an older development schema or its data.
+The fixture starts from the complete version-1 definition.
 
 The existing container, volume, server credentials and other databases are
 preserved. The workflow does not run during gateway startup. Use one gateway
 process per database; this fixture is intended for local development only.
 
-Applying the versioned DDL directly is different: reapplying a compatible
-installed definition preserves its data, while an incompatible development
-schema is rejected. The explicit local `init` workflow performs the reset before
-that DDL runs.
+Applying the versioned DDL directly is different: an empty database receives the
+complete version-1 baseline. Reapplying a canonical version-1 definition
+preserves its business tables and data. Compatible unversioned gateway tables
+are retained through native `CREATE TABLE IF NOT EXISTS` when completing the
+baseline. Reapplication at version 1 does not repair missing fields or indexes.
+Version 1 skips all business-table DDL and compatibility checks. Recognizably
+incompatible unversioned definitions and newer versions are rejected.
+Future changes append a new exact-version transition. The explicit local `init`
+workflow performs its reset before that DDL runs.
 
 Configure the gateway with `storage.driver: mysql`, a mixed `storage.dsn`
 targeting `127.0.0.1:3309/slack_ai_gateway` and `storage.secret` pointing to a
@@ -97,8 +102,11 @@ credential file. It does not change local provisioning or the password in an
 existing volume. See the Datly workflow instructions for connection selection and logging.
 
 Run `endly -t=verify` for schema acceptance on a separate temporary container.
-It checks versioning, repeated DDL application, uniqueness, case sensitivity,
-foreign keys, absence of MySQL CHECK constraints and large Unicode payloads. It does not modify
-the persistent local fixture or require the personal MySQL credential file or
-Slack/Agently credentials. The full `endly -r=run` workflow in `e2e/datly/` also
-uses its own isolated fixture and credentials.
+It checks the fresh version-1 baseline, non-destructive reapplication, rejection
+of newer schema versions and incompatible unversioned schemas, compatible
+unversioned adoption, runtime indexes, delivery-leaf cascades, uniqueness, case
+sensitivity, foreign keys, absence of MySQL CHECK constraints and large Unicode
+payloads. It does not modify the persistent local fixture or require the personal
+MySQL credential file or Slack/Agently
+credentials. The full `endly -r=run` workflow in `e2e/datly/` also uses its own
+isolated fixture and credentials.

@@ -13,7 +13,6 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/viant/scy"
 	"github.com/viant/slack-ai-gateway/internal/gateway"
 )
 
@@ -198,16 +197,6 @@ func retryAfter(value string, now time.Time) time.Duration {
 	return 0
 }
 
-// ValidateOOBReference checks the configured credential resource before Slack
-// starts. Agently and IdP availability are handled by Manager afterward.
-func ValidateOOBReference(ctx context.Context, ref *scy.Resource) error {
-	secret, err := loadBasicSecret(ctx, ref)
-	if err != nil || secret == nil || secret.Username == "" || secret.Password == "" {
-		return &authFailure{message: "cannot load Agently OOB credentials", permanent: true, stage: "local_configuration", category: "credentials_invalid"}
-	}
-	return nil
-}
-
 // Manager shares one cookie session and serializes recovery for every worker.
 // It never retries a conversation/query mutation. Only read-only verification
 // and a new authentication flow can be retried here.
@@ -230,6 +219,10 @@ type Manager struct {
 	fatal                              chan error
 	running                            atomic.Bool
 	retryBase, retryMax, probeInterval time.Duration
+
+	// reauthAfterRefresh marks a protected 401 whose existing refresh cooldown
+	// has been scheduled. It adds no separate deadline or retry policy.
+	reauthAfterRefresh bool
 }
 
 // backendCleanup belongs to one unavailable generation. Its callback runs on
@@ -426,6 +419,9 @@ func (m *Manager) failed(generation uint64, err error) {
 		}
 	}
 	if !auth.permanent {
+		if auth.category == "token_refresh_pending" {
+			m.reauthAfterRefresh = true
+		}
 		m.retryPlan = m.planRetryLocked(auth, 0)
 		m.notBefore = time.Now().Add(m.retryPlan.wait)
 	}
@@ -482,6 +478,7 @@ func (m *Manager) readyGeneration(factory gateway.AgentlyClientFactory, expected
 	}
 	m.current, m.state, m.notBefore = factory, gateway.BackendReady, time.Time{}
 	m.retryAttempts, m.token401Retries, m.retryPlan = 0, 0, authRetryPlan{}
+	m.reauthAfterRefresh = false
 	m.log.Info("agently_backend", "state", gateway.BackendReady, "reason", "Backend session and configured agent verified", "stage", "readiness", "category", "connection_verified")
 	m.notifyStateChange()
 	return true
@@ -494,7 +491,7 @@ func (m *Manager) snapshot() (gateway.AgentlyClientFactory, uint64, gateway.Back
 }
 
 func (m *Manager) verifyOrLogin(ctx context.Context) (gateway.AgentlyClientFactory, error) {
-	current, _, _ := m.snapshot()
+	current, generation, _ := m.snapshot()
 	if verifier, ok := current.(interface{ Verify(context.Context) error }); ok {
 		err := verifier.Verify(ctx)
 		if err == nil {
@@ -506,7 +503,29 @@ func (m *Manager) verifyOrLogin(ctx context.Context) (gateway.AgentlyClientFacto
 			if native, ok := current.(*Factory); ok {
 				candidate = native
 			}
-			return nil, loginFailure("readiness", "Agently session verification failed", err, candidate)
+			failure := loginFailure("readiness", "Agently session verification failed", err, candidate)
+			m.mu.RLock()
+			reauthenticate := m.reauthAfterRefresh && !m.notBefore.IsZero() && !time.Now().Before(m.notBefore)
+			m.mu.RUnlock()
+			// First let Core refresh the existing session. After the scheduled
+			// cooldown, a repeated protected 401 may use the normal OOB path.
+			// Other readiness failures never gain permission to replace a SID.
+			if failure.category != "token_refresh_pending" || !reauthenticate {
+				return nil, failure
+			}
+			if failure.retryAfter > 0 {
+				// Reauthentication has been selected, but the new server floor
+				// must elapse first. Drop this unusable candidate so the next
+				// Manager cycle logs in instead of rearming the same header.
+				m.mu.Lock()
+				if m.generation == generation {
+					m.current = nil
+				}
+				m.mu.Unlock()
+				failure.candidate = nil
+				failure.localRetryFloor = 0 // The refresh cooldown was served.
+				return nil, failure
+			}
 		}
 	}
 	if m.login == nil {
@@ -520,8 +539,8 @@ func (m *Manager) verifyOrLogin(ctx context.Context) (gateway.AgentlyClientFacto
 }
 
 // Run is owned by Runtime and must have exactly one caller. Ready probes reuse
-// Core's session/token refresh implementation; a new OOB login is performed only
-// when /auth/me confirms that the old cookie session no longer exists.
+// Core's session/token refresh implementation. A missing cookie or a protected
+// 401 persisting after its refresh cooldown may use the existing OOB login.
 func (m *Manager) Run(ctx context.Context) error {
 	if !m.running.CompareAndSwap(false, true) {
 		return errors.New("Agently recovery is already running")
@@ -625,7 +644,13 @@ func (m *Manager) Run(ctx context.Context) error {
 			continue
 		}
 		if failure.candidate != nil {
+			if m.current != failure.candidate {
+				m.reauthAfterRefresh = false
+			}
 			m.current = failure.candidate
+		}
+		if failure.category == "token_refresh_pending" {
+			m.reauthAfterRefresh = true
 		}
 		var plan authRetryPlan
 		var retryAt time.Time
@@ -677,10 +702,14 @@ func (c *managedClient) result(ctx context.Context, err error) error {
 
 func (c *managedClient) CreateConversation(ctx context.Context, agent string) (string, error) {
 	if err := c.manager.valid(c.generation); err != nil {
-		return "", err
+		return "", errors.Join(gateway.ErrConversationNotSent, err)
 	}
 	id, err := c.inner.CreateConversation(ctx, agent)
-	return id, c.result(ctx, err)
+	result := c.result(ctx, err)
+	if errors.Is(err, gateway.ErrConversationNotSent) && !errors.Is(result, gateway.ErrConversationNotSent) {
+		result = errors.Join(gateway.ErrConversationNotSent, result)
+	}
+	return id, result
 }
 
 func (c *managedClient) Query(ctx context.Context, query gateway.Query, observe func(gateway.Turn) error) (gateway.Turn, error) {

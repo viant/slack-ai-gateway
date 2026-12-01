@@ -215,6 +215,9 @@ func (w *StatusWorker) Prepare(ctx context.Context, local Store, kind string) (*
 			} else if errors.Is(policyErr, ErrSlackAuth) {
 				cause = ErrSlackAuth
 			}
+			if cause != nil {
+				cause = WithSlackDiagnostics(cause, policyErr)
+			}
 			return w.statusResult(s, result, cause)
 		}
 		if err := sendCtx.Err(); err != nil {
@@ -261,6 +264,7 @@ func (w *StatusWorker) Prepare(ctx context.Context, local Store, kind string) (*
 					}
 				case SendCredentials:
 					result.State, result.Reason, fatal = "ready", "slack_auth_rejected", ErrSlackAuth
+					fatal = WithSlackDiagnostics(fatal, classified)
 				case SendRejected:
 					result.State, result.Reason = "failed", "slack_rejected"
 					if classified.Code != "" {

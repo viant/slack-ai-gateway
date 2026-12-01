@@ -835,7 +835,7 @@ slack: {app_id: A, workspace_id: T}
 	connected := false
 	deps := dependencies{
 		validateSecret: func(context.Context, *scy.Resource) error {
-			return errors.New("synthetic sensitive credential failure")
+			return agently.ValidateOOBReference(context.Background(), nil)
 		},
 		login: func(context.Context, string, string, string, *scy.Resource, agently.OOBLoginMode) (gateway.AgentlyClientFactory, error) {
 			t.Fatal("invalid credentials reached backend login")

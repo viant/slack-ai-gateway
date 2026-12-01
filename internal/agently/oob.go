@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	afsurl "github.com/viant/afs/url"
 	_ "github.com/viant/afsc/aws"
 	"github.com/viant/scy"
 	"github.com/viant/scy/auth/authorizer"
@@ -60,21 +61,21 @@ func loadOAuthConfig(ctx context.Context, ref string) (result *oauth2.Config, er
 	return config.Config, err // caller redacts all library errors
 }
 
-func loadBasicSecret(ctx context.Context, configured *scy.Resource) (result *cred.Basic, err error) {
-	defer func() {
-		if recover() != nil {
-			result, err = nil, errors.New("cannot decode OOB credentials")
-		}
-	}()
-	if configured == nil {
-		return nil, errors.New("OOB credential resource is required")
+// ValidateOOBReference validates only the configured definition, without I/O.
+// Resource availability and content are retried by the existing login Manager.
+func ValidateOOBReference(_ context.Context, configured *scy.Resource) error {
+	invalid := func(message string) error {
+		return &authFailure{message: message, permanent: true, stage: "local_configuration", category: "credentials_reference_invalid"}
+	}
+	if configured == nil || strings.TrimSpace(configured.URL) == "" {
+		return invalid("backend.auth.secret.URL is required")
 	}
 	// Keep local references absolute and explicitly permit the native AWS
 	// Secret Manager provider. The same source contract applies to fallbacks.
 	for current := configured; current != nil; current = current.Fallback {
 		u, parseErr := url.Parse(current.URL)
 		if parseErr != nil || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
-			return nil, errors.New("invalid OOB credential resource")
+			return invalid("backend.auth.secret contains an invalid resource URL")
 		}
 		switch u.Scheme {
 		case "", "file":
@@ -83,15 +84,33 @@ func loadBasicSecret(ctx context.Context, configured *scy.Resource) (result *cre
 				local = u.Path
 			}
 			if !filepath.IsAbs(local) || u.Host != "" {
-				return nil, errors.New("OOB credentials require an absolute local file or AWS Secret Manager resource")
+				return invalid("backend.auth.secret requires an absolute local file or AWS Secret Manager resource")
 			}
 		case "aws":
 			if u.Host != "secretmanager" {
-				return nil, errors.New("OOB credentials require an absolute local file or AWS Secret Manager resource")
+				return invalid("backend.auth.secret requires an absolute local file or AWS Secret Manager resource")
+			}
+			// Match afsc's native Secret Manager resource shape. Its parser
+			// is private; leave region and secret semantics to the provider.
+			parts := strings.Split(strings.Trim(afsurl.Path(current.URL), "/"), "/")
+			if len(parts) <= 2 || parts[1] != "secret" {
+				return invalid("backend.auth.secret AWS resource requires /region/secret/name")
 			}
 		default:
-			return nil, errors.New("OOB credentials require an absolute local file or AWS Secret Manager resource")
+			return invalid("backend.auth.secret requires an absolute local file or AWS Secret Manager resource")
 		}
+	}
+	return nil
+}
+
+func loadBasicSecret(ctx context.Context, configured *scy.Resource) (result *cred.Basic, err error) {
+	defer func() {
+		if recover() != nil {
+			result, err = nil, &authFailure{message: "cannot decode Agently OOB credentials", stage: "credential_load", category: "credentials_unavailable"}
+		}
+	}()
+	if err := ValidateOOBReference(ctx, configured); err != nil {
+		return nil, err
 	}
 	resource := *configured
 	type plainBasic cred.Basic
@@ -102,7 +121,7 @@ func loadBasicSecret(ctx context.Context, configured *scy.Resource) (result *cre
 	}
 	secret, loadErr := scy.New().Load(ctx, &resource)
 	if loadErr != nil || secret == nil {
-		return nil, errors.New("cannot load OOB credentials")
+		return nil, &authFailure{message: "cannot load Agently OOB credentials", stage: "credential_load", category: "credentials_unavailable"}
 	}
 	// Use the native decoded target: YAML payloads are not JSON, and fallback
 	// resources may use Scy's generic credential target.
@@ -117,11 +136,11 @@ func loadBasicSecret(ctx context.Context, configured *scy.Resource) (result *cre
 	default:
 		basic = &cred.Basic{}
 		if err := secret.Decode(basic); err != nil {
-			return nil, errors.New("invalid OOB credential format")
+			return nil, &authFailure{message: "cannot decode Agently OOB credentials", stage: "credential_load", category: "credentials_unavailable"}
 		}
 	}
 	if basic.EncryptedPassword != "" {
-		return nil, errors.New("encrypted OOB credentials require a key reference")
+		return nil, &authFailure{message: "cannot decode Agently OOB credentials", stage: "credential_load", category: "credentials_unavailable"}
 	}
 	return basic, nil
 }

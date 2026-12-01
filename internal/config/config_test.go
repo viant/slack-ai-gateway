@@ -2,6 +2,7 @@ package config
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -10,6 +11,7 @@ import (
 	"time"
 
 	"github.com/viant/scy"
+	"github.com/viant/slack-ai-gateway/internal/gateway"
 )
 
 func syntheticTokenResource(t *testing.T, value string) *scy.Resource {
@@ -77,6 +79,32 @@ func TestSlackTokenResourceFailuresAreRedacted(t *testing.T) {
 			_, err := c.LoadSlackTokens(context.Background())
 			if err == nil || strings.Contains(err.Error(), "sensitive-location-marker") || strings.Contains(err.Error(), "blowfish") {
 				t.Fatal("secret resource failure missing or exposed")
+			}
+		})
+	}
+}
+
+func TestSlackSecretDiagnosticsIdentifyTokenRole(t *testing.T) {
+	for _, role := range []string{"app", "bot"} {
+		t.Run(role, func(t *testing.T) {
+			c := Config{Storage: Storage{Driver: "sqlite", Path: "gateway.sqlite"}, Transport: "socket"}
+			c.Slack.AppID, c.Slack.WorkspaceID = "A", "T"
+			configureOfflineSecrets(&c)
+			c.Slack.AppTokenSecret = syntheticTokenResource(t, "xapp-private-token-marker")
+			c.Slack.BotTokenSecret = syntheticTokenResource(t, "xoxb-private-token-marker")
+			broken := &scy.Resource{URL: "file://" + filepath.ToSlash(filepath.Join(t.TempDir(), "private-missing-secret.enc")), Key: "blowfish://default"}
+			if role == "app" {
+				c.Slack.AppTokenSecret = broken
+			} else {
+				c.Slack.BotTokenSecret = broken
+			}
+			_, err := c.LoadSlackTokens(context.Background())
+			var diagnostic *gateway.SlackFailure
+			if !errors.As(err, &diagnostic) || diagnostic.TokenType != role || diagnostic.Phase != "load_secret" || diagnostic.Code != "" || diagnostic.HTTPStatus != 0 {
+				t.Fatalf("unexpected safe secret diagnostics: %#v", err)
+			}
+			if strings.Contains(fmt.Sprintf("%v %#v %v", err, err, gateway.SlackLogAttrs(err)), "private-") {
+				t.Fatal("secret failure retained a token or resource URL")
 			}
 		})
 	}
@@ -241,7 +269,6 @@ func TestRunConfiguration(t *testing.T) {
 		{"missing_auth", func(c *Config) { c.Agently.Auth.Mode = "" }},
 		{"insecure_remote", func(c *Config) { c.Agently.BaseURL = "http://example.invalid" }},
 		{"smoke_database", func(c *Config) { c.Storage.Path = "slack-smoke.sqlite" }},
-		{"invalid_secret_reference", func(c *Config) { c.Agently.Auth.Secret = &scy.Resource{} }},
 		{"missing_host", func(c *Config) { c.Agently.BaseURL = "http://:9191" }},
 		{"url_credentials", func(c *Config) { c.Agently.BaseURL = "https://user:secret-marker@example.invalid" }},
 		{"url_query", func(c *Config) { c.Agently.BaseURL = "https://example.invalid?token=secret-marker" }},

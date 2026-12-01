@@ -34,7 +34,7 @@ func preflight(ctx context.Context, api *sdk.Client, route gateway.Route) (strin
 	defer cancel()
 	auth, err := api.AuthTestContext(ctx)
 	if err != nil {
-		return "", fmt.Errorf("Slack bot authentication check failed")
+		return "", operationFailure(err, "bot", "preflight", nil)
 	}
 	if route.AppID == "" || route.Resolver == nil || route.WorkspaceID == "" || auth.TeamID != route.WorkspaceID || auth.UserID == "" || auth.BotID == "" {
 		return "", fmt.Errorf("Slack bot identity or workspace does not match configuration")

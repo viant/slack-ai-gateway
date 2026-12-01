@@ -183,7 +183,7 @@ func (s *Service) requireLogin(ctx context.Context, job *gateway.GatewayJob, exp
 		text = signIn + " to check your existing request. Your question will not be submitted again."
 	}
 	request := authstate.RequireRequest{Reason: "authentication_required", JobID: job.ID, SlackUserID: job.AuthorID,
-		TicketHash: tokenHash(ticket), NoticeText: text, ExpiresAt: s.now().UTC().Add(LoginLifetime)}
+		TicketHash: tokenHash(ticket), NoticeText: text, ExpiresAt: s.now().UTC().Add(LoginLifetime), CreationNotSent: job.CreationNotSent}
 	if job.JobKind == gateway.JobAccountLogin {
 		text = signIn + ", then return to Slack and send your question."
 		request.NoticeText = text
@@ -239,7 +239,7 @@ func (s *Service) Unavailable(ctx context.Context, job *gateway.GatewayJob) erro
 	for _, part := range gateway.RenderText(text) {
 		plain.WriteString(part.Text)
 	}
-	_, err := s.options.Store.RequireUserAuth(ctx, authstate.RequireRequest{Reason: "authentication_unavailable", JobID: job.ID, SlackUserID: job.AuthorID, NoticeText: plain.String()})
+	_, err := s.options.Store.RequireUserAuth(ctx, authstate.RequireRequest{Reason: "authentication_unavailable", JobID: job.ID, SlackUserID: job.AuthorID, NoticeText: plain.String(), CreationNotSent: job.CreationNotSent})
 	return err
 }
 
@@ -491,10 +491,14 @@ type userClient struct {
 
 func (c *userClient) CreateConversation(ctx context.Context, agent string) (string, error) {
 	if err := c.current(); err != nil {
-		return "", err
+		return "", errors.Join(gateway.ErrConversationNotSent, err)
 	}
 	id, err := c.inner.CreateConversation(ctx, agent)
-	return id, c.service.clientFailure(ctx, c.user, c.entry, err)
+	result := c.service.clientFailure(ctx, c.user, c.entry, err)
+	if errors.Is(err, gateway.ErrConversationNotSent) && !errors.Is(result, gateway.ErrConversationNotSent) {
+		result = errors.Join(gateway.ErrConversationNotSent, result)
+	}
+	return id, result
 }
 func (c *userClient) Query(ctx context.Context, q gateway.Query, observe func(gateway.Turn) error) (gateway.Turn, error) {
 	if err := c.current(); err != nil {

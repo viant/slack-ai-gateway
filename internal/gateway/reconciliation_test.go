@@ -401,14 +401,67 @@ func TestPollingClosureAndDeadline(t *testing.T) {
 	})
 }
 
-func TestConfirmedExecutionOlderThanEighteenMinutesResumesAfterRestart(t *testing.T) {
+func TestDefaultUncertaintyBudgetSurvivesRestart(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		elapsed    time.Duration
+		readState  string
+		wantState  string
+		wantReason string
+	}{
+		{"recovers_at_eighteen_minutes", 18 * time.Minute, "completed", "completed", ""},
+		{"final_check_at_twenty_minutes", 20 * time.Minute, "unknown", "rejected", gateway.ConversationClosureReason("reconciliation_deadline")},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				s, reopen := database(t)
+				backend := &reconcilingBackend{fakeAgently: fakeAgently{state: "unknown"}, readState: tc.readState}
+				accept(t, s, storetest.Message("uncertainty-default", "uncertainty-thread", "alice"))
+				w := gateway.Worker{Store: s, Policy: policy(), Clients: backend, AgentID: "steward"}
+				work(t, w)
+				before, err := s.Status(t.Context(), 10)
+				storetest.Must(t, err)
+				uncertainSince := before.GatewayJobs[0].ObservationUncertainSince
+				if uncertainSince == 0 {
+					t.Fatal("unconfirmed execution did not save uncertainty")
+				}
+
+				time.Sleep(tc.elapsed)
+				s = reopen()
+				w.Store = s
+				restored, err := s.Status(t.Context(), 10)
+				storetest.Must(t, err)
+				if restored.GatewayJobs[0].ObservationUncertainSince != uncertainSince {
+					t.Fatal("restart renewed the continuous uncertainty budget")
+				}
+				work(t, w)
+				after, err := s.Status(t.Context(), 10)
+				storetest.Must(t, err)
+				job := after.GatewayJobs[0]
+				_, queries := backend.snapshot()
+				if job.State != tc.wantState || tc.wantReason != "" && job.Reason != tc.wantReason || backend.readCalls != 1 || len(queries) != 1 || len(after.SlackOutgoingMessages) != 1 {
+					t.Fatalf("wrong final verification or replay: reads=%d queries=%d status=%+v", backend.readCalls, len(queries), after)
+				}
+				if tc.readState == "completed" {
+					if job.Outcome != "completed" || job.ObservationUncertainSince != 0 {
+						t.Fatal("recovered execution did not clear uncertainty and deliver its result")
+					}
+				} else if job.Outcome != "" || job.ObservationUncertainSince != uncertainSince {
+					t.Fatal("final closure changed the unknown outcome or its original uncertainty")
+				}
+			})
+		})
+	}
+}
+
+func TestConfirmedExecutionOlderThanTwentyMinutesResumesAfterRestart(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		s, reopen := database(t)
 		backend := &reconcilingBackend{fakeAgently: fakeAgently{state: "running"}, readState: "completed"}
 		accept(t, s, storetest.Message("long-execution", "long-thread", "alice"))
 		w := gateway.Worker{Store: s, Policy: policy(), Clients: backend, AgentID: "steward"}
 		work(t, w)
-		time.Sleep(18 * time.Minute)
+		time.Sleep(25 * time.Minute)
 		s = reopen()
 		w.Store = s
 		work(t, w)

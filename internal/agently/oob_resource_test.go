@@ -3,6 +3,7 @@ package agently
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -53,6 +54,7 @@ func TestOOBResourceUsesNativeAWSSecretManagerAndReloadsCredentials(t *testing.T
 	}
 	setPassword("synthetic-first-password")
 	var calls atomic.Int64
+	var denied atomic.Bool
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		calls.Add(1)
 		if r.Method != http.MethodPost || r.Header.Get("X-Amz-Target") != "secretsmanager.GetSecretValue" {
@@ -70,6 +72,11 @@ func TestOOBResourceUsesNativeAWSSecretManagerAndReloadsCredentials(t *testing.T
 			return
 		}
 		w.Header().Set("Content-Type", "application/x-amz-json-1.1")
+		if denied.Load() {
+			w.WriteHeader(http.StatusBadRequest)
+			_, _ = w.Write([]byte(`{"__type":"AccessDeniedException","message":"synthetic denied secret-marker"}`))
+			return
+		}
 		if err := json.NewEncoder(w).Encode(map[string]string{"Name": "synthetic/oob", "SecretString": payload.Load().(string)}); err != nil {
 			t.Error(err)
 		}
@@ -96,10 +103,17 @@ func TestOOBResourceUsesNativeAWSSecretManagerAndReloadsCredentials(t *testing.T
 	if first.Username != "synthetic-user" || first.Password != "synthetic-first-password" {
 		t.Fatal("native AWS credentials were not decrypted")
 	}
+	denied.Store(true)
+	_, err = loadBasicSecret(ctx, resource)
+	var failure *authFailure
+	if !errors.As(err, &failure) || failure.permanent || strings.Contains(fmt.Sprintf("%+v %#v", err, err), "secret-marker") {
+		t.Fatalf("native AWS denial was permanent or disclosed its payload: %v", err)
+	}
+	denied.Store(false)
 	setPassword("synthetic-rotated-password")
 	second, err := loadBasicSecret(ctx, resource)
 	storetest.Must(t, err)
-	if second.Password != "synthetic-rotated-password" || calls.Load() != 2 {
+	if second.Password != "synthetic-rotated-password" || calls.Load() != 3 {
 		t.Fatal("a new login did not reload the configured credential resource")
 	}
 	if resource.TimeoutMs != 0 || resource.Key != keyRef {
