@@ -109,14 +109,17 @@ links outgoing Slack messages, while `gateway_request_id` remains the separate
 UUID, and the database additionally enforces uniqueness. Renaming storage columns
 does not rename AG-UI's `runId`, `threadId` or the Agently extension fields.
 
-The schema is prepared for future partial content cleanup. Agently retains history
-on the server through `useServerState: true`; the protocol-only AG-UI adapter sends
-its saved `backend_protocol_messages` and `backend_protocol_state` on the next run.
+Opt-in retention can clear redundant local bodies while preserving continuation.
+Agently retains history on the server through `useServerState: true`; the
+protocol-only AG-UI adapter sends its saved `backend_protocol_messages` and
+`backend_protocol_state` on the next run.
 Those opaque protocol values must remain while preserving continuation, even if
 redundant prompt, result and outgoing-message bodies are cleared. Full local
-conversation removal also removes its mapping and deduplication facts; a later
-prompt in the old Slack thread can then start a new backend conversation. No
-retention process currently performs either cleanup. See [the storage schema](schema.md).
+context removal clears those snapshots and the old request/delivery graph, but
+retains a permanent closed-thread marker. A later prompt receives a local notice
+to start a new Slack thread instead of creating a backend conversation with lost
+history. Retention does not call backend APIs or delete backend conversations or
+reusable user sessions. See [the storage schema](schema.md#retention).
 
 Ordinary API operations have a 120-second timeout. Each execution attachment has
 up to 120 seconds for its first current confirmation; a confirmed queued/running

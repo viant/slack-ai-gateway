@@ -29,6 +29,130 @@ type threadOwner struct {
 	busy, ready   bool
 	refs          int
 	preferMessage bool
+	retiring      bool
+	contexts      map[*ownerContextLease]context.CancelCauseFunc
+}
+
+type ownerContextKey struct{}
+type ownerContextLease struct {
+	owner   *threadOwner
+	retired bool
+}
+
+// Context leases are separate from ordinary owner references: account commands
+// and local closed-thread replies remain usable while backend context is erased.
+func (s *Store) AcquireContext(ctx context.Context) (context.Context, func(), error) {
+	if err := ctx.Err(); err != nil {
+		return nil, nil, err
+	}
+	if s.thread == nil {
+		return ctx, s.RetainThread(), nil
+	}
+	o := s.workOwner().owners
+	o.mu.Lock()
+	if o.closed {
+		o.mu.Unlock()
+		return nil, nil, errOwnersClosed
+	}
+	entry := o.getLocked(*s.thread)
+	if entry.retiring {
+		o.mu.Unlock()
+		return nil, nil, gateway.ErrThreadRetiring
+	}
+	lease := &ownerContextLease{owner: entry}
+	leased, cancel := context.WithCancelCause(ctx)
+	leased = context.WithValue(leased, ownerContextKey{}, lease)
+	if entry.contexts == nil {
+		entry.contexts = make(map[*ownerContextLease]context.CancelCauseFunc)
+	}
+	entry.contexts[lease] = cancel
+	entry.refs++
+	o.mu.Unlock()
+	var once sync.Once
+	release := func() {
+		once.Do(func() {
+			cancel(context.Canceled)
+			o.mu.Lock()
+			delete(entry.contexts, lease)
+			entry.refs--
+			o.passivateLocked(entry)
+			o.signalLocked()
+			o.mu.Unlock()
+		})
+	}
+	return leased, release, nil
+}
+
+// RetireContext is called only after the durable retention marker commits. It
+// cancels local HTTP observation, never the remote agent execution.
+func (s *Store) RetireContext(_ context.Context) error {
+	if s.thread == nil {
+		return gateway.ErrConflict
+	}
+	o := s.workOwner().owners
+	o.mu.Lock()
+	if o.closed {
+		o.mu.Unlock()
+		return errOwnersClosed
+	}
+	entry := o.getLocked(*s.thread)
+	entry.retiring = true
+	for lease, cancel := range entry.contexts {
+		lease.retired = true
+		cancel(gateway.ErrThreadRetiring)
+	}
+	o.signalLocked()
+	o.mu.Unlock()
+	return nil
+}
+
+func (s *Store) DrainContext(ctx context.Context) error {
+	if s.thread == nil {
+		return gateway.ErrConflict
+	}
+	o := s.workOwner().owners
+	for {
+		o.mu.Lock()
+		entry := o.owners[*s.thread]
+		if entry == nil || len(entry.contexts) == 0 {
+			o.mu.Unlock()
+			return nil
+		}
+		changed := o.changed
+		o.mu.Unlock()
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-changed:
+		}
+	}
+}
+
+// Called after the final purge commit; the durable closed anchor now fences
+// backend admission. No historical owner needs to remain resident in memory.
+func (s *Store) finishContextRetirement() {
+	if s.thread == nil {
+		return
+	}
+	o := s.workOwner().owners
+	o.mu.Lock()
+	if entry := o.owners[*s.thread]; entry != nil && len(entry.contexts) == 0 {
+		entry.retiring = false
+		o.passivateLocked(entry)
+	}
+	o.signalLocked()
+	o.mu.Unlock()
+}
+
+func (s *Store) contextRetired(ctx context.Context) bool {
+	lease, _ := ctx.Value(ownerContextKey{}).(*ownerContextLease)
+	if lease == nil {
+		return false
+	}
+	o := s.workOwner().owners
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	return lease.retired
 }
 
 // threadOwners multiplexes logical owners over a fixed number of DB executors.
@@ -133,7 +257,7 @@ func (o *threadOwners) retain(key gateway.PhysicalThreadKey) func() {
 }
 
 func (o *threadOwners) passivateLocked(entry *threadOwner) {
-	if !entry.busy && !entry.ready && entry.refs == 0 && len(entry.queue) == 0 && o.owners[entry.key] == entry {
+	if !entry.retiring && !entry.busy && !entry.ready && entry.refs == 0 && len(entry.queue) == 0 && o.owners[entry.key] == entry {
 		delete(o.owners, entry.key)
 	}
 }

@@ -7,6 +7,14 @@ SELECT * FROM  (SELECT m.*, owner_job.integration_id,owner_job.gateway_execution
  owner_job.slack_channel_id,owner_job.slack_thread_root_message_id
 FROM slack_outgoing_message m JOIN gateway_job owner_job ON owner_job.id=m.job_id
 WHERE 1=1
+#if($Mode != "key")
+AND (owner_job.conversation_binding_id IS NULL OR NOT EXISTS (
+ SELECT 1 FROM conversation_binding retired JOIN integration retired_owner ON retired_owner.id=retired.integration_id
+ JOIN integration source_owner ON source_owner.id=owner_job.integration_id
+ WHERE retired_owner.slack_app_id=source_owner.slack_app_id AND retired_owner.slack_workspace_id=source_owner.slack_workspace_id
+ AND retired.slack_channel_id=owner_job.slack_channel_id AND retired.slack_thread_root_message_id=owner_job.slack_thread_root_message_id
+ AND retired.retention_delete_started_at IS NOT NULL))
+#end
 #if($PhysicalThread)
 AND owner_job.slack_channel_id=$ChannelID AND owner_job.slack_thread_root_message_id=$SlackThreadRootMessageID
 AND EXISTS (SELECT 1 FROM integration thread_integration WHERE thread_integration.id=owner_job.integration_id

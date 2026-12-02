@@ -30,20 +30,6 @@ BEGIN
     INSERT INTO schema_version(version_number) VALUES (requested_version);
 END $$
 
--- Update this supported-version guard when appending a future transition.
-DROP PROCEDURE IF EXISTS schema_check_version $$
-CREATE PROCEDURE schema_check_version()
-BEGIN
-    IF get_schema_version() > 1 THEN
-        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Installed gateway schema is newer than this DDL';
-    END IF;
-    IF (SELECT COUNT(*) FROM schema_version) > 1 THEN
-        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Incompatible gateway schema version metadata';
-    END IF;
-END $$
-CALL schema_check_version() $$
-DROP PROCEDURE schema_check_version $$
-
 DROP PROCEDURE IF EXISTS schema_upgrade_1 $$
 CREATE PROCEDURE schema_upgrade_1()
 BEGIN
@@ -318,4 +304,41 @@ BEGIN
 END $$
 CALL schema_upgrade_1() $$
 DROP PROCEDURE schema_upgrade_1 $$
+
+DROP PROCEDURE IF EXISTS schema_upgrade_2 $$
+CREATE PROCEDURE schema_upgrade_2()
+BEGIN
+    IF get_schema_version() = 1 THEN
+        IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name='conversation_binding' AND column_name='retention_delete_started_at') THEN
+            ALTER TABLE conversation_binding ADD COLUMN retention_delete_started_at DATETIME(3) NULL;
+        END IF;
+        IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name='conversation_binding' AND column_name='retention_deleted_at') THEN
+            ALTER TABLE conversation_binding ADD COLUMN retention_deleted_at DATETIME(3) NULL;
+        END IF;
+        IF NOT EXISTS (SELECT 1 FROM information_schema.statistics WHERE table_schema=DATABASE() AND table_name='conversation_binding' AND index_name='conversation_binding_retention') THEN
+            CREATE INDEX conversation_binding_retention ON conversation_binding(integration_id,retention_delete_started_at,last_activity_at,id);
+        END IF;
+        IF NOT EXISTS (SELECT 1 FROM information_schema.statistics WHERE table_schema=DATABASE() AND table_name='conversation_binding' AND index_name='conversation_binding_retention_resume') THEN
+            CREATE INDEX conversation_binding_retention_resume ON conversation_binding(retention_deleted_at,retention_delete_started_at,id);
+        END IF;
+        IF NOT EXISTS (SELECT 1 FROM information_schema.statistics WHERE table_schema=DATABASE() AND table_name='gateway_job' AND index_name='gateway_job_retention_thread') THEN
+            CREATE INDEX gateway_job_retention_thread ON gateway_job(slack_channel_id,slack_thread_root_message_id,integration_id,id);
+        END IF;
+        IF NOT EXISTS (SELECT 1 FROM information_schema.statistics WHERE table_schema=DATABASE() AND table_name='gateway_job' AND index_name='gateway_job_retention_binding') THEN
+            CREATE INDEX gateway_job_retention_binding ON gateway_job(conversation_binding_id,id);
+        END IF;
+        IF NOT EXISTS (SELECT 1 FROM information_schema.statistics WHERE table_schema=DATABASE() AND table_name='gateway_job' AND index_name='gateway_job_retention_technical') THEN
+            CREATE INDEX gateway_job_retention_technical ON gateway_job(integration_id,conversation_binding_id,gateway_execution_finished_at,id);
+        END IF;
+        IF NOT EXISTS (SELECT 1 FROM information_schema.statistics WHERE table_schema=DATABASE() AND table_name='slack_outgoing_message' AND index_name='slack_outgoing_message_retention') THEN
+            CREATE INDEX slack_outgoing_message_retention ON slack_outgoing_message(job_id,id);
+        END IF;
+        IF (SELECT COUNT(*) FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name='conversation_binding' AND column_name IN ('retention_delete_started_at','retention_deleted_at') AND data_type='datetime' AND datetime_precision=3 AND is_nullable='YES') <> 2 THEN
+            SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Incompatible retention timestamps';
+        END IF;
+        CALL set_schema_version(2);
+    END IF;
+END $$
+CALL schema_upgrade_2() $$
+DROP PROCEDURE schema_upgrade_2 $$
 DELIMITER ;

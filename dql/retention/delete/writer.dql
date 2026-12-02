@@ -1,0 +1,16 @@
+#package('github.com/viant/slack-ai-gateway/internal/datly/retention/delete')
+#import('retentionmodel','github.com/viant/slack-ai-gateway/internal/storage/datly/retentionmodel')
+
+#setting($_ = $connector('slack'))
+#setting($_ = $internal(true))
+#setting($_ = $route('/internal/gateway/retention/rows','PATCH'))
+#setting($_ = $input_type('Input'))
+#setting($_ = $output_type('Output'))
+#setting($_ = $case_format('lc'))
+
+#define($_ = $Table<string>(param/table))
+#define($_ = $Rows<[]*retentionmodel.Key>(param/rows))
+#define($_ = $BatchSize<int>(param/batchSize))
+#define($_ = $Affected<int64>(output/body))
+
+$dml.Delete($Input.Table, $Input.Rows, $Input.BatchSize, $Output.Affected)

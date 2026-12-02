@@ -85,7 +85,7 @@ func (*Workflow) Exec(ctx context.Context, session handler.Session, in *Input, o
 		}
 	} else {
 		switch in.Action {
-		case "reconcile_integrations", "status", "recover", "resolve_delivery":
+		case "reconcile_integrations", "status", "recover", "resolve_delivery", "retention_begin", "retention_step":
 		default:
 			return fmt.Errorf("an explicit integration scope is required")
 		}
@@ -109,6 +109,8 @@ func (*Workflow) Exec(ctx context.Context, session handler.Session, in *Input, o
 
 func (x *execution) execute(ctx context.Context, in *Input, out *Output) error {
 	switch in.Action {
+	case "retention_begin", "retention_step":
+		return x.retention(ctx, in, out)
 	case "auth_control_result":
 		out.AccountWork = true
 		return x.finishAccount(ctx, in.ID, in.Text)

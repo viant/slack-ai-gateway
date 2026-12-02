@@ -69,7 +69,7 @@ func TestSchemaBaselineVersionOneDoesNotRepairMissingObjects(t *testing.T) {
 			}
 			var version int
 			storetest.Must(t, db.QueryRowContext(t.Context(), "SELECT get_schema_version()").Scan(&version))
-			if version != 1 || leafCascadeBusiness(t, db)+baselineSchemaSnapshot(t, db) != before {
+			if version != 2 || leafCascadeBusiness(t, db)+baselineSchemaSnapshot(t, db) != before {
 				t.Fatal("reapplication silently repaired a damaged version-one schema")
 			}
 		})

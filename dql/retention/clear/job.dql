@@ -1,0 +1,13 @@
+#package('github.com/viant/slack-ai-gateway/internal/datly/retention/clear')
+
+#setting($_ = $connector('slack'))
+#setting($_ = $internal(true))
+#setting($_ = $route('/internal/gateway/retention/content/job','PATCH'))
+#setting($_ = $input_type('JobInput'))
+#setting($_ = $output_type('JobOutput'))
+#setting($_ = $file_prefix('job_'))
+
+#define($_ = $JobID<int64>(param/jobId))
+#define($_ = $At<time.Time>(param/at))
+
+$dml.Execute("UPDATE gateway_job SET prompt_text=NULL,gateway_execution_result_text=NULL,content_purged_at=? WHERE id=?", $Input.At, $Input.JobID)

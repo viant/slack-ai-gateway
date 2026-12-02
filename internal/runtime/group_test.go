@@ -68,6 +68,12 @@ func TestGroupUsesPreparedRootAndIsolatesSlackSourceFailure(t *testing.T) {
 
 type failedClaims struct{ nativeRuntimeStore }
 
+func (s failedClaims) InThread(ctx context.Context, fn func(gateway.Store) error) error {
+	return s.nativeRuntimeStore.InThread(ctx, func(local gateway.Store) error {
+		return fn(failedClaims{nativeRuntimeStore{Store: local.(storage.Store)}})
+	})
+}
+
 func (s failedClaims) ForThread(key gateway.PhysicalThreadKey) gateway.Store {
 	return failedClaims{nativeRuntimeStore{Store: gateway.ForThread(s.Store, key).(storage.Store)}}
 }

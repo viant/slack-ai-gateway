@@ -1,0 +1,1 @@
+$dml.Execute("UPDATE conversation_binding SET backend_conversation_id=NULL,backend_protocol_messages='[]',backend_protocol_state='{}',gateway_binding_state='closed',retention_deleted_at=?,updated_at=? WHERE id=? AND retention_delete_started_at IS NOT NULL AND retention_deleted_at IS NULL", $Input.At, $Input.At, $Input.BindingID)

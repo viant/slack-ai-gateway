@@ -178,7 +178,7 @@ func projectMessageStatus(j *graphread.GatewayJob, now time.Time) statusProjecti
 	s := j
 	p := statusProjection{
 		GatewayJobProgress: gateway.GatewayJobProgress{
-			JobID: int64(j.Id), IntegrationID: int64(j.IntegrationId),
+			JobID: int64(j.Id), IntegrationID: int64(j.IntegrationId), ContextOwned: j.ConversationBindingId != nil, ConversationBindingID: int64(deref(j.ConversationBindingId)),
 			ThreadKey: gateway.ThreadKey{WorkspaceID: j.SlackWorkspaceId, ChannelID: j.SlackChannelId, RootTS: j.SlackThreadRootMessageId},
 			MessageTS: j.SlackPromptMessageId, Mode: gateway.StatusMode(s.SlackProgressMode), Target: gateway.StatusTargetMessage, Submitted: j.BackendSubmissionStartedAt != nil,
 			Surface: gateway.MessageSurface(j.SlackConversationType), SlackTS: s.SlackProgressMessageId,

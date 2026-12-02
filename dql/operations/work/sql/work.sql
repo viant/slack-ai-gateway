@@ -44,7 +44,13 @@ FROM (
 SELECT i.id AS integration_id,i.slack_app_id,i.slack_workspace_id,candidate.slack_channel_id,candidate.slack_thread_root_message_id,
  CASE WHEN $Mode='cleanup_keys' THEN 'cleanup' ELSE 'backend' END AS kind,NULL AS candidate_at,NULL AS refresh_at
 FROM integration i JOIN gateway_job candidate ON candidate.integration_id=i.id
-WHERE i.active=1 AND i.id=$IntegrationID
+WHERE i.active=1
+AND (candidate.conversation_binding_id IS NULL OR NOT EXISTS (
+ SELECT 1 FROM conversation_binding retired JOIN integration retired_owner ON retired_owner.id=retired.integration_id
+ JOIN integration source_owner ON source_owner.id=candidate.integration_id
+ WHERE retired_owner.slack_app_id=source_owner.slack_app_id AND retired_owner.slack_workspace_id=source_owner.slack_workspace_id
+ AND retired.slack_channel_id=candidate.slack_channel_id AND retired.slack_thread_root_message_id=candidate.slack_thread_root_message_id
+ AND retired.retention_delete_started_at IS NOT NULL)) AND i.id=$IntegrationID
 #if($Mode == "cleanup_keys")
  AND candidate.gateway_job_kind='prompt' AND candidate.backend_submission_started_at IS NULL AND candidate.gateway_execution_state IN ('pending','processing')
 #else
@@ -78,6 +84,12 @@ WITH bot_deadlines AS (
   candidate.backend_next_poll_at AS candidate_at,NULL AS refresh_at
  FROM integration i JOIN gateway_job candidate ON candidate.integration_id=i.id
  WHERE i.active=1
+AND (candidate.conversation_binding_id IS NULL OR NOT EXISTS (
+ SELECT 1 FROM conversation_binding retired JOIN integration retired_owner ON retired_owner.id=retired.integration_id
+ JOIN integration source_owner ON source_owner.id=candidate.integration_id
+ WHERE retired_owner.slack_app_id=source_owner.slack_app_id AND retired_owner.slack_workspace_id=source_owner.slack_workspace_id
+ AND retired.slack_channel_id=candidate.slack_channel_id AND retired.slack_thread_root_message_id=candidate.slack_thread_root_message_id
+ AND retired.retention_delete_started_at IS NOT NULL))
  ${embed:source_scope.sql}
  ${embed:job_claim_sql:sql/query_eligibility.sql}
  UNION ALL
@@ -86,6 +98,12 @@ WITH bot_deadlines AS (
   NULL AS candidate_at,NULL AS refresh_at
  FROM integration i JOIN gateway_job candidate ON candidate.integration_id=i.id
  WHERE i.active=1
+AND (candidate.conversation_binding_id IS NULL OR NOT EXISTS (
+ SELECT 1 FROM conversation_binding retired JOIN integration retired_owner ON retired_owner.id=retired.integration_id
+ JOIN integration source_owner ON source_owner.id=candidate.integration_id
+ WHERE retired_owner.slack_app_id=source_owner.slack_app_id AND retired_owner.slack_workspace_id=source_owner.slack_workspace_id
+ AND retired.slack_channel_id=candidate.slack_channel_id AND retired.slack_thread_root_message_id=candidate.slack_thread_root_message_id
+ AND retired.retention_delete_started_at IS NOT NULL))
  ${embed:source_scope.sql}
  ${embed:job_claim_sql:sql/account_eligibility.sql}
  UNION ALL
@@ -93,7 +111,13 @@ WITH bot_deadlines AS (
   'outbound',m.slack_delivery_next_attempt_at,NULL
  FROM integration i JOIN integration owner ON owner.id=i.id OR (owner.active=0 AND owner.slack_app_id=i.slack_app_id AND owner.slack_workspace_id=i.slack_workspace_id)
  JOIN gateway_job candidate ON candidate.integration_id=owner.id JOIN slack_outgoing_message m ON m.job_id=candidate.id
- WHERE i.active=1 AND m.slack_delivery_state='pending'
+ WHERE i.active=1
+AND (candidate.conversation_binding_id IS NULL OR NOT EXISTS (
+ SELECT 1 FROM conversation_binding retired JOIN integration retired_owner ON retired_owner.id=retired.integration_id
+ JOIN integration source_owner ON source_owner.id=candidate.integration_id
+ WHERE retired_owner.slack_app_id=source_owner.slack_app_id AND retired_owner.slack_workspace_id=source_owner.slack_workspace_id
+ AND retired.slack_channel_id=candidate.slack_channel_id AND retired.slack_thread_root_message_id=candidate.slack_thread_root_message_id
+ AND retired.retention_delete_started_at IS NOT NULL)) AND m.slack_delivery_state='pending'
   AND (owner.id=i.id OR m.slack_message_kind='integration_notice')
  ${embed:source_scope.sql}
  AND NOT EXISTS (SELECT 1 FROM slack_outgoing_message earlier JOIN gateway_job earlier_job ON earlier_job.id=earlier.job_id
@@ -111,7 +135,13 @@ WITH bot_deadlines AS (
    ELSE candidate.slack_progress_refresh_at END,candidate.slack_progress_refresh_at
  FROM integration i JOIN integration owner ON owner.id=i.id OR (owner.active=0 AND owner.slack_app_id=i.slack_app_id AND owner.slack_workspace_id=i.slack_workspace_id)
  JOIN gateway_job candidate ON candidate.integration_id=owner.id
- WHERE i.active=1 AND candidate.gateway_job_kind='prompt' AND candidate.slack_progress_state='ready'
+ WHERE i.active=1
+AND (candidate.conversation_binding_id IS NULL OR NOT EXISTS (
+ SELECT 1 FROM conversation_binding retired JOIN integration retired_owner ON retired_owner.id=retired.integration_id
+ JOIN integration source_owner ON source_owner.id=candidate.integration_id
+ WHERE retired_owner.slack_app_id=source_owner.slack_app_id AND retired_owner.slack_workspace_id=source_owner.slack_workspace_id
+ AND retired.slack_channel_id=candidate.slack_channel_id AND retired.slack_thread_root_message_id=candidate.slack_thread_root_message_id
+ AND retired.retention_delete_started_at IS NOT NULL)) AND candidate.gateway_job_kind='prompt' AND candidate.slack_progress_state='ready'
   AND (owner.id=i.id OR candidate.gateway_execution_reason IN ('integration_changed','integration_removed') OR candidate.slack_progress_phase IN ('integration_changed','integration_removed'))
   AND (candidate.slack_progress_mode IN ('message','hybrid') OR candidate.slack_progress_message_id<>'')
  ${embed:source_scope.sql}
@@ -123,7 +153,11 @@ WITH bot_deadlines AS (
    ELSE candidate.slack_publication_refresh_at END,candidate.slack_publication_refresh_at
  FROM integration i JOIN integration owner ON owner.slack_app_id=i.slack_app_id AND owner.slack_workspace_id=i.slack_workspace_id
  JOIN slack_agent_session_publication candidate ON candidate.initial_integration_id=owner.id
- WHERE i.active=1 AND candidate.slack_publication_state NOT IN ('sending','failed','skipped')
+ WHERE i.active=1
+AND NOT EXISTS (SELECT 1 FROM conversation_binding retired JOIN integration retired_owner ON retired_owner.id=retired.integration_id
+ WHERE retired_owner.slack_app_id=i.slack_app_id AND retired_owner.slack_workspace_id=i.slack_workspace_id
+ AND retired.slack_channel_id=candidate.slack_channel_id AND retired.slack_thread_root_message_id=candidate.slack_thread_root_message_id
+ AND retired.retention_delete_started_at IS NOT NULL) AND candidate.slack_publication_state NOT IN ('sending','failed','skipped')
   AND (candidate.slack_publication_revision>candidate.slack_publication_sent_revision
    OR (candidate.slack_agent_desired_status='processing' AND candidate.slack_publication_refresh_at IS NOT NULL))
  ${embed:source_scope.sql}

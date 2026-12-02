@@ -7,6 +7,7 @@ import (
 	"log/slog"
 
 	"github.com/viant/slack-ai-gateway/internal/gateway"
+	"github.com/viant/slack-ai-gateway/internal/retention"
 )
 
 type Integration struct {
@@ -21,6 +22,7 @@ type Group struct {
 	Store        gateway.Store
 	Integrations []Integration
 	Log          *slog.Logger
+	Maintenance  *retention.Worker
 }
 
 type integrationFailure struct {
@@ -46,6 +48,12 @@ func runtimeFailure(message string, local bool, diagnostic ...error) error {
 func (g *Group) Run(ctx context.Context) (runErr error) {
 	if g.Store == nil || len(g.Integrations) == 0 {
 		return fmt.Errorf("runtime group requires storage and integrations")
+	}
+	if g.Maintenance == nil {
+		g.Maintenance = retention.New(g.Store, nil, g.Log)
+	}
+	if err := g.Maintenance.Prepare(ctx); err != nil {
+		return fmt.Errorf("retention startup recovery failed: %w", err)
 	}
 	seen := map[string]bool{}
 	scopes := map[int64]bool{}
@@ -83,6 +91,18 @@ func (g *Group) Run(ctx context.Context) (runErr error) {
 	}
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
+	if g.Maintenance.HasWork() {
+		maintenanceCtx, stopMaintenance := context.WithCancel(ctx)
+		maintenanceDone := make(chan error, 1)
+		go func() {
+			err := g.Maintenance.Run(maintenanceCtx)
+			if err != nil && maintenanceCtx.Err() == nil {
+				log.Error("retention_stopped", "reason", "maintenance_unavailable")
+			}
+			maintenanceDone <- err
+		}()
+		defer func() { stopMaintenance(); <-maintenanceDone }()
+	}
 	var fatal error
 	scheduler := newWorkScheduler(planner)
 	defer func() {

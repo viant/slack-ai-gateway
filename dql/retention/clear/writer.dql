@@ -1,0 +1,13 @@
+#package('github.com/viant/slack-ai-gateway/internal/datly/retention/clear')
+
+#setting($_ = $connector('slack'))
+#setting($_ = $internal(true))
+#setting($_ = $route('/internal/gateway/retention/content','PATCH'))
+#setting($_ = $input_type('Input'))
+#setting($_ = $output_type('Output'))
+
+#define($_ = $JobID<int64>(param/jobId))
+#define($_ = $FirstID<int64>(param/firstId))
+#define($_ = $LastID<int64>(param/lastId))
+
+$dml.Execute("UPDATE slack_outgoing_message SET slack_message_text=NULL WHERE job_id=? AND id>=? AND id<=? AND slack_message_text IS NOT NULL", $Input.JobID, $Input.FirstID, $Input.LastID)

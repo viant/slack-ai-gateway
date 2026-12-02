@@ -86,7 +86,7 @@ func authenticationUpgradeCurrent(t *testing.T, db *sql.DB) {
 	var version, tables int
 	storetest.Must(t, db.QueryRowContext(t.Context(), "SELECT get_schema_version()").Scan(&version))
 	storetest.Must(t, db.QueryRowContext(t.Context(), "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=DATABASE() AND table_name IN ('integration','conversation_binding','gateway_job','slack_outgoing_message','slack_delivery_resolution','slack_agent_session_publication','backend_user_session','backend_login_attempt')").Scan(&tables))
-	if version != 1 || tables != 8 {
+	if version != 2 || tables != 8 {
 		t.Fatalf("incomplete baseline: version=%d tables=%d", version, tables)
 	}
 	var defaultMode, nullable string
@@ -134,7 +134,7 @@ func TestSchemaBaselineFreshAndVersionOneReapplication(t *testing.T) {
 }
 
 func TestSchemaBaselineRejectsFutureVersionsWithoutChanges(t *testing.T) {
-	for _, version := range []int{2, 7} {
+	for _, version := range []int{3, 7} {
 		t.Run(fmt.Sprint(version), func(t *testing.T) {
 			db, cfg := authenticationUpgradeFixture(t)
 			authenticationUpgradeSeed(t, db)

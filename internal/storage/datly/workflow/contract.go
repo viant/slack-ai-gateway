@@ -24,6 +24,9 @@ type Input struct {
 	AuthStateHash        string
 	AuthRevision         int64
 	SlackUserDisplayName string
+	RetentionScan        gateway.RetentionScan
+	RetentionCandidate   gateway.RetentionCandidate
+	RetentionPolicies    []gateway.RetentionPolicy
 	Action               string
 	PhysicalThread       *gateway.PhysicalThreadKey
 	Scope                int64
@@ -51,6 +54,9 @@ type Input struct {
 }
 
 type Output struct {
+	RetentionPage        gateway.RetentionPage
+	RetentionResult      gateway.RetentionResult
+	RetentionBegun       bool
 	UserSession          *authstate.Session
 	AccountSnapshot      *authstate.AccountSnapshot
 	LoginAttempt         *authstate.Attempt

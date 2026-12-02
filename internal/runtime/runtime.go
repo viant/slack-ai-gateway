@@ -13,6 +13,7 @@ import (
 
 	slackpresentation "github.com/viant/agently-core/sdk/slack"
 	"github.com/viant/slack-ai-gateway/internal/gateway"
+	"github.com/viant/slack-ai-gateway/internal/retention"
 )
 
 type Source interface {
@@ -45,6 +46,10 @@ func (r *Runtime) Run(ctx context.Context) (runErr error) {
 	if err := r.validate(); err != nil {
 		return err
 	}
+	maintenance := retention.New(r.Store, nil, r.Log)
+	if err := maintenance.Prepare(ctx); err != nil {
+		return err
+	}
 	if err := r.Store.Recover(ctx); err != nil {
 		return fmt.Errorf("runtime recovery failed")
 	}
@@ -63,7 +68,26 @@ func (r *Runtime) Run(ctx context.Context) (runErr error) {
 			}
 		}
 	}()
-	return r.runPrepared(ctx, scheduler)
+	runCtx, stopRun := context.WithCancel(ctx)
+	defer stopRun()
+	if maintenance.HasWork() {
+		maintenanceCtx, stopMaintenance := context.WithCancel(ctx)
+		done := make(chan error, 1)
+		go func() {
+			err := maintenance.Run(maintenanceCtx)
+			done <- err
+			if err != nil && maintenanceCtx.Err() == nil {
+				stopRun()
+			}
+		}()
+		defer func() {
+			stopMaintenance()
+			if err := <-done; err != nil && !errors.Is(err, maintenanceCtx.Err()) {
+				runErr = fmt.Errorf("retention maintenance failed: %w", err)
+			}
+		}()
+	}
+	return r.runPrepared(runCtx, scheduler)
 }
 
 func (r *Runtime) validate() error {
@@ -223,6 +247,9 @@ func (r *Runtime) runPrepared(ctx context.Context, scheduler *workScheduler) err
 	var workers sync.WaitGroup
 	report := func(taskCtx context.Context, err error) bool {
 		if err == nil {
+			return false
+		}
+		if gateway.IsExpectedThreadRetirement(err) {
 			return false
 		}
 		gateway.LogStorageError(log, err)

@@ -8,6 +8,7 @@ import (
 
 	"github.com/viant/agently-core/sdk"
 	"github.com/viant/slack-ai-gateway/internal/agui"
+	"github.com/viant/slack-ai-gateway/internal/gateway"
 )
 
 // Backend describes the execution side of one complete integration. Credentials
@@ -24,12 +25,13 @@ type Backend struct {
 // Integration is self-contained. Name identifies the logical configuration;
 // numeric database IDs belong to recorded assignments, not to this document.
 type Integration struct {
-	Name        string        `yaml:"name"`
-	DisplayName string        `yaml:"display_name"`
-	Transport   string        `yaml:"transport"`
-	Access      *Access       `yaml:"access"`
-	Slack       SlackSettings `yaml:"slack"`
-	Backend     Backend       `yaml:"backend"`
+	Name        string             `yaml:"name"`
+	DisplayName string             `yaml:"display_name"`
+	Transport   string             `yaml:"transport"`
+	Access      *Access            `yaml:"access"`
+	Slack       SlackSettings      `yaml:"slack"`
+	Backend     Backend            `yaml:"backend"`
+	Retention   *RetentionSettings `yaml:"retention"`
 }
 
 type ResolvedIntegration struct {
@@ -37,6 +39,7 @@ type ResolvedIntegration struct {
 	DisplayName string
 	Backend     Backend
 	Config      Config
+	Retention   gateway.RetentionPolicy
 }
 
 // A nonnil empty list deliberately selects zero active integrations. The native
@@ -81,6 +84,10 @@ func (c Config) Topology() ([]ResolvedIntegration, error) {
 	resolved := make([]ResolvedIntegration, 0, len(c.Integrations))
 	apps := map[string]bool{}
 	for _, integration := range c.Integrations {
+		retention, err := integration.RetentionPolicy()
+		if err != nil {
+			return nil, fmt.Errorf("integration %s: %w", integration.Name, err)
+		}
 		backend := integration.Backend
 		local := Config{OOBLoginMode: c.OOBLoginMode, UserAuth: c.UserAuth, Storage: c.Storage, Transport: integration.Transport, Access: integration.Access, Slack: integration.Slack,
 			Agently: AgentlySettings{BaseURL: backend.BaseURL, AgentID: backend.AgentID, PrincipalID: backend.PrincipalID, Auth: backend.Auth}}
@@ -105,7 +112,7 @@ func (c Config) Topology() ([]ResolvedIntegration, error) {
 			return nil, fmt.Errorf("the current Socket Mode runtime requires a distinct Slack app_id for each active integration; shared-bot routing is not implemented")
 		}
 		apps[local.Slack.AppID] = true
-		resolved = append(resolved, ResolvedIntegration{Name: integration.Name, DisplayName: strings.TrimSpace(integration.DisplayName), Backend: backend, Config: local})
+		resolved = append(resolved, ResolvedIntegration{Name: integration.Name, DisplayName: strings.TrimSpace(integration.DisplayName), Backend: backend, Config: local, Retention: retention})
 	}
 	return resolved, nil
 }

@@ -3,6 +3,11 @@ SELECT * FROM  (SELECT a.*,
  (SELECT integration.slack_workspace_id FROM integration integration WHERE integration.id=a.initial_integration_id) AS slack_workspace_id
 FROM slack_agent_session_publication a
 WHERE 1=1
+AND NOT EXISTS (SELECT 1 FROM conversation_binding retired JOIN integration retired_owner ON retired_owner.id=retired.integration_id
+ JOIN integration source_owner ON source_owner.id=a.initial_integration_id
+ WHERE retired_owner.slack_app_id=source_owner.slack_app_id AND retired_owner.slack_workspace_id=source_owner.slack_workspace_id
+ AND retired.slack_channel_id=a.slack_channel_id AND retired.slack_thread_root_message_id=a.slack_thread_root_message_id
+ AND retired.retention_delete_started_at IS NOT NULL)
 #if($PhysicalThread)
 AND a.slack_channel_id=$ChannelID AND a.slack_thread_root_message_id=$SlackThreadRootMessageID
 AND EXISTS (SELECT 1 FROM integration thread_integration WHERE thread_integration.id=a.initial_integration_id

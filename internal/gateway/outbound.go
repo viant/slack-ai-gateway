@@ -8,10 +8,37 @@ import (
 // PreparedOutbound owns an immutable claimed snapshot. Preparation performs only
 // local storage work; Send performs policy/network work without a thread owner.
 type PreparedOutbound struct {
-	send func(context.Context) OutboundResult
+	send         func(context.Context) OutboundResult
+	ContextOwned bool
+	context      context.Context
+	release      func()
 }
 
-func (p *PreparedOutbound) Send(ctx context.Context) OutboundResult { return p.send(ctx) }
+func (p *PreparedOutbound) Send(ctx context.Context) OutboundResult { return p.send(p.Context(ctx)) }
+
+// AcquireContext runs in the same owner command as the native claim. The parent
+// is the runtime lifetime, not the short preparation/transaction deadline.
+func (p *PreparedOutbound) AcquireContext(ctx context.Context, store Store) error {
+	if !p.ContextOwned || p.release != nil {
+		return nil
+	}
+	var err error
+	p.context, p.release, err = AcquireContext(ctx, store)
+	return err
+}
+
+func (p *PreparedOutbound) Context(ctx context.Context) context.Context {
+	if p.context != nil {
+		return p.context
+	}
+	return ctx
+}
+
+func (p *PreparedOutbound) Release() {
+	if p.release != nil {
+		p.release()
+	}
+}
 
 // OutboundResult separates a known network outcome from its durable receipt.
 // The bot permit remains held until Commit finishes. Err is reported afterward;

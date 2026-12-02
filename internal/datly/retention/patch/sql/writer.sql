@@ -1,0 +1,1 @@
+$dml.Execute("UPDATE conversation_binding SET closed_at=CASE WHEN gateway_binding_state='closed' THEN closed_at ELSE ? END,gateway_binding_state='closed',retention_delete_started_at=?,updated_at=? WHERE id=? AND retention_delete_started_at IS NULL AND retention_deleted_at IS NULL", $Input.At, $Input.At, $Input.At, $Input.BindingID)

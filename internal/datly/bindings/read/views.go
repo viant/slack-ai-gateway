@@ -8,7 +8,7 @@ import (
 
 // ConversationBinding is generated canonical view metadata for reader.
 type ConversationBinding struct {
-	Id                       int        `json:"id" sqlx:"id,required=true,primaryKey=true,autoincrement=true"`
+	Id                       int        `json:"id" sqlx:"id,primaryKey=true"`
 	IntegrationId            int        `json:"integrationId" sqlx:"integration_id,refTable=integration,refColumn=id,required=true"`
 	SlackChannelId           string     `json:"slackChannelId" sqlx:"slack_channel_id,required=true"`
 	SlackThreadRootMessageId string     `json:"slackThreadRootMessageId" sqlx:"slack_thread_root_message_id,required=true"`
@@ -23,6 +23,8 @@ type ConversationBinding struct {
 	UpdatedAt                time.Time  `json:"updatedAt" sqlx:"updated_at,required=true"`
 	LastActivityAt           time.Time  `json:"lastActivityAt" sqlx:"last_activity_at,required=true"`
 	ClosedAt                 *time.Time `json:"closedAt" sqlx:"closed_at"`
+	RetentionDeleteStartedAt *time.Time `json:"retentionDeleteStartedAt" sqlx:"retention_delete_started_at"`
+	RetentionDeletedAt       *time.Time `json:"retentionDeletedAt" sqlx:"retention_deleted_at"`
 	SlackWorkspaceId         string     `json:"slackWorkspaceId" sqlx:"slack_workspace_id"`
 	SlackAppId               string     `json:"slackAppId" sqlx:"slack_app_id"`
 	IntegrationName          string     `json:"integrationName" sqlx:"integration_name"`

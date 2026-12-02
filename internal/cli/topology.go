@@ -15,6 +15,7 @@ import (
 	"github.com/viant/slack-ai-gateway/internal/agui"
 	"github.com/viant/slack-ai-gateway/internal/config"
 	"github.com/viant/slack-ai-gateway/internal/gateway"
+	"github.com/viant/slack-ai-gateway/internal/retention"
 	runner "github.com/viant/slack-ai-gateway/internal/runtime"
 	"github.com/viant/slack-ai-gateway/internal/storage"
 	"github.com/viant/slack-ai-gateway/internal/userauth"
@@ -178,11 +179,22 @@ func runTopology(ctx context.Context, c config.Config, root storage.Store, out i
 	for _, integration := range topology {
 		identities = append(identities, integrationIdentity(integration))
 	}
+	policies := make([]gateway.RetentionPolicy, 0, len(topology))
+	for _, integration := range topology {
+		policies = append(policies, integration.Retention)
+	}
+	maintenance := retention.New(root, policies, log)
+	if err := maintenance.Prepare(ctx); err != nil {
+		return err
+	}
 	recorded, err := root.ReconcileIntegrations(ctx, identities)
 	if err != nil {
 		return err
 	}
 	if len(topology) == 0 {
+		if err := maintenance.RunResumes(ctx); err != nil {
+			return err
+		}
 		_, err = fmt.Fprintln(out, "No active integrations configured. Previous assignments were deactivated and unfinished work was closed locally.")
 		return err
 	}
@@ -190,7 +202,7 @@ func runTopology(ctx context.Context, c config.Config, root storage.Store, out i
 	for _, identity := range recorded {
 		byName[identity.Name] = identity
 	}
-	group := runner.Group{Store: root, Log: log}
+	group := runner.Group{Store: root, Log: log, Maintenance: maintenance}
 	for _, integration := range topology {
 		identity, ok := byName[integration.Name]
 		if !ok || identity.ID <= 0 {
@@ -277,6 +289,9 @@ func runTopology(ctx context.Context, c config.Config, root storage.Store, out i
 		group.Integrations = append(group.Integrations, runner.Integration{ID: integration.Name, Runtime: runtime})
 	}
 	if len(group.Integrations) == 0 {
+		if err := maintenance.RunResumes(ctx); err != nil {
+			return err
+		}
 		return fmt.Errorf("no Slack integration could start; verify connection and credential configuration")
 	}
 	if userIntegrations != 0 {

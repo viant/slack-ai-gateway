@@ -65,6 +65,15 @@ Final conversation-closure messages omit elapsed time and are not refreshed.
 | `delivery_uncertain` | A final part is uncertain or permanently failed |
 | `conversation_closed` | Local handling ended; queued questions were not submitted; start a new thread |
 
+Retention does not use Slack status updates, polling or elapsed time as conversation
+activity. Body cleanup preserves completed progress metadata. Full local context
+removal applies only after the retention eligibility checks and leaves a permanent
+closed-thread marker. A later prompt in that Slack thread receives a local notice
+to start a new thread; it cannot recreate the removed backend mapping. Existing
+backend execution and Slack message history are not deleted. Account commands and
+their authentication notices remain usable. See
+[retention](operations.md#retention).
+
 For individual authentication phases and recovery, see [individual sign-in](user-auth.md#user-behavior-and-recovery).
 
 Messages contain status and elapsed time only. Last confirmed facts and the

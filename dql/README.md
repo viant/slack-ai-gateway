@@ -51,9 +51,14 @@ temporal MAX values, including an empty result, through the same reader.
 Keep source column nullability and native sparse omission/explicit-NULL behavior
 when regenerating. No separate time adapter or alternate database workflow exists.
 
-See [the schema glossary](../docs/schema.md) for the canonical names and the
-future content-cleanup/full-deletion contract. Retention columns and indexes do
-not add a scheduler, configuration section or deletion component.
+See [the schema glossary](../docs/schema.md#retention) for the canonical names and
+two-stage retention contract. Private `retention` components provide narrow
+metadata discovery, sparse body/marker updates and bounded leaf deletion through
+the native Datly workflow. Their generated runtime packages follow this same
+hierarchy. The process-wide worker uses these components only for configured
+logical integrations or already-started deletion recovery; foreground execution
+keeps its existing component paths. Configuration belongs in
+`integrations[].retention`, not in the DQL contract or connector configuration.
 
 Use the stock Datly v1 CLI matching the revision in `go.mod`, through the existing
 Endly workflows. From `e2e/datly/`:

@@ -19,6 +19,12 @@ type admissionTimingStore struct {
 	claimed chan time.Time
 }
 
+func (s admissionTimingStore) InThread(ctx context.Context, fn func(gateway.Store) error) error {
+	return s.nativeRuntimeStore.InThread(ctx, func(local gateway.Store) error {
+		return fn(admissionTimingStore{nativeRuntimeStore: nativeRuntimeStore{Store: local.(storage.Store)}, claimed: s.claimed})
+	})
+}
+
 func (s admissionTimingStore) ForThread(key gateway.PhysicalThreadKey) gateway.Store {
 	return admissionTimingStore{nativeRuntimeStore: nativeRuntimeStore{Store: gateway.ForThread(s.Store, key).(storage.Store)}, claimed: s.claimed}
 }

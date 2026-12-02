@@ -32,6 +32,13 @@ type Worker struct {
 	OnThreadClosed func(jobID int64, requestID, reason string)
 	finalSince     time.Time
 	finalDeadline  time.Time
+	contextLease   *queryContextLease
+}
+
+type queryContextLease struct {
+	ctx         context.Context
+	release     func()
+	transferred bool
 }
 
 // Zero values select the stage C defaults. Shorter values are useful in tests.
@@ -62,13 +69,49 @@ func (t QueryTiming) defaults() QueryTiming {
 	return t
 }
 
-func (w Worker) Step(ctx context.Context) (bool, error) {
+func (w Worker) Step(ctx context.Context) (worked bool, resultErr error) {
+	defer func() {
+		resultErr = contextRetirementResult(ctx, resultErr)
+	}()
 	release := RetainThread(w.Store)
 	defer release()
-	j, err := w.Store.ClaimJob(ctx)
+	var j *GatewayJob
+	var releaseContext func()
+	closedUnbound := false
+	err := InThread(ctx, w.Store, func(local Store) error {
+		var err error
+		j, err = local.ClaimJob(ctx)
+		if err != nil || j == nil {
+			return err
+		}
+		if j.ContextClosed && j.ConversationBindingID == 0 && j.BackendSubmissionStartedAt.IsZero() {
+			text := ConversationClosureNotice("conversation_closed", false, "")
+			closedUnbound = true
+			return local.Reject(ctx, j.ID, "conversation_closed", ReplyPart{Text: text, Format: ReplyPlain})
+		}
+		leased, release, err := AcquireContext(ctx, local)
+		if errors.Is(err, ErrThreadRetiring) && j.ConversationBindingID == 0 && j.BackendSubmissionStartedAt.IsZero() {
+			text := ConversationClosureNotice("conversation_closed", false, "")
+			closedUnbound = true
+			return local.Reject(ctx, j.ID, "conversation_closed", ReplyPart{Text: text, Format: ReplyPlain})
+		}
+		if err == nil {
+			ctx, releaseContext = leased, release
+		}
+		return err
+	})
 	if err != nil || j == nil {
 		return false, err
 	}
+	if closedUnbound {
+		return true, nil
+	}
+	w.contextLease = &queryContextLease{ctx: ctx, release: releaseContext}
+	defer func() {
+		if !w.contextLease.transferred {
+			releaseContext()
+		}
+	}()
 	if w.uncertaintyExpired(j, time.Now()) {
 		return true, w.execute(func() error {
 			final := w
@@ -330,9 +373,26 @@ func (w Worker) finishBeforeSubmission(ctx context.Context, j *GatewayJob, fn fu
 }
 
 func (w Worker) execute(task func() error) error {
-	release := RetainThread(w.Store)
+	release := func() {}
+	if w.contextLease == nil {
+		release = RetainThread(w.Store)
+	}
 	if w.Execute != nil {
-		w.Execute(func() error { defer release(); return task() })
+		lease := w.contextLease
+		if lease != nil {
+			lease.transferred = true
+		}
+		w.Execute(func() error {
+			defer release()
+			if lease != nil {
+				defer lease.release()
+			}
+			err := task()
+			if lease != nil {
+				return contextRetirementResult(lease.ctx, err)
+			}
+			return err
+		})
 		return nil
 	}
 	defer release()
@@ -343,6 +403,11 @@ func (w Worker) observer(ctx context.Context, j *GatewayJob) func(Turn) error {
 }
 
 func (w Worker) settle(ctx context.Context, j *GatewayJob, turn Turn, err error) error {
+	err = contextRetirementResult(ctx, err)
+	var storage *StorageError
+	if errors.As(err, &storage) || IsExpectedThreadRetirement(err) {
+		return err
+	}
 	// A shutdown preserves the durable deadline for the next process. A canceled
 	// final attachment must not close a thread solely because shutdown interrupted it.
 	if ctx.Err() != nil {
@@ -440,6 +505,17 @@ func (w Worker) settle(ctx context.Context, j *GatewayJob, turn Turn, err error)
 		return w.Store.Complete(ctx, j.ID, turn.ID, result, parts, ProtocolSnapshot{Messages: turn.ProtocolMessages, State: turn.ProtocolState})
 	}
 	return w.Store.Complete(ctx, j.ID, turn.ID, result, parts)
+}
+
+func contextRetirementResult(ctx context.Context, err error) error {
+	var storage *StorageError
+	if errors.As(err, &storage) {
+		return err
+	}
+	if errors.Is(context.Cause(ctx), ErrThreadRetiring) || IsExpectedThreadRetirement(err) {
+		return ErrThreadRetiring
+	}
+	return err
 }
 
 // settleUnsubmittedQuery consumes only trusted evidence from the fresh Query

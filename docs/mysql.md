@@ -64,24 +64,40 @@ schema explicitly and configure the gateway's DSN for that database. The gateway
 `run`, `status` and `resolve-delivery` commands do not create, migrate or repair a
 MySQL schema and do not check its version. `migrate` supports SQLite only.
 
-The current MySQL schema is a single **version-1 baseline** containing all eight
-business tables, individual authentication, account-command classification,
-runtime indexes and the two delivery-leaf cascades. An empty database starts at
-version 0; `schema_upgrade_1` creates the complete definition and sets version 1
-only after successful creation. Compatible unversioned gateway tables are
-retained through native `CREATE TABLE IF NOT EXISTS`; no row-emptiness check is
-required.
+The current MySQL schema is **version 2**. The version-1 baseline contains all
+eight business tables, individual authentication, account-command classification,
+runtime indexes and the two delivery-leaf cascades. `schema_upgrade_2` adds the
+retention timestamps and supporting indexes. An empty database receives both
+steps. Compatible unversioned gateway tables are retained through native
+`CREATE TABLE IF NOT EXISTS`; no row-emptiness check is required.
 
-Reapplying the script to a canonical version-1 database preserves its business
-tables and rows. It does not repair missing columns, indexes or foreign keys in
-an already-versioned database. Version 1 skips all business-table DDL and
-compatibility checks. Recognizably incompatible unversioned definitions and
-newer installed versions are rejected.
+Applying the current script to a canonical version-1 database performs the
+additive `1 -> 2` transition and preserves its rows. Reapplying at version 2 skips
+the completed business-table DDL; it does not repair arbitrary schema drift.
+Recognizably incompatible unversioned definitions and newer installed versions
+are rejected. Each future MySQL change adds one exact-version transition and
+records the next version only after its changes succeed.
 
-Each future MySQL change must add a new procedure for one exact source version,
-with its next version recorded at the end. For example, the next change will
-perform `1 -> 2`; repeated application at version 2 will skip that completed
-step.
+## Upgrade an existing database for retention
+
+1. Stop every gateway and operator process using the database.
+2. Take a consistent backup.
+3. Apply the current versioned DDL directly to the gateway database:
+
+   ```sh
+   mysql --host=DB_HOST --port=3306 --user=DB_USER --password slack_ai_gateway < script/mysql/schema_versioned.ddl
+   ```
+
+4. Start the new gateway version with its normal configuration. Retention stays
+   disabled until explicitly enabled for an integration.
+
+Run the command from the repository root and adjust the host, port, user and
+database to the deployment. The client prompts for the password. This upgrade
+adds nullable `conversation_binding.retention_delete_started_at` and
+`retention_deleted_at` plus indexes; it does not reset the database or remove
+existing jobs, bindings or linked sessions. Runtime startup does not apply DDL.
+**Do not use `endly -t=init` to preserve data:** that local fixture command always
+drops and recreates `slack_ai_gateway`. See [retention operation](operations.md#retention).
 
 ## Configure the gateway
 
@@ -154,7 +170,7 @@ recorded migration history.
 
 Stop the gateway before applying this DDL. Use direct DDL application when
 keeping existing data: **`endly -t=init` still drops and recreates its local
-database**. Fresh databases finish at version 1.
+database**. Fresh databases finish at version 2.
 
 The [eight business tables](schema.md) use eleven single-column foreign keys to
 stable parent IDs. `integration` records Slack app/workspace and backend/agent
@@ -195,16 +211,16 @@ in operator JSON remain Unix-millisecond numbers, independent of the database
 representation. Required row creation/update dates and the separate execution
 and status update dates retain their operation-specific meanings.
 
-The schema supports future removal of redundant prompt/result/outgoing text while
-preserving IDs, metadata and protocol context needed to continue old threads.
-It also supports full graph removal, which forgets the old backend conversation
-mapping and deduplication history. No retention configuration, scheduled cleanup
-or deletion command is implemented. See [retention preparation](schema.md#future-retention-contract).
-Body cleanup uses `UPDATE`, so it does not activate delete cascades. For an
-eligible full purge, the application first removes referencing login attempts
-and settled session publications, then deletes jobs; outgoing messages and their
-resolution audit rows are removed by the two leaf cascades. Bindings, integrations
-and account sessions still require separate eligibility checks and explicit deletion.
+Optional [retention](operations.md#retention) removes redundant prompt/result/
+outgoing text while preserving IDs, metadata and protocol context needed to
+continue old threads. Full inactive-thread cleanup removes the local conversation
+graph and retains one permanent minimal closed-thread marker. Body cleanup uses
+bounded `UPDATE` batches and does not activate delete cascades. Full cleanup
+explicitly removes referencing login attempts, session publications, resolution
+audit rows and outgoing messages in bounded leaf batches before removing jobs
+and surplus bindings. The cascade definitions remain, but are not used to hide an
+unbounded child deletion inside a parent batch. Integrations and linked account
+sessions are retained. See [the schema contract](schema.md#retention).
 
 Query and delivery authorization continues through the existing policy and
 original author/binding context. Terminal notices can use a still-authorized

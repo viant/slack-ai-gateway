@@ -8,12 +8,11 @@ import (
 
 // GatewayJob is generated canonical view metadata for reader.
 type GatewayJob struct {
-	Id                               int                     `json:"id" sqlx:"id,required=true,primaryKey=true,autoincrement=true"`
-	GatewayRequestId                 string                  `json:"gatewayRequestId" sqlx:"gateway_request_id,required=true,unique=true"`
-	GatewayJobKind                   string                  `json:"gatewayJobKind" sqlx:"gateway_job_kind,required=true"`
+	Id                               int                     `json:"id" sqlx:"id,primaryKey=true"`
+	GatewayRequestId                 string                  `json:"gatewayRequestId" sqlx:"gateway_request_id,required=true"`
 	IntegrationId                    int                     `json:"integrationId" sqlx:"integration_id,refTable=integration,refColumn=id,required=true"`
 	ConversationBindingId            *int                    `json:"conversationBindingId" sqlx:"conversation_binding_id,refTable=conversation_binding,refColumn=id"`
-	SlackEventId                     string                  `json:"slackEventId" sqlx:"slack_event_id,required=true,unique=true"`
+	SlackEventId                     string                  `json:"slackEventId" sqlx:"slack_event_id,required=true"`
 	SlackChannelId                   string                  `json:"slackChannelId" sqlx:"slack_channel_id,required=true"`
 	SlackConversationType            string                  `json:"slackConversationType" sqlx:"slack_conversation_type,required=true"`
 	SlackThreadRootMessageId         string                  `json:"slackThreadRootMessageId" sqlx:"slack_thread_root_message_id,required=true"`
@@ -32,6 +31,7 @@ type GatewayJob struct {
 	BackendPollReady                 int                     `json:"backendPollReady" sqlx:"backend_poll_ready,required=true"`
 	BackendObservedState             string                  `json:"backendObservedState" sqlx:"backend_observed_state,required=true"`
 	BackendObservedAt                *time.Time              `json:"backendObservedAt" sqlx:"backend_observed_at"`
+	BackendObservationUncertainSince *time.Time              `json:"backendObservationUncertainSince" sqlx:"backend_observation_uncertain_since"`
 	SlackProgressMode                string                  `json:"slackProgressMode" sqlx:"slack_progress_mode,required=true"`
 	SlackProgressMessageId           string                  `json:"slackProgressMessageId" sqlx:"slack_progress_message_id,required=true"`
 	SlackProgressState               string                  `json:"slackProgressState" sqlx:"slack_progress_state,required=true"`
@@ -50,7 +50,8 @@ type GatewayJob struct {
 	GatewayStatusUpdatedAt           time.Time               `json:"gatewayStatusUpdatedAt" sqlx:"gateway_status_updated_at,required=true"`
 	GatewayExecutionFinishedAt       *time.Time              `json:"gatewayExecutionFinishedAt" sqlx:"gateway_execution_finished_at"`
 	ContentPurgedAt                  *time.Time              `json:"contentPurgedAt" sqlx:"content_purged_at"`
-	BackendObservationUncertainSince *time.Time              `json:"backendObservationUncertainSince" sqlx:"backend_observation_uncertain_since"`
+	GatewayJobKind                   string                  `json:"gatewayJobKind" sqlx:"gateway_job_kind,required=true"`
+	RetentionContextClosed           int                     `json:"retentionContextClosed" sqlx:"retention_context_closed"`
 	SlackAppId                       string                  `json:"slackAppId" sqlx:"slack_app_id"`
 	SlackWorkspaceId                 string                  `json:"slackWorkspaceId" sqlx:"slack_workspace_id"`
 	IntegrationName                  string                  `json:"integrationName" sqlx:"integration_name"`
@@ -65,7 +66,7 @@ type GatewayJob struct {
 
 // ConversationBinding is generated canonical view metadata for reader.
 type ConversationBinding struct {
-	Id                       int        `json:"id" sqlx:"id,required=true,primaryKey=true,autoincrement=true"`
+	Id                       int        `json:"id" sqlx:"id,primaryKey=true"`
 	IntegrationId            int        `json:"integrationId" sqlx:"integration_id,refTable=integration,refColumn=id,required=true"`
 	SlackChannelId           string     `json:"slackChannelId" sqlx:"slack_channel_id,required=true"`
 	SlackThreadRootMessageId string     `json:"slackThreadRootMessageId" sqlx:"slack_thread_root_message_id,required=true"`
@@ -80,12 +81,14 @@ type ConversationBinding struct {
 	UpdatedAt                time.Time  `json:"updatedAt" sqlx:"updated_at,required=true"`
 	LastActivityAt           time.Time  `json:"lastActivityAt" sqlx:"last_activity_at,required=true"`
 	ClosedAt                 *time.Time `json:"closedAt" sqlx:"closed_at"`
+	RetentionDeleteStartedAt *time.Time `json:"retentionDeleteStartedAt" sqlx:"retention_delete_started_at"`
+	RetentionDeletedAt       *time.Time `json:"retentionDeletedAt" sqlx:"retention_deleted_at"`
 	SlackWorkspaceId         string     `json:"slackWorkspaceId" sqlx:"slack_workspace_id"`
 }
 
 // SlackOutgoingMessage is generated canonical view metadata for reader.
 type SlackOutgoingMessage struct {
-	Id                         int                        `json:"id" sqlx:"id,required=true,primaryKey=true,autoincrement=true"`
+	Id                         int                        `json:"id" sqlx:"id,primaryKey=true"`
 	JobId                      int                        `json:"jobId" sqlx:"job_id,refTable=gateway_job,refColumn=id,required=true"`
 	SlackMessageIndex          int                        `json:"slackMessageIndex" sqlx:"slack_message_index,required=true"`
 	SlackMessageText           *string                    `json:"slackMessageText" sqlx:"slack_message_text"`
@@ -102,7 +105,7 @@ type SlackOutgoingMessage struct {
 
 // SlackDeliveryResolution is generated canonical view metadata for reader.
 type SlackDeliveryResolution struct {
-	Id                            int       `json:"id" sqlx:"id,required=true,primaryKey=true,autoincrement=true"`
+	Id                            int       `json:"id" sqlx:"id,primaryKey=true"`
 	OutgoingMessageId             int       `json:"outgoingMessageId" sqlx:"outgoing_message_id,refTable=slack_outgoing_message,refColumn=id,required=true"`
 	ResolutionAction              string    `json:"resolutionAction" sqlx:"resolution_action,required=true"`
 	SlackMessageId                string    `json:"slackMessageId" sqlx:"slack_message_id,required=true"`

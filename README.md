@@ -20,8 +20,11 @@ SQLite file preparation remain specific to the selected database.
 The [storage schema](docs/schema.md) groups execution and progress in one
 `gateway_job` table. Eight business tables preserve routing, backend conversation
 identity, delivery history, individual sign-in and native Slack publication
-metadata. Dates use UTC with millisecond precision. The schema is prepared for future content cleanup
-and whole-conversation removal; no retention schedule or cleanup command runs yet.
+metadata. Dates use UTC with millisecond precision. Optional
+[retention](docs/operations.md#retention), configured per integration, removes
+redundant bodies while preserving continuation or removes inactive local context
+while retaining a permanent closed-thread marker. New cleanup is disabled by
+default; reusable user sessions and remote Slack/backend history are retained.
 
 ## Requirements
 

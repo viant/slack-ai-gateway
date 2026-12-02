@@ -180,6 +180,9 @@ func (x *execution) jobs(ctx context.Context, in *Input, out *Output) error {
 	if err != nil {
 		return err
 	}
+	if j.ConversationBinding != nil && j.ConversationBinding.RetentionDeleteStartedAt != nil {
+		return gateway.ErrThreadRetiring
+	}
 	if in.QueryNotSent != nil {
 		if in.Action != "reject" {
 			return gateway.ErrConflict
@@ -306,6 +309,13 @@ func (x *execution) jobs(ctx context.Context, in *Input, out *Output) error {
 			now := timestamp(time.Now())
 			row.SetGatewayExecutionOutcome("not_submitted")
 			row.SetSlackOutgoingMessages([]*jw.SlackOutgoingMessage{{JobId: j.Id, SlackMessageIndex: index, SlackMessageKind: gateway.DeliveryAuthenticationNotice, SlackMessageText: &in.Parts[0].Text, SlackMessageFormat: string(gateway.ReplyPlain), SlackDeliveryState: "pending", CreatedAt: now, UpdatedAt: now}})
+		} else if in.Text == "conversation_closed" && j.ConversationBindingId == nil && j.BackendSubmissionStartedAt == nil && len(in.Parts) == 1 && in.Parts[0].Text != "" && in.Parts[0].Format == gateway.ReplyPlain {
+			now := timestamp(time.Now())
+			row.SetGatewayExecutionOutcome("not_submitted")
+			row.SetGatewayExecutionResultText(&in.Parts[0].Text)
+			row.SetSlackProgressState("settled")
+			row.SetSlackProgressPhase("conversation_closed")
+			row.SetSlackOutgoingMessages([]*jw.SlackOutgoingMessage{{JobId: j.Id, SlackMessageIndex: 0, SlackMessageKind: gateway.DeliveryResponse, SlackMessageText: &in.Parts[0].Text, SlackMessageFormat: string(gateway.ReplyPlain), SlackDeliveryState: "pending", CreatedAt: now, UpdatedAt: now}})
 		} else if len(in.Parts) != 0 {
 			return gateway.ErrConflict
 		}
@@ -426,6 +436,13 @@ func (x *execution) bindings(ctx context.Context, in *Input, out *Output) error 
 		case "begin_create":
 			return gateway.ErrBackendUnavailable
 		case "set_conversation":
+			blocked, err := x.retentionContextBlocked(ctx, 0, int64(b.Id))
+			if err != nil {
+				return err
+			}
+			if blocked {
+				return gateway.ErrThreadRetiring
+			}
 			if in.Text == "" {
 				return gateway.ErrConflict
 			}
@@ -478,6 +495,7 @@ func jobValue(j *jr.GatewayJob) *gateway.GatewayJob {
 	m := gateway.Message{ThreadKey: gateway.ThreadKey{WorkspaceID: j.SlackWorkspaceId, ChannelID: j.SlackChannelId, RootTS: j.SlackThreadRootMessageId}, AppID: j.SlackAppId, EventID: j.SlackEventId, AuthorID: j.SlackPromptAuthorId, MessageTS: j.SlackPromptMessageId, Text: deref(j.PromptText), HasAttachments: j.PromptHasAttachments != 0, Surface: gateway.MessageSurface(j.SlackConversationType), JobKind: gateway.JobKind(j.GatewayJobKind)}
 	m.Mentioned = m.MessageSurface() == gateway.SurfaceChannel
 	out := &gateway.GatewayJob{ID: int64(j.Id), Message: m, ConversationBindingID: int64(deref(j.ConversationBindingId)), GatewayRequestID: j.GatewayRequestId, ClaimCount: j.GatewayExecutionClaimCount, State: j.GatewayExecutionState, Result: deref(j.GatewayExecutionResultText), Reason: j.GatewayExecutionReason, PollAttempts: j.BackendPollAttempts, BackendObservedState: j.BackendObservedState, BackendObservedAt: deref(j.BackendObservedAt), BackendObservationUncertainSince: deref(j.BackendObservationUncertainSince)}
+	out.ContextClosed = j.RetentionContextClosed != 0
 	if j.ConversationBinding != nil {
 		out.Decision = gateway.Decision{Mode: j.ConversationBinding.GatewayAccessMode, PrincipalID: j.ConversationBinding.BackendPrincipalId, OwnerID: j.ConversationBinding.GatewayBindingOwnerId}
 	}

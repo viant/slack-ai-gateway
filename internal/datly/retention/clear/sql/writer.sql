@@ -1,0 +1,1 @@
+$dml.Execute("UPDATE slack_outgoing_message SET slack_message_text=NULL WHERE job_id=? AND id>=? AND id<=? AND slack_message_text IS NOT NULL", $Input.JobID, $Input.FirstID, $Input.LastID)

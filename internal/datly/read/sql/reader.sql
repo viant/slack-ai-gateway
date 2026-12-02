@@ -1,4 +1,10 @@
 SELECT * FROM  (SELECT j.*,
+ EXISTS(SELECT 1 FROM conversation_binding retired
+ JOIN integration historical ON historical.id=retired.integration_id
+ JOIN integration current_bot ON current_bot.id=j.integration_id
+ WHERE historical.slack_app_id=current_bot.slack_app_id AND historical.slack_workspace_id=current_bot.slack_workspace_id
+ AND retired.slack_channel_id=j.slack_channel_id AND retired.slack_thread_root_message_id=j.slack_thread_root_message_id
+ AND retired.gateway_binding_state='closed') AS retention_context_closed,
  (SELECT integration.slack_app_id FROM integration integration WHERE integration.id=j.integration_id) AS slack_app_id,
  (SELECT integration.slack_workspace_id FROM integration integration WHERE integration.id=j.integration_id) AS slack_workspace_id,
  (SELECT integration.name FROM integration integration WHERE integration.id=j.integration_id) AS integration_name,
@@ -38,10 +44,22 @@ AND (candidate.gateway_job_kind NOT IN ('account_login','account_logout')
    AND earlier_control.gateway_execution_state IN ('pending','processing')))
 
 #else
-   AND (candidate.backend_next_poll_at IS NULL OR candidate.backend_next_poll_at <= $Now) AND candidate.gateway_job_kind='prompt'
+   AND (candidate.backend_next_poll_at IS NULL OR candidate.backend_next_poll_at <= $Now) AND (candidate.conversation_binding_id IS NULL OR NOT EXISTS (
+ SELECT 1 FROM conversation_binding retired JOIN integration retired_owner ON retired_owner.id=retired.integration_id
+ JOIN integration source_owner ON source_owner.id=candidate.integration_id
+ WHERE retired_owner.slack_app_id=source_owner.slack_app_id AND retired_owner.slack_workspace_id=source_owner.slack_workspace_id
+ AND retired.slack_channel_id=candidate.slack_channel_id AND retired.slack_thread_root_message_id=candidate.slack_thread_root_message_id
+ AND retired.retention_delete_started_at IS NOT NULL))
+AND candidate.gateway_job_kind='prompt'
 AND candidate.gateway_execution_state IN ('pending','querying')
 AND (
-   (candidate.gateway_execution_state='querying' AND candidate.backend_poll_ready=1)
+   (candidate.conversation_binding_id IS NULL AND candidate.gateway_execution_state='pending'
+    AND EXISTS (SELECT 1 FROM conversation_binding retired JOIN integration retired_owner ON retired_owner.id=retired.integration_id
+     JOIN integration source_owner ON source_owner.id=candidate.integration_id
+     WHERE retired_owner.slack_app_id=source_owner.slack_app_id AND retired_owner.slack_workspace_id=source_owner.slack_workspace_id
+     AND retired.slack_channel_id=candidate.slack_channel_id AND retired.slack_thread_root_message_id=candidate.slack_thread_root_message_id
+     AND retired.retention_delete_started_at IS NOT NULL))
+   OR (candidate.gateway_execution_state='querying' AND candidate.backend_poll_ready=1)
    OR (candidate.gateway_execution_state='pending'
     AND NOT EXISTS (SELECT 1 FROM gateway_job active_job WHERE active_job.integration_id=candidate.integration_id
      AND active_job.slack_channel_id=candidate.slack_channel_id AND active_job.slack_thread_root_message_id=candidate.slack_thread_root_message_id
@@ -63,9 +81,24 @@ AND (
   AND thread_integration.slack_app_id=$AppID AND thread_integration.slack_workspace_id=$WorkspaceID)
 #end
 
+#if(($Mode != "key") && ($Mode != "publication"))
+AND (j.conversation_binding_id IS NULL OR NOT EXISTS (
+ SELECT 1 FROM conversation_binding retired JOIN integration retired_owner ON retired_owner.id=retired.integration_id
+ JOIN integration source_owner ON source_owner.id=j.integration_id
+ WHERE retired_owner.slack_app_id=source_owner.slack_app_id AND retired_owner.slack_workspace_id=source_owner.slack_workspace_id
+ AND retired.slack_channel_id=j.slack_channel_id AND retired.slack_thread_root_message_id=j.slack_thread_root_message_id
+ AND retired.retention_delete_started_at IS NOT NULL))
+
+#end
 ORDER BY j.id LIMIT 1
 #elseif(($Mode == "status") || ($Mode == "backend_status"))
 WHERE 1=1
+AND (j.conversation_binding_id IS NULL OR NOT EXISTS (
+ SELECT 1 FROM conversation_binding retired JOIN integration retired_owner ON retired_owner.id=retired.integration_id
+ JOIN integration source_owner ON source_owner.id=j.integration_id
+ WHERE retired_owner.slack_app_id=source_owner.slack_app_id AND retired_owner.slack_workspace_id=source_owner.slack_workspace_id
+ AND retired.slack_channel_id=j.slack_channel_id AND retired.slack_thread_root_message_id=j.slack_thread_root_message_id
+ AND retired.retention_delete_started_at IS NOT NULL))
 AND j.gateway_job_kind='prompt'
 #if($IntegrationID != 0)
 AND (j.integration_id=$IntegrationID OR (
@@ -123,6 +156,15 @@ AND j.integration_id=$IntegrationID
   AND thread_integration.slack_app_id=$AppID AND thread_integration.slack_workspace_id=$WorkspaceID)
 #end
 
+#if(($Mode != "key") && ($Mode != "publication"))
+AND (j.conversation_binding_id IS NULL OR NOT EXISTS (
+ SELECT 1 FROM conversation_binding retired JOIN integration retired_owner ON retired_owner.id=retired.integration_id
+ JOIN integration source_owner ON source_owner.id=j.integration_id
+ WHERE retired_owner.slack_app_id=source_owner.slack_app_id AND retired_owner.slack_workspace_id=source_owner.slack_workspace_id
+ AND retired.slack_channel_id=j.slack_channel_id AND retired.slack_thread_root_message_id=j.slack_thread_root_message_id
+ AND retired.retention_delete_started_at IS NOT NULL))
+
+#end
 ORDER BY j.id
 #elseif($Mode == "recover")
 WHERE 1=1
@@ -139,6 +181,15 @@ AND j.integration_id=$IntegrationID
   AND thread_integration.slack_app_id=$AppID AND thread_integration.slack_workspace_id=$WorkspaceID)
 #end
 
+#if(($Mode != "key") && ($Mode != "publication"))
+AND (j.conversation_binding_id IS NULL OR NOT EXISTS (
+ SELECT 1 FROM conversation_binding retired JOIN integration retired_owner ON retired_owner.id=retired.integration_id
+ JOIN integration source_owner ON source_owner.id=j.integration_id
+ WHERE retired_owner.slack_app_id=source_owner.slack_app_id AND retired_owner.slack_workspace_id=source_owner.slack_workspace_id
+ AND retired.slack_channel_id=j.slack_channel_id AND retired.slack_thread_root_message_id=j.slack_thread_root_message_id
+ AND retired.retention_delete_started_at IS NOT NULL))
+
+#end
 ORDER BY j.id
 #elseif($Mode == "unstarted")
 WHERE j.integration_id=$IntegrationID AND j.gateway_job_kind='prompt' AND j.gateway_execution_state IN ('pending','processing') AND j.backend_submission_started_at IS NULL
@@ -150,6 +201,15 @@ AND NOT EXISTS (SELECT 1 FROM conversation_binding b WHERE b.id=j.conversation_b
   AND thread_integration.slack_app_id=$AppID AND thread_integration.slack_workspace_id=$WorkspaceID)
 #end
 
+#if(($Mode != "key") && ($Mode != "publication"))
+AND (j.conversation_binding_id IS NULL OR NOT EXISTS (
+ SELECT 1 FROM conversation_binding retired JOIN integration retired_owner ON retired_owner.id=retired.integration_id
+ JOIN integration source_owner ON source_owner.id=j.integration_id
+ WHERE retired_owner.slack_app_id=source_owner.slack_app_id AND retired_owner.slack_workspace_id=source_owner.slack_workspace_id
+ AND retired.slack_channel_id=j.slack_channel_id AND retired.slack_thread_root_message_id=j.slack_thread_root_message_id
+ AND retired.retention_delete_started_at IS NOT NULL))
+
+#end
 ORDER BY j.id
 #elseif($Mode == "publication")
 WHERE j.id=$ID
@@ -161,6 +221,15 @@ WHERE j.id=$ID
   AND thread_integration.slack_app_id=$AppID AND thread_integration.slack_workspace_id=$WorkspaceID)
 #end
 
+#if(($Mode != "key") && ($Mode != "publication"))
+AND (j.conversation_binding_id IS NULL OR NOT EXISTS (
+ SELECT 1 FROM conversation_binding retired JOIN integration retired_owner ON retired_owner.id=retired.integration_id
+ JOIN integration source_owner ON source_owner.id=j.integration_id
+ WHERE retired_owner.slack_app_id=source_owner.slack_app_id AND retired_owner.slack_workspace_id=source_owner.slack_workspace_id
+ AND retired.slack_channel_id=j.slack_channel_id AND retired.slack_thread_root_message_id=j.slack_thread_root_message_id
+ AND retired.retention_delete_started_at IS NOT NULL))
+
+#end
 ORDER BY j.id
 #elseif($Mode == "inactive_bot")
 WHERE EXISTS (SELECT 1 FROM integration integration WHERE integration.id=j.integration_id
@@ -171,6 +240,15 @@ WHERE EXISTS (SELECT 1 FROM integration integration WHERE integration.id=j.integ
   AND thread_integration.slack_app_id=$AppID AND thread_integration.slack_workspace_id=$WorkspaceID)
 #end
 
+#if(($Mode != "key") && ($Mode != "publication"))
+AND (j.conversation_binding_id IS NULL OR NOT EXISTS (
+ SELECT 1 FROM conversation_binding retired JOIN integration retired_owner ON retired_owner.id=retired.integration_id
+ JOIN integration source_owner ON source_owner.id=j.integration_id
+ WHERE retired_owner.slack_app_id=source_owner.slack_app_id AND retired_owner.slack_workspace_id=source_owner.slack_workspace_id
+ AND retired.slack_channel_id=j.slack_channel_id AND retired.slack_thread_root_message_id=j.slack_thread_root_message_id
+ AND retired.retention_delete_started_at IS NOT NULL))
+
+#end
 ORDER BY j.id
 #elseif($Mode == "progress_dependencies")
 WHERE j.slack_channel_id=$ChannelID AND j.slack_thread_root_message_id=$SlackThreadRootMessageID
@@ -180,6 +258,15 @@ AND j.gateway_job_kind='prompt'
 AND (j.slack_progress_mode IN ('message','hybrid') OR j.slack_progress_message_id<>'')
 AND j.slack_progress_state IN ('ready','sending','settled')
 AND (j.gateway_execution_state NOT IN ('completed','rejected') OR j.slack_progress_state IN ('ready','sending') OR j.slack_progress_phase='delivery_uncertain')
+#if(($Mode != "key") && ($Mode != "publication"))
+AND (j.conversation_binding_id IS NULL OR NOT EXISTS (
+ SELECT 1 FROM conversation_binding retired JOIN integration retired_owner ON retired_owner.id=retired.integration_id
+ JOIN integration source_owner ON source_owner.id=j.integration_id
+ WHERE retired_owner.slack_app_id=source_owner.slack_app_id AND retired_owner.slack_workspace_id=source_owner.slack_workspace_id
+ AND retired.slack_channel_id=j.slack_channel_id AND retired.slack_thread_root_message_id=j.slack_thread_root_message_id
+ AND retired.retention_delete_started_at IS NOT NULL))
+
+#end
 ORDER BY j.id
 #elseif($Mode == "thread_unfinished")
 WHERE j.slack_channel_id=$ChannelID AND j.slack_thread_root_message_id=$SlackThreadRootMessageID
@@ -193,6 +280,15 @@ AND EXISTS (SELECT 1 FROM integration integration WHERE integration.id=j.integra
   AND thread_integration.slack_app_id=$AppID AND thread_integration.slack_workspace_id=$WorkspaceID)
 #end
 
+#if(($Mode != "key") && ($Mode != "publication"))
+AND (j.conversation_binding_id IS NULL OR NOT EXISTS (
+ SELECT 1 FROM conversation_binding retired JOIN integration retired_owner ON retired_owner.id=retired.integration_id
+ JOIN integration source_owner ON source_owner.id=j.integration_id
+ WHERE retired_owner.slack_app_id=source_owner.slack_app_id AND retired_owner.slack_workspace_id=source_owner.slack_workspace_id
+ AND retired.slack_channel_id=j.slack_channel_id AND retired.slack_thread_root_message_id=j.slack_thread_root_message_id
+ AND retired.retention_delete_started_at IS NOT NULL))
+
+#end
 ORDER BY j.id
 #elseif($Mode == "physical_thread")
 WHERE j.slack_channel_id=$ChannelID AND j.slack_thread_root_message_id=$SlackThreadRootMessageID
@@ -204,6 +300,15 @@ AND EXISTS (SELECT 1 FROM integration integration WHERE integration.id=j.integra
   AND thread_integration.slack_app_id=$AppID AND thread_integration.slack_workspace_id=$WorkspaceID)
 #end
 
+#if(($Mode != "key") && ($Mode != "publication"))
+AND (j.conversation_binding_id IS NULL OR NOT EXISTS (
+ SELECT 1 FROM conversation_binding retired JOIN integration retired_owner ON retired_owner.id=retired.integration_id
+ JOIN integration source_owner ON source_owner.id=j.integration_id
+ WHERE retired_owner.slack_app_id=source_owner.slack_app_id AND retired_owner.slack_workspace_id=source_owner.slack_workspace_id
+ AND retired.slack_channel_id=j.slack_channel_id AND retired.slack_thread_root_message_id=j.slack_thread_root_message_id
+ AND retired.retention_delete_started_at IS NOT NULL))
+
+#end
 ORDER BY j.id
 #elseif(($Mode == "all") || ($Mode == "termination"))
 WHERE 1=1
@@ -219,6 +324,15 @@ AND EXISTS (SELECT 1 FROM integration integration WHERE integration.id=j.integra
   AND thread_integration.slack_app_id=$AppID AND thread_integration.slack_workspace_id=$WorkspaceID)
 #end
 
+#if(($Mode != "key") && ($Mode != "publication"))
+AND (j.conversation_binding_id IS NULL OR NOT EXISTS (
+ SELECT 1 FROM conversation_binding retired JOIN integration retired_owner ON retired_owner.id=retired.integration_id
+ JOIN integration source_owner ON source_owner.id=j.integration_id
+ WHERE retired_owner.slack_app_id=source_owner.slack_app_id AND retired_owner.slack_workspace_id=source_owner.slack_workspace_id
+ AND retired.slack_channel_id=j.slack_channel_id AND retired.slack_thread_root_message_id=j.slack_thread_root_message_id
+ AND retired.retention_delete_started_at IS NOT NULL))
+
+#end
 ORDER BY j.id
 #elseif($Mode == "key")
 WHERE 1=1
@@ -235,6 +349,15 @@ ${predicate.Builder().CombineAnd($predicate.FilterGroup(0,"AND")).Build("AND")}
   AND thread_integration.slack_app_id=$AppID AND thread_integration.slack_workspace_id=$WorkspaceID)
 #end
 
+#if(($Mode != "key") && ($Mode != "publication"))
+AND (j.conversation_binding_id IS NULL OR NOT EXISTS (
+ SELECT 1 FROM conversation_binding retired JOIN integration retired_owner ON retired_owner.id=retired.integration_id
+ JOIN integration source_owner ON source_owner.id=j.integration_id
+ WHERE retired_owner.slack_app_id=source_owner.slack_app_id AND retired_owner.slack_workspace_id=source_owner.slack_workspace_id
+ AND retired.slack_channel_id=j.slack_channel_id AND retired.slack_thread_root_message_id=j.slack_thread_root_message_id
+ AND retired.retention_delete_started_at IS NOT NULL))
+
+#end
 ORDER BY j.id
 #else
 WHERE 1=0

@@ -15,6 +15,8 @@ func validateConfigMappings(root *yaml.Node) error {
 	for i := 0; i+1 < len(root.Content); i += 2 {
 		key, value := root.Content[i].Value, root.Content[i+1]
 		switch key {
+		case "retention":
+			return fmt.Errorf("retention belongs inside integrations[]")
 		case "transport", "access_mode", "access", "slack", "agently", "slack_installations", "backends", "agents":
 			return obsoleteAccessConfiguration()
 		case "integrations":
@@ -28,6 +30,10 @@ func validateConfigMappings(root *yaml.Node) error {
 				for j := 0; j+1 < len(integration.Content); j += 2 {
 					field, node := integration.Content[j].Value, integration.Content[j+1]
 					switch field {
+					case "retention":
+						if err := validateRetentionMapping(node); err != nil {
+							return err
+						}
 					case "access_mode":
 						return obsoleteAccessConfiguration()
 					case "slack":

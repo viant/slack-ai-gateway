@@ -39,7 +39,7 @@ func (e *execution) session(ctx context.Context, key gateway.ThreadKey, lock boo
 // question as the source of author identity. A blocker dominates queued work.
 func projectSession(a *sessionsread.SlackAgentSessionPublication) gateway.GatewayJobProgress {
 	key := gateway.ThreadKey{WorkspaceID: a.SlackWorkspaceId, ChannelID: a.SlackChannelId, RootTS: a.SlackThreadRootMessageId}
-	p := gateway.GatewayJobProgress{Target: gateway.StatusTargetAgentSession, ThreadKey: key, SessionState: "active", Terminal: true}
+	p := gateway.GatewayJobProgress{ContextOwned: true, Target: gateway.StatusTargetAgentSession, ThreadKey: key, SessionState: "active", Terminal: true}
 	priority := 0
 	authRejected := false
 	closedThread := false

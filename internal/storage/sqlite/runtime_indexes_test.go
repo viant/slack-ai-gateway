@@ -56,6 +56,7 @@ func TestRuntimeIndexMigrationPreservesVersionOneRowsAndChecksum(t *testing.T) {
 	}
 	for _, index := range []struct{ name, columns string }{
 		{"gateway_job_state", "gateway_execution_state,integration_id,id"},
+		{"gateway_job_retention_thread", "slack_channel_id,slack_thread_root_message_id,integration_id,id"},
 		{"slack_agent_session_publication_cooldown", "slack_publication_rate_limited_until,initial_integration_id,id"},
 	} {
 		var columns string

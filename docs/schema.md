@@ -7,17 +7,22 @@ its backend conversation. Neither a request nor a progress publication replaces
 that conversation mapping.
 
 The authoritative definitions are the ordered migrations in `migrations/sqlite/`
-and the MySQL version-1 baseline in `script/mysql/schema_versioned.ddl`. Generated
+and the versioned MySQL script in `script/mysql/schema_versioned.ddl`. Generated
 Datly readers/writers use the same physical names on both engines. Version
-metadata is separate from these eight tables. Compatible SQLite databases use
-the explicit `migrate` command; MySQL provisioning uses explicit DDL application.
-The baseline creates an empty MySQL database at version 1. Canonical version-1
-reapplication skips business-table DDL and preserves data; it does not repair
-schema drift or revalidate business-table compatibility. Compatible unversioned
-gateway tables are retained when completing the baseline through native
-`CREATE TABLE IF NOT EXISTS`. Recognizably incompatible unversioned definitions
-and newer versions are rejected. Future MySQL changes add one exact-version
-transition with the next version set only after its changes succeed.
+metadata is separate from these eight tables. The current SQLite version is 7:
+`007_retention.sql` adds retention timestamps and indexes without removing rows.
+The current MySQL version is 2: an empty database receives the version-1 baseline
+followed by the additive `1 -> 2` retention transition. Applying the current script
+to a canonical version-1 database preserves its rows while adding retention
+columns/indexes. Reapplication at version 2 skips completed business-table DDL;
+it does not repair arbitrary schema drift. Compatible unversioned gateway tables
+are retained when completing the baseline through native `CREATE TABLE IF NOT EXISTS`.
+Recognizably incompatible unversioned definitions and newer versions are rejected.
+Each future MySQL change adds one exact-version transition and records the next
+version only after its changes succeed. Stop the runtime and perform the explicit
+[SQLite upgrade](operations.md#upgrade-for-retention) or
+[MySQL upgrade](mysql.md#upgrade-an-existing-database-for-retention) before running
+this version against an existing database; startup does not upgrade it.
 
 ## Relationships
 
@@ -131,12 +136,16 @@ same relationship; the request's `slack_conversation_type` records their surface
 | Slack thread | `slack_channel_id`, `slack_thread_root_message_id` |
 | Backend identity and context | `backend_conversation_id`, `backend_principal_id`, `backend_protocol_messages`, `backend_protocol_state` |
 | Gateway access and lifecycle | `gateway_access_mode`, `gateway_binding_owner_id`, `gateway_binding_state` |
-| Row and lifecycle dates | `created_at`, `updated_at`, `last_activity_at`, `closed_at` |
+| Row and lifecycle dates | `created_at`, `updated_at`, `last_activity_at`, `closed_at`, `retention_delete_started_at`, `retention_deleted_at` |
 
 `gateway_binding_state` describes the gateway's local binding lifecycle, not
 remote backend cancellation. Principal and owner retain separate contracts even
 when they have equal values in shared-principal mode. Protocol messages/state are
 opaque backend data; the gateway does not rename keys inside those payloads.
+Retention keeps one closed binding as a permanent marker for each fully removed
+physical thread. `retention_delete_started_at` fences new context work before
+bounded deletion begins. `retention_deleted_at` records that deletion finished;
+the retained marker no longer contains backend conversation or protocol context.
 
 ### `gateway_job`
 
@@ -235,30 +244,48 @@ zero dates. Numeric IDs, counters, revisions and measured durations are not date
 | `gateway_execution_finished_at` | First actual transition to local `completed` or `rejected`; not `needs_review` |
 | `last_activity_at` | Accepted nonduplicate prompt, local execution completion or confirmed outgoing delivery |
 | `closed_at` | First local closure of the binding |
-| `content_purged_at` | Future atomic removal of a request's redundant bodies and its outgoing bodies |
+| `content_purged_at` | Completed removal of a settled request's redundant bodies and its outgoing bodies |
+| `retention_delete_started_at` | First durable retirement of a physical thread for full context removal |
+| `retention_deleted_at` | Completion of the retained binding marker's context removal |
 
-`gateway_execution_finished_at` is not a declaration that retention is safe.
-Future cleanup must also inspect outstanding delivery/publication and unresolved
-review states. Execution/status update timestamps preserve their separate
-operation ownership; neither is an automatic last-change date for every column
+`gateway_execution_finished_at` is not a declaration that body cleanup is safe.
+That stage must also inspect outstanding delivery/publication and unresolved
+review states. Full thread retirement instead uses inactivity and explicit owner
+permission, then fences and drains local context work. Execution/status update
+timestamps preserve their separate operation ownership; neither is an automatic last-change date for every column
 in the merged request.
 
 Binding activity moves forward monotonically. Polling, heartbeat, retry scheduling,
 configuration reconciliation itself and body redaction do not extend conversation
-activity. `content_purged_at` remains `NULL` during normal operation because no
-cleanup process is implemented.
+activity. `content_purged_at` remains `NULL` until eligible body cleanup commits.
+Retention lifecycle timestamps are monotonic; resuming a started purge does not
+restart its age clock or make a retired physical thread active again.
 
 Operator JSON dates retain Unix-millisecond numbers with `_ms` suffixes; missing
 moments are represented as `0`. A measured acknowledgment latency is a duration:
 unknown is `null`, while a known measurement can validly be zero. See
 [operator diagnostics](operations.md).
 
-## Future retention contract
+<a id="future-retention-contract"></a>
 
-The schema prepares two distinct future operations. Neither has a configured
-age limit, scheduled worker, runtime deletion API or CLI command today. A later
-implementation will define the configurable retention periods and batch policy.
-The database records needed facts now; no age-based deletion occurs implicitly.
+## Retention
+
+One process-wide worker performs two independent cleanup stages using the existing
+Datly workflow and physical-thread owners. New cleanup is disabled unless the
+logical integration explicitly configures `retention.enabled: true`. Settings
+belong only in `integrations[]`, and apply to historical assignments with the same
+logical `name`. The defaults are seven days for settled bodies, 60 days of thread
+inactivity, an hourly pass, batches of 100 application rows, a 100 ms pause between
+batches and a 30-second work budget per integration. See
+[configuration and operation](operations.md#retention).
+
+The worker discovers candidates without loading message bodies, checks eligibility
+before mutation and yields between bounded batches. It makes no backend API calls.
+Removing or disabling a configured integration stops new cleanup for it; deletion
+already begun remains durable and resumes after restart until complete. Startup
+checks for unfinished deletion even when new retention is disabled. An explicit
+`integrations: []` finishes already-started cleanup before exiting.
+
 Individual sign-in additionally stores `backend_user_session`, unique by
 `(integration_id, slack_user_id)`, and its single-use `backend_login_attempt`
 records. `backend_user_session.session_value` holds the exact opaque Agently
@@ -273,12 +300,19 @@ are independent of conversation-content retention; see [individual sign-in](user
 
 ### Remove redundant bodies and preserve continuation
 
-For an eligible, settled request, future cleanup can atomically clear:
+For an eligible, settled request, cleanup clears in bounded atomic batches:
 
 - `gateway_job.prompt_text`;
 - `gateway_job.gateway_execution_result_text`;
 - `slack_outgoing_message.slack_message_text` for that request;
-- and then record `gateway_job.content_purged_at` in the same transaction.
+- then records `gateway_job.content_purged_at` only after all outgoing bodies are
+  cleared, together with the request's own body removal in the final transaction.
+
+A request with many outgoing parts can require several batches. A partial body
+cleanup never claims completion by setting `content_purged_at` early.
+Execution completion and every outgoing message's terminal update must both be
+older than `content_days`. Redaction preserves their activity and delivery times;
+clearing an early batch does not restart the retention clock for the remaining parts.
 
 Rows, identifiers, deduplication, original author/access data, states, counters,
 resolution audit and binding remain. New questions in the old thread continue
@@ -295,44 +329,61 @@ copies rather than promising complete erasure of conversation content.
 
 ### Forget the entire old conversation
 
-Full cleanup removes local context, mapping and deduplication history without
-leaving a tombstone. A later prompt in that old Slack thread may therefore start
-a new backend conversation without the former history. This does not delete the
-conversation from Slack or the backend.
+Full cleanup removes old local context and its request/delivery graph, while
+retaining one minimal closed `conversation_binding` as a permanent physical-thread
+marker. The marker loses backend conversation and protocol context when
+`retention_deleted_at` is set. A later prompt in that Slack thread receives a local
+notice to start a new thread; it cannot silently start a replacement backend
+conversation without its former history. The original Slack and backend
+conversations are not deleted.
 
 Deletion must consider the entire physical Slack thread across historical
 assignments, not just one binding. Session publication pointers can reference
-requests from earlier assignments. The application must first verify that all
-affected work and publication are settled and reviews resolved. Cascades do not
-decide eligibility or authorize deletion. The dependency order is:
+requests from earlier assignments. Admission checks the physical thread's
+inactivity and all affected logical owners' opt-in once. Full removal does not
+wait indefinitely for aged executions or uncertain delivery to settle. Cascades
+do not decide eligibility or authorize deletion. Before the graph is removed,
+`retention_delete_started_at` and local closure are committed under the physical
+thread owner. That fence prevents fresh prompts or late context operations from
+reviving it. Local context operations are canceled and drained before deletion;
+remote work is not canceled and unknown sends are not declared delivered. Bounded
+deletion then follows this dependency order:
 
 ```text
-backend_login_attempt
-       and
-slack_agent_session_publication
-                ↓
-gateway_job (explicit eligible deletion)
-    └─ CASCADE → slack_outgoing_message
-                    └─ CASCADE → slack_delivery_resolution
-                ↓
-conversation_binding (explicit deletion after jobs)
+backend_login_attempt / slack_agent_session_publication
+                         ↓
+slack_delivery_resolution
+                         ↓
+slack_outgoing_message
+                         ↓
+gateway_job
+                         ↓
+conversation_binding (remove other bindings; retain one closed marker)
 ```
 
+The foreign-key cascades remain defined, but retention explicitly removes leaf
+rows in bounded batches before deleting their parents. Cascaded children count
+toward the mutation budget; a single parent must not hide an unbounded delete.
+
 Remove login attempts referencing the deleted jobs before those jobs. A user's
-`backend_user_session` can serve other conversations and is retained unless
-account-link removal is separately intended. Removing that session requires
-removing all of its remaining login attempts first.
+`backend_user_session` can serve other conversations and is retained. Conversation
+retention does not delete accounts or reusable sessions. DM account commands and
+local rejection notices continue through the existing unbound inbox/outbox path
+while the old context is being removed.
 
 An integration can be removed only when it is no longer active in configuration
-and has no remaining references. Integration and binding deletion do not cascade;
-publication source authors are not implicitly reassigned. Removing unresolved
-delivery must not silently unblock a thread or change publication ordering.
+and has no remaining references, including permanent closed-thread markers.
+Integration and binding deletion do not cascade; publication source authors are
+not implicitly reassigned. Removing an old unresolved delivery does not declare
+success or unblock a conversation: the physical thread stays permanently closed.
 
-The prepared indexes support candidate scans by `(content_purged_at,
+The indexes support candidate scans by `(content_purged_at,
 gateway_execution_finished_at, id)` and `(last_activity_at, id)`, request lookup
 by binding/completion, and indexed traversal of outgoing-message and native
-publication foreign keys. They support bounded future batches without indexing
-every timestamp or adding a second retention-state projection.
+publication foreign keys. They support bounded batches without indexing every
+timestamp. Neither cleanup stage performs `VACUUM`, `OPTIMIZE TABLE` or automatic
+file compaction. Clearing redundant bodies does not promise complete erasure while
+protocol snapshots are kept for continuation.
 
 The observation fields retain the last confirmed backend state and its timestamp.
 A nullable `backend_observation_uncertain_since` records the start of a continuous

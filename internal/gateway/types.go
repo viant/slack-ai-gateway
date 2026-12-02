@@ -107,6 +107,7 @@ type GatewayJob struct {
 	Decision
 	GatewayRequestID                 string
 	State                            string
+	ContextClosed                    bool
 	Result                           string
 	Reason                           string
 	BackendSubmissionStartedAt       time.Time
@@ -149,8 +150,10 @@ type ReplyPart struct {
 }
 
 type SlackOutgoingMessage struct {
-	ID    int64
-	JobID int64
+	ID                    int64
+	JobID                 int64
+	ConversationBindingID int64
+	ContextOwned          bool
 	ThreadKey
 	// Surface is reconstructed from the original persisted job, never from an ID prefix.
 	Surface  MessageSurface

@@ -8,7 +8,7 @@ import (
 
 // SlackAgentSessionPublication is generated canonical view metadata for reader.
 type SlackAgentSessionPublication struct {
-	Id                               int                            `json:"id" sqlx:"id,required=true,primaryKey=true,autoincrement=true"`
+	Id                               int                            `json:"id" sqlx:"id,primaryKey=true"`
 	InitialIntegrationId             int                            `json:"initialIntegrationId" sqlx:"initial_integration_id,refTable=integration,refColumn=id,required=true"`
 	SlackChannelId                   string                         `json:"slackChannelId" sqlx:"slack_channel_id,required=true"`
 	SlackThreadRootMessageId         string                         `json:"slackThreadRootMessageId" sqlx:"slack_thread_root_message_id,required=true"`

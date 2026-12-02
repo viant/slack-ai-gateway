@@ -20,7 +20,8 @@
 
 SELECT conversation_bindings.*, type(conversation_bindings,'ConversationBinding'), required(conversation_bindings.slack_workspace_id), required(conversation_bindings.slack_app_id),
  required(conversation_bindings.integration_active), required(conversation_bindings.integration_name), CAST(conversation_bindings.integration_active AS int),
- row_lock(conversation_bindings,'conversation_binding b','b.id'), set_limit(conversation_bindings,0)
+ row_lock(conversation_bindings,'conversation_binding b','b.id'), set_limit(conversation_bindings,0),
+ CAST(conversation_bindings.id AS int), CAST(conversation_bindings.integration_id AS int), CAST(conversation_bindings.slack_channel_id AS string), CAST(conversation_bindings.slack_thread_root_message_id AS string), CAST(conversation_bindings.gateway_access_mode AS string), CAST(conversation_bindings.backend_principal_id AS string), CAST(conversation_bindings.gateway_binding_owner_id AS string), CAST(conversation_bindings.gateway_binding_state AS string), CAST(conversation_bindings.backend_protocol_messages AS string), CAST(conversation_bindings.backend_protocol_state AS string), CAST(conversation_bindings.created_at AS time.Time), CAST(conversation_bindings.updated_at AS time.Time), CAST(conversation_bindings.last_activity_at AS time.Time), CAST(conversation_bindings.slack_workspace_id AS string), CAST(conversation_bindings.slack_app_id AS string), CAST(conversation_bindings.integration_name AS string), CAST(conversation_bindings.integration_active AS int)
 FROM (
  SELECT b.*,
  (SELECT integration.slack_workspace_id FROM integration integration WHERE integration.id=b.integration_id) AS slack_workspace_id,
@@ -29,6 +30,12 @@ FROM (
  (SELECT integration.active FROM integration integration WHERE integration.id=b.integration_id) AS integration_active
  FROM conversation_binding b
  WHERE 1=1
+#if(($Mode == "all") || ($State != ""))
+AND NOT EXISTS (SELECT 1 FROM integration integration_source JOIN conversation_binding retired ON 1=1 JOIN integration retired_owner ON retired_owner.id=retired.integration_id
+ WHERE integration_source.id=b.integration_id AND retired_owner.slack_app_id=integration_source.slack_app_id AND retired_owner.slack_workspace_id=integration_source.slack_workspace_id
+ AND retired.slack_channel_id=b.slack_channel_id AND retired.slack_thread_root_message_id=b.slack_thread_root_message_id
+ AND retired.retention_delete_started_at IS NOT NULL)
+#end
  #if(($IntegrationID != 0) && ($Mode != "physical_thread"))
  AND b.integration_id=$IntegrationID
  #end

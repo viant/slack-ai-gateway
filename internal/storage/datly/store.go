@@ -32,6 +32,10 @@ import (
 	opw "github.com/viant/slack-ai-gateway/internal/datly/operations/work"
 	jr "github.com/viant/slack-ai-gateway/internal/datly/read"
 	er "github.com/viant/slack-ai-gateway/internal/datly/read/event"
+	rc "github.com/viant/slack-ai-gateway/internal/datly/retention/clear"
+	rd "github.com/viant/slack-ai-gateway/internal/datly/retention/delete"
+	rp "github.com/viant/slack-ai-gateway/internal/datly/retention/patch"
+	rr "github.com/viant/slack-ai-gateway/internal/datly/retention/read"
 	sr "github.com/viant/slack-ai-gateway/internal/datly/sessions/read"
 	sw "github.com/viant/slack-ai-gateway/internal/datly/sessions/write"
 	tgw "github.com/viant/slack-ai-gateway/internal/datly/topology/integrations/write"
@@ -67,7 +71,7 @@ type Store struct {
 var _ storage.Store = (*Store)(nil)
 
 func Open(ctx context.Context, connection connector.Config) (*Store, error) {
-	server, err := standalone.New(ctx, standalone.Options{RequireLinked: true, Holders: []any{&workflow.Component{}, &ar.ReaderComponent{}, &aw.WriterComponent{}, &ur.ReaderComponent{}, &uw.WriterComponent{}, &br.ReaderComponent{}, &bw.WriterComponent{}, &dr.ReaderComponent{}, &dw.WriterComponent{}, &jr.ReaderComponent{}, &er.ReaderComponent{}, &jw.WriterComponent{}, &sr.ReaderComponent{}, &sw.WriterComponent{}, &ops.ReaderComponent{}, &opc.ReaderComponent{}, &opn.ReaderComponent{}, &opw.ReaderComponent{}, &tr.ReaderComponent{}, &tgw.WriterComponent{}}, Config: &config.Config{
+	server, err := standalone.New(ctx, standalone.Options{RequireLinked: true, Holders: []any{&rc.JobComponent{}, &rp.FinishComponent{}, &rc.WriterComponent{}, &rr.ReaderComponent{}, &rd.WriterComponent{}, &rp.WriterComponent{}, &workflow.Component{}, &ar.ReaderComponent{}, &aw.WriterComponent{}, &ur.ReaderComponent{}, &uw.WriterComponent{}, &br.ReaderComponent{}, &bw.WriterComponent{}, &dr.ReaderComponent{}, &dw.WriterComponent{}, &jr.ReaderComponent{}, &er.ReaderComponent{}, &jw.WriterComponent{}, &sr.ReaderComponent{}, &sw.WriterComponent{}, &ops.ReaderComponent{}, &opc.ReaderComponent{}, &opn.ReaderComponent{}, &opw.ReaderComponent{}, &tr.ReaderComponent{}, &tgw.WriterComponent{}}, Config: &config.Config{
 		Connector: "slack", Connectors: []connector.Config{connection},
 		GoBootstrap: &config.Packages{LinkedOnly: true, Packages: []string{
 			"github.com/viant/slack-ai-gateway/internal/datly/...",
@@ -101,6 +105,9 @@ var target = dexec.ComponentTarget{Component: spec.Key{Kind: spec.KindComponent,
 func (s *Store) call(ctx context.Context, in *workflow.Input) (*workflow.Output, error) {
 	if s == nil || s.server == nil {
 		return nil, fmt.Errorf("gateway storage is not initialized")
+	}
+	if s.contextRetired(ctx) {
+		return nil, gateway.ErrThreadRetiring
 	}
 	if s.thread != nil && !s.local {
 		var out *workflow.Output

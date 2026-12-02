@@ -131,6 +131,16 @@ func (x *execution) readLoginAttempt(ctx context.Context, q *ar.Input) (*authsta
 	if s == nil {
 		return nil, authstate.ErrInvalidAttempt
 	}
+	// Browser callbacks are independent of the query's in-process lease. Reuse
+	// the source job's native projection before accepting a callback for context
+	// already handed to retention; unrelated account-control links remain valid.
+	source, err := x.job(ctx, int64(rows[0].JobId), false)
+	if err != nil {
+		return nil, err
+	}
+	if source.ConversationBindingId != nil && (source.RetentionContextClosed != 0 || source.ConversationBinding != nil && source.ConversationBinding.RetentionDeleteStartedAt != nil) {
+		return nil, authstate.ErrInvalidAttempt
+	}
 	return loginAttemptValue(rows[0], s), nil
 }
 

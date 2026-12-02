@@ -67,14 +67,18 @@ func (w *DeliveryWorker) Step(ctx context.Context) (bool, error) {
 	err := InThread(ctx, w.Store, func(local Store) error {
 		var prepareErr error
 		prepared, prepareErr = w.Prepare(ctx, local)
+		if prepareErr == nil && prepared != nil {
+			prepareErr = prepared.AcquireContext(ctx, local)
+		}
 		return prepareErr
 	})
 	if err != nil || prepared == nil {
 		return false, err
 	}
+	defer prepared.Release()
 	result := prepared.Send(ctx)
 	w.nextSend = result.NotBefore
-	return true, commitOutbound(ctx, w.Store, result)
+	return true, commitOutbound(prepared.Context(ctx), w.Store, result)
 }
 
 // Prepare claims and captures authorization metadata. The returned closures do
@@ -91,12 +95,12 @@ func (w *DeliveryWorker) Prepare(ctx context.Context, local Store) (*PreparedOut
 	}
 	if err != nil {
 		prepareErr := err
-		return &PreparedOutbound{send: func(context.Context) OutboundResult {
+		return &PreparedOutbound{ContextOwned: d.ContextOwned, send: func(context.Context) OutboundResult {
 			return deliveryNotSent(d, prepareErr)
 		}}, nil
 	}
 	fresh := w.verifiedJob != d.JobID || time.Since(w.verifiedAt) >= time.Minute
-	return &PreparedOutbound{send: func(sendCtx context.Context) OutboundResult {
+	return &PreparedOutbound{ContextOwned: d.ContextOwned, send: func(sendCtx context.Context) OutboundResult {
 		if err := sendCtx.Err(); err != nil {
 			return deliveryNotSent(d, err)
 		}

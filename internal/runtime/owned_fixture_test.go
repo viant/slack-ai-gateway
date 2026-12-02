@@ -43,6 +43,12 @@ type failedQueryThread struct {
 	claim func(context.Context) (*gateway.GatewayJob, error)
 }
 
+func (s failedQueryThread) InThread(ctx context.Context, fn func(gateway.Store) error) error {
+	return s.nativeRuntimeStore.InThread(ctx, func(local gateway.Store) error {
+		return fn(failedQueryThread{nativeRuntimeStore: nativeRuntimeStore{Store: local.(storage.Store)}, claim: s.claim})
+	})
+}
+
 func fixtureThread(store gateway.Store, root string) gateway.Store {
 	return gateway.ForThread(store, gateway.PhysicalThreadKey{AppID: "A", WorkspaceID: "T", ChannelID: "C", RootTS: root})
 }

@@ -1,0 +1,12 @@
+#package('github.com/viant/slack-ai-gateway/internal/datly/retention/patch')
+
+#setting($_ = $connector('slack'))
+#setting($_ = $internal(true))
+#setting($_ = $route('/internal/gateway/retention/bindings','PATCH'))
+#setting($_ = $input_type('Input'))
+#setting($_ = $output_type('Output'))
+
+#define($_ = $BindingID<int64>(param/bindingId))
+#define($_ = $At<time.Time>(param/at))
+
+$dml.Execute("UPDATE conversation_binding SET closed_at=CASE WHEN gateway_binding_state='closed' THEN closed_at ELSE ? END,gateway_binding_state='closed',retention_delete_started_at=?,updated_at=? WHERE id=? AND retention_delete_started_at IS NULL AND retention_deleted_at IS NULL", $Input.At, $Input.At, $Input.At, $Input.BindingID)

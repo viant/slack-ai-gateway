@@ -14,6 +14,16 @@ integrations:
     # Optional presentation name; omit for neutral status/sign-in/link wording.
     display_name: Viant Steward
     transport: socket
+    # Retention is opt-in per logical integration, including historical assignments.
+    # Omit this block or keep enabled: false to prevent new cleanup work.
+    retention:
+      enabled: false
+      content_days: 7
+      inactive_thread_days: 60
+      interval_sec: 3600
+      batch_size: 100
+      batch_pause_ms: 100
+      max_run_sec: 30
     slack:
       app_id: A_TEST
       workspace_id: T_TEST

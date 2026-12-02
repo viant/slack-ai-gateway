@@ -1,0 +1,9 @@
+-- Durable, resumable context removal preserves one closed binding tombstone.
+ALTER TABLE conversation_binding ADD COLUMN retention_delete_started_at DATETIME NULL;
+ALTER TABLE conversation_binding ADD COLUMN retention_deleted_at DATETIME NULL;
+CREATE INDEX conversation_binding_retention ON conversation_binding(integration_id,retention_delete_started_at,last_activity_at,id);
+CREATE INDEX conversation_binding_retention_resume ON conversation_binding(retention_deleted_at,retention_delete_started_at,id);
+CREATE INDEX gateway_job_retention_thread ON gateway_job(slack_channel_id,slack_thread_root_message_id,integration_id,id);
+CREATE INDEX gateway_job_retention_binding ON gateway_job(conversation_binding_id,id);
+CREATE INDEX gateway_job_retention_technical ON gateway_job(integration_id,conversation_binding_id,gateway_execution_finished_at,id);
+CREATE INDEX slack_outgoing_message_retention ON slack_outgoing_message(job_id,id);

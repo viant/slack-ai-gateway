@@ -439,6 +439,9 @@ func (s *workScheduler) run() {
 		if f.cancel != nil {
 			f.cancel()
 		}
+		if f.prepared != nil {
+			f.prepared.Release()
+		}
 		f.release()
 		if err != nil && r.report(r.ctx, err) {
 			r.enabled.Store(false)
@@ -471,6 +474,9 @@ func (s *workScheduler) run() {
 		accepted := async.TryInThread(prepareCtx, func(local gateway.Store) error {
 			var err error
 			f.prepared, err = r.prepareOutbound(prepareCtx, r.key, local)
+			if err == nil && f.prepared != nil {
+				err = f.prepared.AcquireContext(r.ctx, local)
+			}
 			return err
 		}, func(err error) { cancel(); s.prepared <- outboundPrepared{f, err} })
 		if !accepted {
@@ -836,7 +842,7 @@ func (s *workScheduler) run() {
 				outboundActive--
 				f := result.task.flight
 				f.result = result.outbound
-				f.saveCtx, f.cancel = context.WithTimeout(context.WithoutCancel(r.ctx), 3*time.Second)
+				f.saveCtx, f.cancel = context.WithTimeout(context.WithoutCancel(f.prepared.Context(r.ctx)), 3*time.Second)
 				receipts = append(receipts, f)
 				continue
 			}

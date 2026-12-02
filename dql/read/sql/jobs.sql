@@ -1,4 +1,10 @@
 SELECT j.*,
+ EXISTS(SELECT 1 FROM conversation_binding retired
+ JOIN integration historical ON historical.id=retired.integration_id
+ JOIN integration current_bot ON current_bot.id=j.integration_id
+ WHERE historical.slack_app_id=current_bot.slack_app_id AND historical.slack_workspace_id=current_bot.slack_workspace_id
+ AND retired.slack_channel_id=j.slack_channel_id AND retired.slack_thread_root_message_id=j.slack_thread_root_message_id
+ AND retired.gateway_binding_state='closed') AS retention_context_closed,
  (SELECT integration.slack_app_id FROM integration integration WHERE integration.id=j.integration_id) AS slack_app_id,
  (SELECT integration.slack_workspace_id FROM integration integration WHERE integration.id=j.integration_id) AS slack_workspace_id,
  (SELECT integration.name FROM integration integration WHERE integration.id=j.integration_id) AS integration_name,
@@ -35,6 +41,9 @@ WHERE j.id = (
  ) eligible
 )
 ${embed:thread_scope.sql}
+#if(($Mode != "key") && ($Mode != "publication"))
+${embed:retention_scope.sql}
+#end
 ORDER BY j.id LIMIT 1
 #elseif(($Mode == "status") || ($Mode == "backend_status"))
 ${embed:status.sql}
@@ -45,6 +54,9 @@ AND j.integration_id=$IntegrationID
 #end
  AND j.gateway_job_kind='prompt' AND j.slack_progress_state='sending'
 ${embed:thread_scope.sql}
+#if(($Mode != "key") && ($Mode != "publication"))
+${embed:retention_scope.sql}
+#end
 ORDER BY j.id
 #elseif($Mode == "recover")
 WHERE 1=1
@@ -56,23 +68,35 @@ AND j.integration_id=$IntegrationID
  OR (j.gateway_execution_state='pending' AND EXISTS (SELECT 1 FROM conversation_binding b
   WHERE b.id=j.conversation_binding_id AND b.gateway_binding_state='closed')))
 ${embed:thread_scope.sql}
+#if(($Mode != "key") && ($Mode != "publication"))
+${embed:retention_scope.sql}
+#end
 ORDER BY j.id
 #elseif($Mode == "unstarted")
 WHERE j.integration_id=$IntegrationID AND j.gateway_job_kind='prompt' AND j.gateway_execution_state IN ('pending','processing') AND j.backend_submission_started_at IS NULL
 AND EXISTS (SELECT 1 FROM integration integration WHERE integration.id=j.integration_id AND integration.active=1)
 AND NOT EXISTS (SELECT 1 FROM conversation_binding b WHERE b.id=j.conversation_binding_id AND b.gateway_binding_state IN ('creating','needs_review'))
 ${embed:thread_scope.sql}
+#if(($Mode != "key") && ($Mode != "publication"))
+${embed:retention_scope.sql}
+#end
 ORDER BY j.id
 #elseif($Mode == "publication")
 WHERE j.id=$ID
  AND EXISTS (SELECT 1 FROM integration integration WHERE integration.id=j.integration_id
   AND integration.slack_app_id=$AppID AND integration.slack_workspace_id=$WorkspaceID)
 ${embed:thread_scope.sql}
+#if(($Mode != "key") && ($Mode != "publication"))
+${embed:retention_scope.sql}
+#end
 ORDER BY j.id
 #elseif($Mode == "inactive_bot")
 WHERE EXISTS (SELECT 1 FROM integration integration WHERE integration.id=j.integration_id
  AND integration.slack_app_id=$AppID AND integration.slack_workspace_id=$WorkspaceID AND integration.active=0)
 ${embed:thread_scope.sql}
+#if(($Mode != "key") && ($Mode != "publication"))
+${embed:retention_scope.sql}
+#end
 ORDER BY j.id
 #elseif($Mode == "progress_dependencies")
 WHERE j.slack_channel_id=$ChannelID AND j.slack_thread_root_message_id=$SlackThreadRootMessageID
@@ -82,6 +106,9 @@ AND j.gateway_job_kind='prompt'
 AND (j.slack_progress_mode IN ('message','hybrid') OR j.slack_progress_message_id<>'')
 AND j.slack_progress_state IN ('ready','sending','settled')
 AND (j.gateway_execution_state NOT IN ('completed','rejected') OR j.slack_progress_state IN ('ready','sending') OR j.slack_progress_phase='delivery_uncertain')
+#if(($Mode != "key") && ($Mode != "publication"))
+${embed:retention_scope.sql}
+#end
 ORDER BY j.id
 #elseif($Mode == "thread_unfinished")
 WHERE j.slack_channel_id=$ChannelID AND j.slack_thread_root_message_id=$SlackThreadRootMessageID
@@ -90,12 +117,18 @@ AND j.gateway_job_kind='prompt'
 AND EXISTS (SELECT 1 FROM integration integration WHERE integration.id=j.integration_id
  AND integration.slack_app_id=$AppID AND integration.slack_workspace_id=$WorkspaceID)
 ${embed:thread_scope.sql}
+#if(($Mode != "key") && ($Mode != "publication"))
+${embed:retention_scope.sql}
+#end
 ORDER BY j.id
 #elseif($Mode == "physical_thread")
 WHERE j.slack_channel_id=$ChannelID AND j.slack_thread_root_message_id=$SlackThreadRootMessageID
 AND EXISTS (SELECT 1 FROM integration integration WHERE integration.id=j.integration_id
  AND integration.slack_app_id=$AppID AND integration.slack_workspace_id=$WorkspaceID)
 ${embed:thread_scope.sql}
+#if(($Mode != "key") && ($Mode != "publication"))
+${embed:retention_scope.sql}
+#end
 ORDER BY j.id
 #elseif(($Mode == "all") || ($Mode == "termination"))
 WHERE 1=1
@@ -106,6 +139,9 @@ AND j.integration_id=$IntegrationID
 AND EXISTS (SELECT 1 FROM integration integration WHERE integration.id=j.integration_id AND integration.name=$IntegrationName)
 #end
 ${embed:thread_scope.sql}
+#if(($Mode != "key") && ($Mode != "publication"))
+${embed:retention_scope.sql}
+#end
 ORDER BY j.id
 #elseif($Mode == "key")
 WHERE 1=1
@@ -117,6 +153,9 @@ AND EXISTS (SELECT 1 FROM integration integration WHERE integration.id=j.integra
  ${predicate.Builder().CombineAnd($predicate.FilterGroup(1,"AND")).Build("AND")})
 ${predicate.Builder().CombineAnd($predicate.FilterGroup(0,"AND")).Build("AND")}
 ${embed:thread_scope.sql}
+#if(($Mode != "key") && ($Mode != "publication"))
+${embed:retention_scope.sql}
+#end
 ORDER BY j.id
 #else
 WHERE 1=0

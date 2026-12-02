@@ -42,13 +42,15 @@ type StatusReceipt struct {
 // GatewayJobProgress is a claimed snapshot. Destination and author must be checked
 // against the durable job before any Slack operation, including updates.
 type GatewayJobProgress struct {
-	IntegrationID   int64
-	JobID           int64
-	Mode            StatusMode
-	Target          StatusTarget
-	Surface         MessageSurface
-	InitiatorUserID string
-	SessionState    string
+	IntegrationID         int64
+	JobID                 int64
+	ConversationBindingID int64
+	ContextOwned          bool
+	Mode                  StatusMode
+	Target                StatusTarget
+	Surface               MessageSurface
+	InitiatorUserID       string
+	SessionState          string
 	ThreadKey
 	MessageTS     string
 	SlackTS       string
@@ -162,12 +164,16 @@ func (w *StatusWorker) Step(ctx context.Context, kind string) (bool, error) {
 	err := InThread(ctx, w.Store, func(local Store) error {
 		var prepareErr error
 		prepared, prepareErr = w.Prepare(ctx, local, kind)
+		if prepareErr == nil && prepared != nil {
+			prepareErr = prepared.AcquireContext(ctx, local)
+		}
 		return prepareErr
 	})
 	if err != nil || prepared == nil {
 		return false, err
 	}
-	return true, commitOutbound(ctx, w.Store, prepared.Send(ctx))
+	defer prepared.Release()
+	return true, commitOutbound(prepared.Context(ctx), w.Store, prepared.Send(ctx))
 }
 
 // Prepare performs only native claims/context reads. Policy and Slack calls are
@@ -189,11 +195,11 @@ func (w *StatusWorker) Prepare(ctx context.Context, local Store, kind string) (*
 	metadata, err := local.GetStatusContext(ctx, s)
 	if err != nil {
 		prepareErr := err
-		return &PreparedOutbound{send: func(context.Context) OutboundResult {
+		return &PreparedOutbound{ContextOwned: s.ContextOwned, send: func(context.Context) OutboundResult {
 			return w.statusNotSent(s, prepareErr)
 		}}, nil
 	}
-	return &PreparedOutbound{send: func(sendCtx context.Context) OutboundResult {
+	return &PreparedOutbound{ContextOwned: s.ContextOwned, send: func(sendCtx context.Context) OutboundResult {
 		if err := sendCtx.Err(); err != nil {
 			return w.statusNotSent(s, err)
 		}
@@ -335,14 +341,18 @@ func (w *OutboundWorker) Step(ctx context.Context) (bool, error) {
 	err := InThread(ctx, store, func(local Store) error {
 		var prepareErr error
 		prepared, prepareErr = w.Prepare(ctx, local)
+		if prepareErr == nil && prepared != nil {
+			prepareErr = prepared.AcquireContext(ctx, local)
+		}
 		return prepareErr
 	})
 	if err != nil || prepared == nil {
 		return false, err
 	}
+	defer prepared.Release()
 	result := prepared.Send(ctx)
 	w.nextSend = result.NotBefore
-	return true, commitOutbound(ctx, store, result)
+	return true, commitOutbound(prepared.Context(ctx), store, result)
 }
 
 // Prepare retains existing priorities/fairness using only local native work.
@@ -377,13 +387,15 @@ func (w *OutboundWorker) paced(prepared *PreparedOutbound) *PreparedOutbound {
 	if prepared == nil {
 		return nil
 	}
-	return &PreparedOutbound{send: func(ctx context.Context) OutboundResult {
+	paced := *prepared
+	paced.send = func(ctx context.Context) OutboundResult {
 		result := prepared.Send(ctx)
 		if next := w.now().Add(w.Interval); result.NotBefore.Before(next) {
 			result.NotBefore = next
 		}
 		return result
-	}}
+	}
+	return &paced
 }
 
 // TerminalStep is used only after normal workers have joined during a backend

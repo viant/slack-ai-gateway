@@ -457,10 +457,10 @@ action, timestamp, time and risk confirmation, not an authenticated operator ID;
 filesystem access for SQLite, or database credentials and grants for MySQL,
 remain the administrative boundary for these operator commands.
 
-Resolution audit rows are append-only during normal operation. A future eligible
-full graph purge may remove them through the outgoing-message delete cascade;
-body redaction uses `UPDATE` and preserves the audit. No retention command or
-scheduled purge is implemented. See [retention dependencies](schema.md#future-retention-contract).
+Resolution audit rows are append-only during normal operation. Eligible full
+conversation retention can remove them with their outgoing messages; body cleanup
+uses `UPDATE` and preserves the audit. See
+[retention dependencies](schema.md#retention).
 
 The gateway rechecks the original author's current policy before sending or retrying a part.
 Policy denial produces `failed` with no POST. Unavailable metadata or rejected
@@ -489,6 +489,114 @@ message content are not retained in these diagnostics; SDK debug stays disabled.
 These fields do not change delivery state or retry decisions. In particular,
 an ambiguous POST still remains `delivery_unknown` without automatic replay.
 They cannot reconstruct details lost by an older gateway version.
+
+## Retention
+
+Existing databases need the explicit [SQLite upgrade](#upgrade-for-retention) or
+[MySQL upgrade](mysql.md#upgrade-an-existing-database-for-retention) before running
+this version. Runtime startup does not upgrade an existing schema.
+
+Retention is opt-in inside each `integrations[]` entry. There is no root-level
+`retention` setting and no separate cleanup CLI. Start from the complete
+[single-integration example](../examples/gateway.example.yaml) or
+[multi-integration example](../examples/gateway.multi.example.yaml), replace the
+normal Slack/backend placeholders, and edit that integration's block:
+
+```yaml
+retention:
+  enabled: true
+  content_days: 7
+  inactive_thread_days: 60
+  interval_sec: 3600
+  batch_size: 100
+  batch_pause_ms: 100
+  max_run_sec: 30
+```
+
+An omitted block or `enabled: false` prevents new cleanup work for that logical
+integration. A present block requires explicit `enabled`. Other fields are optional
+and use the values shown above. Ages, intervals, batch sizes and run budgets must
+be positive whole integers; `batch_pause_ms` also accepts zero. Durations must fit
+in Go's duration range. Enabling retention enables both stages; their ages and
+eligibility are independent, with no separate stage switches. Configuration
+changes require restart.
+
+| Setting | Meaning |
+|---|---|
+| `content_days` | Minimum age of both local completion and terminal outgoing-message updates before redundant bodies become eligible |
+| `inactive_thread_days` | Minimum inactivity of the whole physical Slack thread before full context removal |
+| `interval_sec` | Delay between scheduled cleanup passes for this integration |
+| `batch_size` | Maximum application rows changed in one bounded mutation batch |
+| `batch_pause_ms` | Pause between batches so cleanup yields to foreground work |
+| `max_run_sec` | Work budget per integration's pass; unfinished cleanup resumes in later passes |
+
+One process-wide worker schedules the enabled integrations, sharing batches in
+round-robin order rather than completing one integration's backlog first. It uses
+the existing Datly storage and physical-thread ownership paths; it does not contact
+Agently or another backend to discover eligibility. Retention is scoped by the logical
+integration `name`, including its historical numeric assignments. Renaming an
+integration does not transfer that permission. Removing a name from configuration
+prevents new cleanup for it. Full-thread eligibility accounts for all affected
+owners and assignment history, not only the most recent binding.
+
+The worker performs two independent operations:
+
+1. **Remove redundant bodies.** Eligible settled jobs lose their prompt/result
+   text and outgoing-message bodies, and receive `content_purged_at`. Their IDs,
+   deduplication facts, metadata, audit and conversation binding remain. A later
+   question in the same Slack thread continues with the existing backend context.
+   Protocol messages/state are retained, including for generic AG-UI backends;
+   these snapshots may themselves contain conversation text.
+2. **Remove inactive conversation context.** Once the entire physical thread is
+   eligible, durable retirement prevents it from acquiring new backend work.
+   Bounded batches remove its old local graph and protocol context. A minimal
+   permanent closed-thread marker remains, so a later prompt receives a local
+   notice to start a new thread instead of silently starting a new backend
+   conversation with lost history. This operation does not require the body
+   cleanup stage to have run first.
+
+Body cleanup requires settled work and delivery/publication safety. Full thread
+retirement checks inactivity and all affected logical owners' opt-in once; it does
+not wait indefinitely for an aged stuck execution or uncertain delivery to finish.
+After the durable fence commits, local context operations are canceled and drained
+before their old records are removed. This does not cancel remote backend work or
+declare an uncertain Slack message delivered. A begun full purge is durable: restart,
+disabling retention or removing the integration does not abandon half-removed
+context. It resumes to completion under the same ownership and batch limits.
+Fresh prompts cannot revive a retiring thread. Their local closure notices use
+the existing inbox/outbox path; DM account commands and sign-in remain usable.
+Even when new cleanup is disabled, startup performs an indexed check for begun
+purges. If none remain and no integration enables retention, there is no periodic
+retention scan. With `integrations: []`, already-started purges finish before the
+gateway exits; no Slack or backend connection is needed for that cleanup.
+
+Neither operation deletes Slack history or remote backend conversations. Full
+context removal does not delete a user's linked account/session shared by other
+threads. Polling, status refreshes, retries and cleanup itself do not count as
+conversation activity. The worker does not run `VACUUM`, MySQL `OPTIMIZE TABLE`,
+shrink files or perform a blocking database rebuild; logical cleanup and physical
+disk reclamation are separate operations. See [the storage contract](schema.md#retention).
+
+### Upgrade for retention
+
+1. Stop all gateway and operator processes using the SQLite database.
+2. Take a consistent backup of the database and its WAL files, if present.
+3. From the repository root, apply the embedded migrations explicitly:
+
+   ```sh
+   go run ./cmd/slack-ai-gateway migrate --config "$HOME/.slack-ai-gateway/config/gateway.local.yaml"
+   ```
+
+4. Start the new gateway version. Enable retention per integration only when its
+   ages and cleanup policy are suitable for that deployment.
+
+Migration `007_retention.sql` advances a compatible SQLite database to version 7
+by adding nullable retention timestamps and supporting indexes, preserving
+existing rows and recorded migration history. `migrate` can use storage-only
+configuration and does not contact Slack or the backend. `run` initializes a
+missing SQLite file but does not upgrade an existing database. MySQL uses the
+separate [version-2 DDL upgrade](mysql.md#upgrade-an-existing-database-for-retention);
+the SQLite command does not migrate MySQL.
 
 ## Current execution boundary
 

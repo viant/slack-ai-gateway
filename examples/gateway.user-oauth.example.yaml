@@ -12,6 +12,9 @@ integrations:
   - name: steward-personal
     display_name: Viant Steward
     transport: socket
+    # Conversation retention does not remove the user's linked account/session.
+    retention:
+      enabled: false
     slack:
       app_id: A_PERSONAL_STEWARD
       workspace_id: T_WORKSPACE

@@ -1,0 +1,29 @@
+#package('github.com/viant/slack-ai-gateway/internal/datly/retention/read')
+
+#setting($_ = $connector('slack'))
+#setting($_ = $internal(true))
+#setting($_ = $route('/internal/gateway/retention','GET'))
+#setting($_ = $input_type('Input'))
+#setting($_ = $output_type('Output'))
+#setting($_ = $case_format('lc'))
+
+#define($_ = $Mode<string>(query/mode).Optional().Value('bindings'))
+#define($_ = $Name<string>(query/name).Optional().Value(''))
+#define($_ = $AppID<string>(query/appId).Optional().Value(''))
+#define($_ = $WorkspaceID<string>(query/workspaceId).Optional().Value(''))
+#define($_ = $ChannelID<string>(query/channelId).Optional().Value(''))
+#define($_ = $RootID<string>(query/rootId).Optional().Value(''))
+#define($_ = $ID<int64>(query/id).Optional().Value(0))
+#define($_ = $JobID<int64>(query/jobId).Optional().Value(0))
+#define($_ = $AfterID<int64>(query/afterId).Optional().Value(0))
+#define($_ = $AfterAt<time.Time>(query/afterAt).Optional())
+#define($_ = $Cutoff<time.Time>(query/cutoff).Optional())
+#define($_ = $Now<time.Time>(query/now).Optional())
+#define($_ = $Limit<int>(query/limit).Optional().Value(101))
+#define($_ = $Data<[]*Record>(output/view))
+
+SELECT records.*, type(records,'Record'), CAST(records.job_id AS int), CAST(records.binding_id AS int), CAST(records.recorded_at AS *time.Time),
+ set_limit(records,0)
+FROM (
+${embed:sql/records.sql}
+) records

@@ -43,6 +43,12 @@ assert_runtime_indexes() {
   [ "$(sql "SELECT GROUP_CONCAT(column_name ORDER BY seq_in_index) FROM information_schema.statistics WHERE table_schema=DATABASE() AND table_name='gateway_job' AND index_name='gateway_job_state'")" = gateway_execution_state,integration_id,id ]
   [ "$(sql "SELECT GROUP_CONCAT(column_name ORDER BY seq_in_index) FROM information_schema.statistics WHERE table_schema=DATABASE() AND table_name='slack_agent_session_publication' AND index_name='slack_agent_session_publication_cooldown'")" = slack_publication_rate_limited_until,initial_integration_id,id ]
   [ "$(sql "SELECT GROUP_CONCAT(column_name ORDER BY seq_in_index) FROM information_schema.statistics WHERE table_schema=DATABASE() AND table_name='backend_login_attempt' AND index_name='backend_login_attempt_session'")" = backend_user_session_id,session_revision,id ]
+  [ "$(sql "SELECT GROUP_CONCAT(column_name ORDER BY seq_in_index) FROM information_schema.statistics WHERE table_schema=DATABASE() AND table_name='conversation_binding' AND index_name='conversation_binding_retention'")" = integration_id,retention_delete_started_at,last_activity_at,id ]
+  [ "$(sql "SELECT GROUP_CONCAT(column_name ORDER BY seq_in_index) FROM information_schema.statistics WHERE table_schema=DATABASE() AND table_name='conversation_binding' AND index_name='conversation_binding_retention_resume'")" = retention_deleted_at,retention_delete_started_at,id ]
+  [ "$(sql "SELECT GROUP_CONCAT(column_name ORDER BY seq_in_index) FROM information_schema.statistics WHERE table_schema=DATABASE() AND table_name='gateway_job' AND index_name='gateway_job_retention_binding'")" = conversation_binding_id,id ]
+  [ "$(sql "SELECT GROUP_CONCAT(column_name ORDER BY seq_in_index) FROM information_schema.statistics WHERE table_schema=DATABASE() AND table_name='gateway_job' AND index_name='gateway_job_retention_thread'")" = slack_channel_id,slack_thread_root_message_id,integration_id,id ]
+  [ "$(sql "SELECT GROUP_CONCAT(column_name ORDER BY seq_in_index) FROM information_schema.statistics WHERE table_schema=DATABASE() AND table_name='gateway_job' AND index_name='gateway_job_retention_technical'")" = integration_id,conversation_binding_id,gateway_execution_finished_at,id ]
+  [ "$(sql "SELECT GROUP_CONCAT(column_name ORDER BY seq_in_index) FROM information_schema.statistics WHERE table_schema=DATABASE() AND table_name='slack_outgoing_message' AND index_name='slack_outgoing_message_retention'")" = job_id,id ]
 }
 assert_leaf_cascades() {
   [ "$(sql "SELECT delete_rule FROM information_schema.referential_constraints WHERE constraint_schema=DATABASE() AND table_name='slack_outgoing_message' AND referenced_table_name='gateway_job'")" = CASCADE ]
@@ -63,7 +69,7 @@ auto_increment_values() {
 }
 
 load_schema
-[ "$(sql 'SELECT get_schema_version()')" = 1 ]
+[ "$(sql 'SELECT get_schema_version()')" = 2 ]
 assert_runtime_indexes
 assert_leaf_cascades
 assert_session_value
@@ -136,13 +142,13 @@ sql "INSERT INTO backend_user_session(integration_id,slack_user_id,slack_user_di
 sql "INSERT INTO backend_login_attempt(backend_user_session_id,job_id,session_revision,login_ticket_hash,oauth_state_hash,browser_binding_hash,login_state,expires_at,created_at,updated_at) VALUES (1,1,2,REPEAT('a',64),REPEAT('b',64),REPEAT('c',64),'failed','1970-01-01 00:10:00.001','1970-01-01 00:00:00.001','1970-01-01 00:00:00.001')"
 sql "INSERT INTO slack_delivery_resolution(outgoing_message_id,resolution_action,duplicate_delivery_risk_accepted,created_at) VALUES (1,'retry',1,'1970-01-01 00:00:00.001')"
 
-# Canonical version 1 is already complete. Reapplication must preserve its rows,
+# Canonical version 2 is already complete. Reapplication must preserve its rows,
 # explicit IDs, counters and indexes without running historical repair steps.
 [ "$(docker inspect --format '{{ index .Config.Labels "com.viant.slack-ai-gateway.e2e" }}' "$container")" = schema-test ]
 before_reapply=$(business_checksum)
 before_auto_increment=$(auto_increment_values)
 load_schema
-[ "$(sql 'SELECT get_schema_version()')" = 1 ]
+[ "$(sql 'SELECT get_schema_version()')" = 2 ]
 assert_runtime_indexes
 assert_leaf_cascades
 assert_session_value
@@ -153,12 +159,22 @@ assert_job_kind
 [ "$(sql "SELECT id=1 AND slack_message_text=REPEAT('😀',12000) FROM slack_outgoing_message WHERE job_id=1 AND slack_message_index=0")" = 1 ]
 [ "$(sql "SELECT id=1 AND backend_principal_id='principal' AND session_value='synthetic-native-session' AND session_revision=3 AND session_state='ready' AND slack_user_display_name='Fixture User' FROM backend_user_session WHERE slack_user_id='U'")" = 1 ]
 
+# Reconstruct only the additive version-one difference in this owned fixture.
+# Upgrading restores retention columns/indexes while preserving application data.
+sql 'ALTER TABLE conversation_binding DROP INDEX conversation_binding_retention, DROP INDEX conversation_binding_retention_resume, DROP COLUMN retention_delete_started_at, DROP COLUMN retention_deleted_at; ALTER TABLE gateway_job DROP INDEX gateway_job_retention_thread, DROP INDEX gateway_job_retention_binding, DROP INDEX gateway_job_retention_technical; ALTER TABLE slack_outgoing_message DROP INDEX slack_outgoing_message_retention; CALL set_schema_version(1)'
+load_schema
+[ "$(sql 'SELECT get_schema_version()')" = 2 ]
+assert_runtime_indexes
+[ "$(business_checksum)" = "$before_reapply" ]
+[ "$(auto_increment_values)" = "$before_auto_increment" ]
+[ "$(sql "SELECT COUNT(*) FROM conversation_binding WHERE retention_delete_started_at IS NOT NULL OR retention_deleted_at IS NOT NULL")" = 0 ]
+
 # A compatible unversioned layout is adopted through the native baseline path;
 # its business rows are retained, including credentials and delivery audit.
 sql 'DELETE FROM schema_version'
 [ "$(sql 'SELECT get_schema_version()')" = 0 ]
 load_schema
-[ "$(sql 'SELECT get_schema_version()')" = 1 ]
+[ "$(sql 'SELECT get_schema_version()')" = 2 ]
 assert_runtime_indexes
 assert_leaf_cascades
 assert_session_value
@@ -167,17 +183,17 @@ assert_job_kind
 [ "$(auto_increment_values)" = "$before_auto_increment" ]
 
 # This script cannot downgrade a future schema or alter its business rows.
-sql 'CALL set_schema_version(2)'
+sql 'CALL set_schema_version(3)'
 if load_schema >/dev/null 2>&1; then
   echo 'Expected newer schema version rejection' >&2
   exit 1
 fi
-[ "$(sql 'SELECT get_schema_version()')" = 2 ]
+[ "$(sql 'SELECT get_schema_version()')" = 3 ]
 assert_runtime_indexes
 assert_leaf_cascades
 [ "$(business_checksum)" = "$before_reapply" ]
 [ "$(auto_increment_values)" = "$before_auto_increment" ]
-sql 'CALL set_schema_version(1)'
+sql 'CALL set_schema_version(2)'
 
 # A malformed unversioned table is rejected before creating business tables or
 # recording version 1. Existing data and the empty version table are retained.

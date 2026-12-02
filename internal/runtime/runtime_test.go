@@ -444,6 +444,12 @@ type brokenStore struct {
 	recoverErr bool
 }
 
+func (s brokenStore) InThread(ctx context.Context, fn func(gateway.Store) error) error {
+	return s.nativeRuntimeStore.InThread(ctx, func(local gateway.Store) error {
+		return fn(brokenStore{nativeRuntimeStore: nativeRuntimeStore{Store: local.(storage.Store)}, recoverErr: s.recoverErr})
+	})
+}
+
 func (s brokenStore) ForThread(key gateway.PhysicalThreadKey) gateway.Store {
 	return brokenStore{nativeRuntimeStore: nativeRuntimeStore{Store: gateway.ForThread(s.Store, key).(storage.Store)}, recoverErr: s.recoverErr}
 }

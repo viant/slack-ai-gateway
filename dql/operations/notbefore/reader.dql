@@ -12,5 +12,5 @@
 #define($_ = $WorkspaceID<string>(query/workspaceId).Optional())
 #define($_ = $Data<[]*Cooldown>(output/view))
 
-SELECT cooldown.*, type(cooldown,'Cooldown')
+SELECT cooldown.*, type(cooldown,'Cooldown'), CAST(cooldown.not_before AS *time.Time)
 FROM (${embed:sql/cooldown.sql}) cooldown

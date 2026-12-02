@@ -12,6 +12,15 @@ integrations:
   - name: steward
     display_name: Viant Steward
     transport: socket
+    # Each integration opts in independently. Historical assignments share its name.
+    retention:
+      enabled: false
+      content_days: 7
+      inactive_thread_days: 60
+      interval_sec: 3600
+      batch_size: 100
+      batch_pause_ms: 100
+      max_run_sec: 30
     slack:
       app_id: A_STEWARD
       workspace_id: T_EXAMPLE
@@ -51,6 +60,9 @@ integrations:
   - name: support
     display_name: Support Assistant
     transport: socket
+    # Independent choice; setting this to true does not enable Steward retention.
+    retention:
+      enabled: false
     slack:
       app_id: A_SUPPORT
       workspace_id: T_EXAMPLE

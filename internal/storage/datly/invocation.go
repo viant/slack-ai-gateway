@@ -68,7 +68,7 @@ func (s *Store) finishWorkflowAttempt(operation string, a workflowAttempt, attem
 	if a.err == nil {
 		return a.value, a.outcome, nil
 	}
-	if a.outcome.State() == handler.TransactionRolledBack && (errors.Is(a.err, gateway.ErrConflict) || errors.Is(a.err, gateway.ErrBackendUnavailable) || errors.Is(a.err, gateway.ErrDenied)) {
+	if a.outcome.State() == handler.TransactionRolledBack && (errors.Is(a.err, gateway.ErrConflict) || errors.Is(a.err, gateway.ErrBackendUnavailable) || errors.Is(a.err, gateway.ErrDenied) || errors.Is(a.err, gateway.ErrThreadRetiring)) {
 		return a.value, a.outcome, a.err
 	}
 	observed := a.completions != 0

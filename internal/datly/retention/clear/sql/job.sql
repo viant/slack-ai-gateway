@@ -1,0 +1,1 @@
+$dml.Execute("UPDATE gateway_job SET prompt_text=NULL,gateway_execution_result_text=NULL,content_purged_at=? WHERE id=?", $Input.At, $Input.JobID)
