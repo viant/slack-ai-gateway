@@ -23,6 +23,9 @@
 #define($_ = $Data<[]*Record>(output/view))
 
 SELECT records.*, type(records,'Record'), CAST(records.job_id AS int), CAST(records.binding_id AS int), CAST(records.recorded_at AS *time.Time),
+ optional(records.id), optional(records.integration_id), optional(records.integration_name),
+ optional(records.slack_app_id), optional(records.slack_workspace_id),
+ optional(records.slack_channel_id), optional(records.slack_thread_root_message_id), optional(records.state),
  set_limit(records,0)
 FROM (
 ${embed:sql/records.sql}

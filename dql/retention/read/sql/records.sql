@@ -31,7 +31,19 @@ LIMIT $Limit
 #elseif($Mode == "content")
 SELECT j.id,j.integration_id,i.name AS integration_name,i.slack_app_id,i.slack_workspace_id,j.slack_channel_id,j.slack_thread_root_message_id,j.gateway_execution_finished_at AS recorded_at,b.retention_delete_started_at AS started_at,b.retention_deleted_at AS deleted_at,COALESCE(j.conversation_binding_id,0) AS binding_id,(j.id+0) AS job_id,j.gateway_execution_state AS state
 FROM gateway_job j JOIN integration i ON i.id=j.integration_id LEFT JOIN conversation_binding b ON b.id=j.conversation_binding_id
-WHERE ($JobID=0 OR j.id=$JobID) AND i.name=$Name AND j.content_purged_at IS NULL AND j.gateway_execution_state IN ('completed','rejected') AND j.gateway_execution_finished_at<$Cutoff AND (j.gateway_execution_finished_at>$AfterAt OR (j.gateway_execution_finished_at=$AfterAt AND j.id>$AfterID)) AND j.slack_progress_state NOT IN ('ready','sending','delivery_unknown') AND NOT EXISTS (SELECT 1 FROM slack_outgoing_message o WHERE o.job_id=j.id AND (o.slack_delivery_state NOT IN ('delivered','failed') OR o.updated_at>=$Cutoff)) AND (b.id IS NULL OR b.gateway_binding_state<>'needs_review') AND NOT EXISTS (SELECT 1 FROM slack_agent_session_publication p WHERE j.id IN (p.latest_status_job_id,p.status_source_job_id) AND (p.slack_publication_state IN ('ready','sending') OR (p.slack_publication_state='settled' AND p.slack_publication_revision>p.slack_publication_sent_revision)))
+WHERE ($JobID=0 OR j.id=$JobID) AND i.name=$Name AND j.content_purged_at IS NULL AND j.gateway_execution_state IN ('completed','rejected') AND j.gateway_execution_finished_at<$Cutoff AND (j.gateway_execution_finished_at>$AfterAt OR (j.gateway_execution_finished_at=$AfterAt AND j.id>$AfterID)) AND j.slack_progress_state NOT IN ('ready','sending','delivery_unknown') AND NOT EXISTS (SELECT 1 FROM slack_outgoing_message o WHERE o.job_id=j.id AND (o.slack_delivery_state NOT IN ('delivered','failed') OR o.updated_at>=$Cutoff)) AND (b.id IS NULL OR b.gateway_binding_state<>'needs_review') AND NOT EXISTS (
+ SELECT 1 FROM slack_agent_session_publication p
+ WHERE p.latest_status_job_id=j.id
+ AND (p.slack_publication_state IN ('ready','sending')
+      OR (p.slack_publication_state='settled'
+          AND p.slack_publication_revision>p.slack_publication_sent_revision))
+) AND NOT EXISTS (
+ SELECT 1 FROM slack_agent_session_publication p
+ WHERE p.status_source_job_id=j.id
+ AND (p.slack_publication_state IN ('ready','sending')
+      OR (p.slack_publication_state='settled'
+          AND p.slack_publication_revision>p.slack_publication_sent_revision))
+)
 ORDER BY j.gateway_execution_finished_at,j.id
 LIMIT $Limit
 #elseif($Mode == "technical")

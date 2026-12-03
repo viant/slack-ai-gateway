@@ -8,7 +8,7 @@ import (
 
 // Record is generated canonical view metadata for reader.
 type Record struct {
-	Id                       *int       `json:"id" sqlx:"id,primaryKey=true"`
+	Id                       *int       `json:"id" sqlx:"id,required=true,primaryKey=true,autoincrement=true"`
 	IntegrationId            *int       `json:"integrationId" sqlx:"integration_id,refTable=integration,refColumn=id,required=true"`
 	IntegrationName          *string    `json:"integrationName" sqlx:"integration_name"`
 	SlackAppId               *string    `json:"slackAppId" sqlx:"slack_app_id"`
