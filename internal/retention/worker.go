@@ -14,27 +14,51 @@ import (
 )
 
 type budget struct {
-	reset     time.Time
-	notBefore time.Time
-	used      time.Duration
+	reset      time.Time
+	notBefore  time.Time
+	used       time.Duration
+	rows       int
+	storeCalls int
 }
 
+// Exhausting a shared portion yields to the scheduler without finishing the
+// candidate or treating the yield as a storage failure.
+var errPortionYield = errors.New("retention portion exhausted")
+
 type lane struct {
-	policy   gateway.RetentionPolicy
-	kind     gateway.RetentionKind
-	next     time.Time
-	budget   *budget
-	after    gateway.RetentionCursor
-	cutoff   time.Time
-	page     []gateway.RetentionCandidate
-	more     bool
-	current  *gateway.RetentionCandidate
-	retired  bool
-	removed  bool
-	single   bool
-	failures uint
-	rows     int
-	batches  int
+	policy     gateway.RetentionPolicy
+	kind       gateway.RetentionKind
+	next       time.Time
+	budget     *budget
+	after      gateway.RetentionCursor
+	cutoff     time.Time
+	page       []gateway.RetentionCandidate
+	more       bool
+	current    *gateway.RetentionCandidate
+	retired    bool
+	removed    bool
+	single     bool
+	failures   uint
+	rows       int
+	storeCalls int
+}
+
+func (l *lane) canCall(ctx context.Context) bool {
+	if ctx.Err() != nil || l.budget.rows >= l.policy.BatchSize || l.budget.storeCalls >= l.policy.BatchSize {
+		return false
+	}
+	// A deadline may pass before its cancellation goroutine gets to run.
+	deadline, ok := ctx.Deadline()
+	return !ok || time.Now().Before(deadline)
+}
+
+func (l *lane) reserveCall(ctx context.Context) bool {
+	if !l.canCall(ctx) {
+		return false
+	}
+	l.budget.storeCalls++
+	l.storeCalls++
+	return true
 }
 
 type Worker struct {
@@ -163,6 +187,7 @@ func (w *Worker) Run(ctx context.Context) error {
 	if err := w.Prepare(ctx); err != nil {
 		return err
 	}
+	defer w.flushBatches("stopped")
 	for w.HasWork() {
 		if ctx.Err() != nil {
 			return nil
@@ -189,6 +214,7 @@ func (w *Worker) Run(ctx context.Context) error {
 			}
 		}
 		if chosen == -1 {
+			w.flushBatches("idle")
 			timer := time.NewTimer(time.Until(wake))
 			select {
 			case <-ctx.Done():
@@ -201,28 +227,30 @@ func (w *Worker) Run(ctx context.Context) error {
 		w.cursor = (chosen + 1) % len(w.lanes)
 		l := w.lanes[chosen]
 		if l.budget.reset.IsZero() || !now.Before(l.budget.reset) {
+			w.finishBatch(l, "interval", false)
 			l.budget.reset = now.Add(l.policy.Interval)
 			l.budget.used = 0
 		}
 		remaining := l.policy.MaxRun - l.budget.used
 		if remaining <= 0 {
+			w.finishBatch(l, "budget", false)
 			w.summary(l, "budget", nil)
 			l.next = l.budget.reset
 			continue
 		}
 		attempt, cancel := context.WithTimeout(ctx, remaining)
 		started := time.Now()
+		callsBefore := l.storeCalls
 		result, exhausted, err := w.step(attempt, l)
 		cancel()
 		l.budget.used += time.Since(started)
+		l.rows += result.Rows
 		if ctx.Err() != nil {
 			return nil
 		}
-		l.rows += result.Rows
-		l.batches++
-		l.budget.notBefore = time.Now().Add(l.policy.BatchPause)
-		l.budget.used += l.policy.BatchPause
-		if err != nil {
+		yielded := err == errPortionYield
+		if err != nil && !yielded {
+			w.finishBatch(l, "retry", true)
 			l.failures++
 			delay := 30 * time.Second
 			for n := uint(1); n < l.failures && delay < 5*time.Minute; n++ {
@@ -232,7 +260,12 @@ func (w *Worker) Run(ctx context.Context) error {
 			w.summary(l, "retry", err)
 			continue
 		}
-		l.failures = 0
+		if l.budget.rows == l.policy.BatchSize || l.budget.storeCalls == l.policy.BatchSize {
+			w.finishBatch(l, "limit", true)
+		}
+		if !yielded && l.storeCalls != callsBefore {
+			l.failures = 0
+		}
 		if exhausted {
 			w.summary(l, "settled", nil)
 			if l.single || l.kind == gateway.RetentionResume {
@@ -241,7 +274,7 @@ func (w *Worker) Run(ctx context.Context) error {
 				l.next = time.Now().Add(l.policy.Interval)
 			}
 		} else {
-			l.next = time.Now().Add(l.policy.BatchPause)
+			l.next = time.Now()
 		}
 	}
 	return nil
@@ -256,6 +289,9 @@ func (w *Worker) step(ctx context.Context, l *lane) (gateway.RetentionResult, bo
 					age = l.policy.ContentRetention
 				}
 				l.cutoff = time.Now().Add(-age)
+			}
+			if !l.reserveCall(ctx) {
+				return gateway.RetentionResult{}, false, errPortionYield
 			}
 			page, err := w.native.RetentionCandidates(ctx, gateway.RetentionScan{Kind: l.kind, Name: l.policy.Name, Cutoff: l.cutoff, After: l.after, Limit: l.policy.BatchSize})
 			if err != nil {
@@ -280,6 +316,9 @@ func (w *Worker) step(ctx context.Context, l *lane) (gateway.RetentionResult, bo
 	c := l.current
 	result := gateway.RetentionResult{}
 	if c.Kind == gateway.RetentionConversation {
+		if !l.reserveCall(ctx) {
+			return result, false, errPortionYield
+		}
 		claimed, err := w.native.BeginRetention(ctx, *c, w.policies, time.Now())
 		if err != nil {
 			return result, false, err
@@ -288,10 +327,11 @@ func (w *Worker) step(ctx context.Context, l *lane) (gateway.RetentionResult, bo
 			return w.finishedCandidate(l, result)
 		}
 		result.Rows++
+		l.budget.rows++
 		c.Kind = gateway.RetentionResume
-		if result.Rows == l.policy.BatchSize {
-			return result, false, nil
-		}
+	}
+	if !l.canCall(ctx) {
+		return result, false, errPortionYield
 	}
 	if c.Kind == gateway.RetentionResume && !l.retired {
 		if lifetime, ok := w.contextStore(*c).(gateway.ThreadContextLifetime); ok {
@@ -307,14 +347,19 @@ func (w *Worker) step(ctx context.Context, l *lane) (gateway.RetentionResult, bo
 		}
 		l.retired = true
 	}
-	r, err := w.native.RetentionStep(ctx, *c, l.policy.BatchSize-result.Rows, time.Now())
+	if !l.reserveCall(ctx) {
+		return result, false, errPortionYield
+	}
+	limit := l.policy.BatchSize - l.budget.rows
+	r, err := w.native.RetentionStep(ctx, *c, limit, time.Now())
+	if r.Rows > limit || r.Rows < 0 {
+		return result, false, fmt.Errorf("retention storage exceeded the row budget")
+	}
 	result.Rows += r.Rows
+	l.budget.rows += r.Rows
 	result.Done = r.Done
 	if err != nil {
 		return result, false, err
-	}
-	if result.Rows > l.policy.BatchSize || result.Rows < 0 {
-		return result, false, fmt.Errorf("retention storage exceeded the row budget")
 	}
 	if r.Done {
 		return w.finishedCandidate(l, result)
@@ -367,7 +412,7 @@ func (w *Worker) scheduleCandidate(parent *lane, c gateway.RetentionCandidate) {
 	}
 	copy := c
 	next := &lane{policy: parent.policy, kind: c.Kind, budget: parent.budget,
-		current: &copy, single: true, next: time.Now().Add(parent.policy.BatchPause)}
+		current: &copy, single: true, next: time.Now()}
 	if free == -1 {
 		w.lanes = append(w.lanes, next)
 	} else {
@@ -377,12 +422,38 @@ func (w *Worker) scheduleCandidate(parent *lane, c gateway.RetentionCandidate) {
 
 func (w *Worker) summary(l *lane, state string, err error) {
 	attrs := []any{"integration_name", l.policy.Name, "kind", l.kind, "state", state,
-		"rows", l.rows, "batches", l.batches, "work_ms", l.budget.used.Milliseconds()}
+		"rows", l.rows, "store_calls", l.storeCalls, "work_ms", l.budget.used.Milliseconds()}
 	if err != nil {
 		// Storage errors may retain native diagnostics. Never log their text.
 		w.log.Warn("retention", append(attrs, "reason", "storage_or_local_drain_unavailable")...)
-	} else if l.rows != 0 || l.batches != 0 {
+	} else if l.rows != 0 || l.storeCalls != 0 {
 		w.log.Info("retention", attrs...)
 	}
-	l.rows, l.batches = 0, 0
+	l.rows, l.storeCalls = 0, 0
+}
+
+// finishBatch closes one aggregate portion, possibly spanning several native
+// transactions and kinds. Empty scheduler-only steps never create a batch.
+func (w *Worker) finishBatch(l *lane, state string, pause bool) {
+	b := l.budget
+	if b.rows == 0 && b.storeCalls == 0 && !pause {
+		return
+	}
+	var delay time.Duration
+	if pause {
+		delay = l.policy.BatchPause
+		b.notBefore = time.Now().Add(delay)
+		b.used += delay
+	}
+	w.log.Info("retention_batch", "integration_name", l.policy.Name, "state", state,
+		"rows", b.rows, "store_calls", b.storeCalls, "pause_ms", delay.Milliseconds(),
+		"work_ms", b.used.Milliseconds())
+	b.rows, b.storeCalls = 0, 0
+}
+
+func (w *Worker) flushBatches(state string) {
+	for _, l := range w.lanes {
+		// Lanes share their integration budget; the first flush clears it.
+		w.finishBatch(l, state, false)
+	}
 }

@@ -13,6 +13,12 @@ not deliver an `app_mention` event. Inviting it from that mention can deliver th
 original message after the invite. See the official
 [app mention contract](https://docs.slack.dev/reference/events/app_mention/).
 
+Access rules authorize supported incoming messages; they do not enable additional
+message types. DM `thread_broadcast` events are intentionally ignored, including
+for permitted users with working backend access. Enabling DM, adding an author
+to an allowlist or selecting another authentication mode does not change this
+rule. See [broadcast replies](direct-messages.md#broadcast-replies).
+
 ## Configuration contract
 
 Runtime connections use the `storage` plus `integrations[]` format; optional root

@@ -111,6 +111,37 @@ A reply in an untracked thread can establish a new binding from that prompt,
 without importing earlier Slack messages. The gateway does not import preexisting
 Slack history or expose an unrelated backend conversation.
 
+### Broadcast replies
+
+The gateway deliberately ignores DM events with `subtype: thread_broadcast`.
+Slack uses this subtype when a reply is also shown in the DM's main view through
+"Also send as direct message". Slack labels the resulting reply "Also sent as
+direct message". See the official
+[thread broadcast contract](https://docs.slack.dev/reference/events/message/thread_broadcast/).
+
+| Message | Gateway behavior |
+| --- | --- |
+| Ordinary new top-level DM | Starts a separate backend conversation |
+| Ordinary reply in a known thread, with "Also send as direct message" unchecked | Continues the saved conversation |
+| DM event with `subtype: thread_broadcast` | Ignored before job admission |
+
+This is an intentional message-selection policy. An ignored event creates no
+`gateway_job`, sends no backend prompt, and produces no progress message, sign-in
+invitation or rejection notice. It does not close the existing conversation.
+Neither the access policy nor the backend authentication mode enables broadcast
+handling; there is no YAML switch for it.
+
+Appearing in the main DM does not itself create another Slack thread: the reply
+retains the original `thread_ts`. Ignoring it is the gateway's selection rule,
+rather than a requirement to route it to a new backend conversation.
+
+To submit the question, send a new ordinary reply in the same thread with
+"Also send as direct message" unchecked. Changing the checkbox afterward does
+not resubmit the ignored message, and editing it is also ignored. See
+[ignored-message diagnostics](operations.md#broadcast-replies-with-no-agent-response).
+
+### Authorization and lifecycle
+
 The adapter verifies native DM metadata and that the peer matches the original
 message author. It rejects group messages, unsupported metadata, bots, edits and
 deletions. Execution, resumed observation, progress and final delivery use the

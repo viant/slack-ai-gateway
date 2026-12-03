@@ -248,6 +248,33 @@ the acknowledgement. The admission timer also excludes residence in the SDK's
 event buffer. Investigate bursts and transport write errors separately from the
 time spent in the admission handler; increasing its timeout can delay later events.
 
+### Broadcast replies with no agent response
+
+If a DM reply shows "Also sent as direct message", check whether its Slack
+metadata contains `subtype: thread_broadcast`. The gateway intentionally ignores
+DM events carrying this subtype before admission. For that event it creates no
+`gateway_job`, sends no backend prompt and publishes no progress, login link or
+rejection notice. It follows the normal ACK path, so a Slack retry is not a way
+to submit the question. Ignoring the event leaves existing conversation state
+unchanged.
+
+The current source logs `slack_ignored` with `reason=unsupported_message` for a
+DM broadcast. That reason is also used for bot messages, edits and other
+unsupported subtypes; it does not identify a broadcast on its own. The ignored
+record does not include the event ID, message ID or subtype. Correlate the Slack
+UI or message metadata rather than treating every such log as a broadcast.
+
+Resend the question as a new ordinary reply in the same thread with "Also send
+as direct message" unchecked. Editing the ignored message does not submit it.
+No credential, access-list, schema or backend change enables this event type.
+The reply's existing `thread_ts` still identifies its original thread, even when
+Slack also displays it in the main DM; the display location does not require a
+new backend conversation. See [the DM policy](direct-messages.md#broadcast-replies).
+
+Channel intake uses `app_mention`. A channel `message` broadcast event is ignored
+earlier as `unsupported_event`; this does not describe a separate `app_mention`
+callback Slack may deliver. Ordinary channel prompts still require a bot mention.
+
 ## Slack credential diagnostics
 
 Slack startup failures use `integration_unavailable`; a stopped running
@@ -526,9 +553,9 @@ changes require restart.
 | `content_days` | Minimum age of both local completion and terminal outgoing-message updates before redundant bodies become eligible |
 | `inactive_thread_days` | Minimum inactivity of the whole physical Slack thread before full context removal |
 | `interval_sec` | Delay between scheduled cleanup passes for this integration |
-| `batch_size` | Maximum application rows changed in one bounded mutation batch |
-| `batch_pause_ms` | Pause between batches so cleanup yields to foreground work |
-| `max_run_sec` | Work budget per integration's pass; unfinished cleanup resumes in later passes |
+| `batch_size` | Maximum application rows changed across an aggregate portion, or storage calls in that portion, whichever limit is reached first |
+| `batch_pause_ms` | Shared integration pause after a full portion or a failed attempt so cleanup yields to foreground work |
+| `max_run_sec` | Budget of operation time plus charged batch pauses per integration's pass; unfinished cleanup resumes in later passes |
 
 One process-wide worker schedules the enabled integrations, sharing batches in
 round-robin order rather than completing one integration's backlog first. It uses
@@ -538,6 +565,33 @@ integration `name`, including its historical numeric assignments. Renaming an
 integration does not transfer that permission. Removing a name from configuration
 prevents new cleanup for it. Full-thread eligibility accounts for all affected
 owners and assignment history, not only the most recent binding.
+
+Small jobs share a portion without sharing a transaction. For example, with
+`batch_size: 50`, 25 jobs that each clear one outgoing-message body and their
+job content account for 50 changed rows, followed by one pause. Large jobs and
+threads remain split into bounded operations using the portion's remaining row
+allowance. Selecting an already-read candidate in memory does not cause a pause.
+The independent storage-call limit also bounds portions that find no eligible
+rows. Calls to candidate discovery, beginning a purge and performing a cleanup
+step count toward that limit, including empty or failed calls. One such call may
+execute several SQL statements; `batch_size` is not a SQL-statement limit.
+
+Portion limits, pauses and the time budget are shared by all cleanup kinds and
+candidates for the same logical integration. Reaching either portion limit
+causes one pause, counted once against the time budget. An incomplete portion
+does not require an extra pause before an idle wait. Storage or local-drain
+failures also trigger the shared pause and retain the candidate's existing
+30-second to 5-minute retry backoff. Other candidates and integrations can
+continue. Startup discovery of interrupted purges is unchanged and precedes the
+scheduled passes.
+
+`retention` diagnostics describe an individual candidate or discovery lane:
+`rows` counts changed application rows, `store_calls` counts native retention
+storage calls, and `work_ms` is the shared integration budget consumed so far.
+`retention_batch` summarizes an aggregate portion with `rows`, `store_calls`,
+`pause_ms` and `work_ms`. Its `state` explains the boundary: `limit`, `retry`,
+`budget`, `interval`, `idle` or `stopped`. Memory-only scheduling is not reported
+as a mutation batch. These diagnostics contain no prompt or response bodies.
 
 The worker performs two independent operations:
 

@@ -74,9 +74,11 @@ steps. Compatible unversioned gateway tables are retained through native
 Applying the current script to a canonical version-1 database performs the
 additive `1 -> 2` transition and preserves its rows. Reapplying at version 2 skips
 the completed business-table DDL; it does not repair arbitrary schema drift.
-Recognizably incompatible unversioned definitions and newer installed versions
-are rejected. Each future MySQL change adds one exact-version transition and
-records the next version only after its changes succeed.
+Recognizably incompatible unversioned definitions are rejected. The script
+applies only exact known transitions; unrecognized installed versions leave
+business tables and version metadata unchanged. Each future MySQL change adds
+one exact-version transition and records the next version only after its changes
+succeed.
 
 ## Upgrade an existing database for retention
 
@@ -269,3 +271,39 @@ The gateway runtime uses its configured DSN and optional Scy credential resource
 Ordinary `go test ./...` skips live MySQL tests unless
 `SLACK_AI_GATEWAY_MYSQL_TEST_DSN` is set. Details and test-user requirements are in
 the [Datly workflow instructions](../e2e/datly/README.md).
+
+## Audit retention indexes
+
+The opt-in MySQL retention audit compares both retention child indexes, each
+index removed separately, and both removed. It creates a fresh test database for
+each trial on the server selected by `SLACK_AI_GATEWAY_MYSQL_TEST_DSN`; use an
+isolated disposable MySQL 8.0 server with administrative test credentials.
+Provisioning, seeding and assertions are excluded from operation latency.
+
+```sh
+SLACK_AI_GATEWAY_RETENTION_LOAD=1 go test ./internal/storage/datly \
+  -run '^TestRetentionMySQLIndex(Audit|ReviewAudit)$' \
+  -count=1 -timeout=12h -v
+```
+
+The large audit uses 100,000 jobs and 250,000 outgoing parts, additional extreme
+threads, repeated native operations, captured SQL and `EXPLAIN ANALYZE`. It can
+take several hours. Run it without competing database loads. Structured
+`mysql_retention_index_audit` records contain dataset fingerprints, operation
+timings, SQL counters, plans and InnoDB index-page estimates. Native operation
+deadlines remain in force; a failed baseline or unstable comparison does not
+justify removing an index.
+
+Run the independent correctness companions separately:
+
+```sh
+SLACK_AI_GATEWAY_RETENTION_LOAD=1 go test ./internal/storage/datly \
+  -run '^TestRetentionMySQLIndex(Contract|ExtremeContract|Worker)$' \
+  -count=1 -timeout=1h -v
+```
+
+They check continuation, recovery, foreign keys, complete extreme cleanup,
+observed transaction row limits and foreground work during paced cleanup.
+Passing these checks does not replace the timing acceptance criteria. These are
+development experiments, not machine-speed assertions in the normal test suite
+or a production load test.

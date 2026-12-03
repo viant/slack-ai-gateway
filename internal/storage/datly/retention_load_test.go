@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -20,6 +21,8 @@ import (
 
 	"github.com/viant/datly/bootstrap/connector"
 	"github.com/viant/slack-ai-gateway/internal/gateway"
+	"github.com/viant/slack-ai-gateway/internal/retention"
+	"github.com/viant/slack-ai-gateway/internal/storage"
 	store "github.com/viant/slack-ai-gateway/internal/storage/datly"
 	sqlitestore "github.com/viant/slack-ai-gateway/internal/storage/sqlite"
 	"github.com/viant/slack-ai-gateway/internal/storetest"
@@ -158,10 +161,314 @@ func TestRetentionLoad(t *testing.T) {
 	}
 }
 
+// Unlike TestRetentionLoad, this probe includes the production scheduler. A
+// short test-only initial interval avoids waiting three minutes; it still
+// exceeds MaxRun so that the first window cannot reset its budget midway.
+func TestRetentionWorkerLoad(t *testing.T) {
+	if os.Getenv("SLACK_AI_GATEWAY_RETENTION_LOAD") != "1" {
+		t.Skip("set SLACK_AI_GATEWAY_RETENTION_LOAD=1 for the isolated retention worker probe")
+	}
+	for _, kind := range []gateway.RetentionKind{gateway.RetentionContent, gateway.RetentionConversation} {
+		t.Run(string(kind), func(t *testing.T) {
+			backend := newRetentionFixture(t, "sqlite")
+			root, db, probe, integrationID := retentionLoadOpen(t)
+			root.StartThreadOwnership()
+			scoped := root.Scope(integrationID)
+			_, err := retentionLoadPrompt(t.Context(), scoped, backend.worker, storetest.Message("worker-warmup", "worker-warmup", "alice"))
+			storetest.Must(t, err)
+			before, err := retentionLoadForeground(t.Context(), scoped, backend.worker, "worker-baseline", probe)
+			storetest.Must(t, err)
+			jobs, parts := 100, 1
+			age := 14 * 24 * time.Hour
+			if kind == gateway.RetentionConversation {
+				jobs, parts, age = 1, 5_000, 90*24*time.Hour
+			}
+			retentionWorkerLoadPopulate(t, db, integrationID, jobs, parts, time.Now().UTC().Add(-age).Truncate(time.Millisecond), kind)
+			p := gateway.DefaultRetentionPolicy("retention-load")
+			p.Enabled, p.Interval, p.MaxRun, p.BatchSize, p.BatchPause = true, 30*time.Second, 5*time.Second, 50, 100*time.Millisecond
+			observer := &retentionWorkerLoadObserver{}
+			handler := &retentionWorkerLoadHandler{done: make(chan struct{}), targetRows: 0, observer: observer, maxRunMS: p.MaxRun.Milliseconds()}
+			if kind == gateway.RetentionContent {
+				handler.targetRows = int64(jobs * (parts + 1))
+			}
+			maintenance := retention.New(&retentionWorkerLoadStore{Store: root, observer: observer}, []gateway.RetentionPolicy{p}, slog.New(handler))
+			ctx, cancel := context.WithCancel(context.WithValue(t.Context(), retentionLoadLane{}, "worker-maintenance"))
+			defer cancel()
+			preparedAt := time.Now()
+			storetest.Must(t, maintenance.Prepare(ctx))
+			start := probe.snapshot("worker-maintenance")
+			started := make(chan struct{}, 1)
+			probe.mu.Lock()
+			probe.started = started
+			probe.mu.Unlock()
+			type finished struct {
+				err error
+				at  time.Time
+			}
+			completed := make(chan finished, 1)
+			go func() { err := maintenance.Run(ctx); completed <- finished{err, time.Now()} }()
+			go func() {
+				select {
+				case <-handler.done:
+					cancel()
+				case <-time.After(p.Interval + p.MaxRun + 10*time.Second):
+					cancel()
+				case <-ctx.Done():
+				}
+			}()
+			select {
+			case <-started:
+			case done := <-completed:
+				t.Fatalf("worker stopped before maintenance: %v", done.err)
+			case <-time.After(p.Interval + p.MaxRun + 9*time.Second):
+				t.Fatal("worker did not start maintenance")
+			}
+			during, err := retentionLoadForeground(t.Context(), scoped, backend.worker, "worker-foreground", probe)
+			storetest.Must(t, err)
+			done := <-completed
+			storetest.Must(t, done.err)
+			stats := probe.snapshot("worker-maintenance").minus(start)
+			if stats.MaxTransactionRows > int64(p.BatchSize) {
+				t.Fatalf("native transaction changed %d rows, limit=%d", stats.MaxTransactionRows, p.BatchSize)
+			}
+			if during.SQL != before.SQL {
+				t.Errorf("foreground SQL changed under worker: before=%d during=%d", before.SQL, during.SQL)
+			}
+			var remaining, purged, remainingParts int
+			storetest.Must(t, db.QueryRow("SELECT COUNT(*),COALESCE(SUM(content_purged_at IS NOT NULL),0) FROM gateway_job WHERE slack_event_id LIKE 'retention-worker-%'").Scan(&remaining, &purged))
+			storetest.Must(t, db.QueryRow("SELECT COUNT(*) FROM slack_outgoing_message o JOIN gateway_job j ON j.id=o.job_id WHERE j.slack_event_id LIKE 'retention-worker-%' AND (?='conversation' OR o.slack_message_text IS NOT NULL)", kind).Scan(&remainingParts))
+			var incompleteContent int
+			storetest.Must(t, db.QueryRow("SELECT COUNT(*) FROM gateway_job j WHERE j.slack_event_id LIKE 'retention-worker-%' AND j.content_purged_at IS NOT NULL AND (j.prompt_text IS NOT NULL OR j.gateway_execution_result_text IS NOT NULL OR EXISTS (SELECT 1 FROM slack_outgoing_message o WHERE o.job_id=j.id AND o.slack_message_text IS NOT NULL))").Scan(&incompleteContent))
+			if incompleteContent != 0 {
+				t.Fatalf("worker left %d inconsistent content markers", incompleteContent)
+			}
+			handler.mu.Lock()
+			stopReason, warnings, unexpectedWarnings := handler.reason, handler.warnings, handler.unexpectedWarnings
+			events := append([]map[string]any(nil), handler.events...)
+			handler.mu.Unlock()
+			if stopReason == "" {
+				t.Error("worker did not finish its first window before the watchdog")
+			}
+			sqlErrors := probe.sqlErrors()
+			nativeFailures := observer.snapshot()
+			expectedBudgetFailures := 0
+			for _, failure := range nativeFailures {
+				if stopReason == "budget" && failure.ExpiredContextCancellation {
+					expectedBudgetFailures++
+				} else {
+					t.Errorf("unexpected native maintenance failure: %+v", failure)
+				}
+			}
+			for _, issue := range sqlErrors {
+				budgetCancellation := expectedBudgetFailures > 0 && (strings.Contains(issue, "context deadline exceeded") || strings.Contains(issue, "context canceled"))
+				if !budgetCancellation {
+					t.Errorf("unexpected worker SQL failure: %s", issue)
+				}
+			}
+			if warnings != expectedBudgetFailures || unexpectedWarnings != 0 {
+				t.Errorf("worker produced %d warnings (%d unexpected), expected %d proven native budget cancellations", warnings, unexpectedWarnings, expectedBudgetFailures)
+			}
+			evidence := struct {
+				Kind                                   gateway.RetentionKind
+				Jobs, PartsPerJob, CompletedJobs       int
+				RemainingParts, BatchSize              int
+				BatchPauseMS, MaxRunMS, TestIntervalMS int64
+				FirstWindowMS                          float64
+				StopReason                             string
+				Warnings                               int
+				Maintenance                            retentionLoadStats
+				Baseline, Foreground                   retentionLoadForegroundResult
+				SQLErrors                              []string
+				NativeFailures                         []retentionWorkerLoadFailure
+			}{kind, jobs, parts, purged, remainingParts, p.BatchSize, p.BatchPause.Milliseconds(), p.MaxRun.Milliseconds(), p.Interval.Milliseconds(),
+				float64((done.at.Sub(preparedAt) - p.Interval).Microseconds()) / 1000, stopReason, warnings, stats, before, during, sqlErrors, nativeFailures}
+			if kind == gateway.RetentionConversation {
+				evidence.CompletedJobs = jobs - remaining
+			}
+			encoded, err := json.Marshal(evidence)
+			storetest.Must(t, err)
+			t.Logf("retention_worker_load %s", encoded)
+			if warnings > 0 || stopReason == "" {
+				encoded, err := json.Marshal(events)
+				storetest.Must(t, err)
+				t.Logf("retention_worker_events %s", encoded)
+			}
+		})
+	}
+}
+
+// All data here belongs to this test's temporary database. Content-only jobs
+// are younger than the full-purge threshold; full-purge jobs already have their
+// content removed so that the two lanes do not race over the measured workload.
+func retentionWorkerLoadPopulate(t *testing.T, db *sql.DB, integrationID int64, jobs, parts int, old time.Time, kind gateway.RetentionKind) {
+	t.Helper()
+	tx, err := db.BeginTx(t.Context(), nil)
+	storetest.Must(t, err)
+	defer tx.Rollback()
+	for i := range jobs {
+		key := fmt.Sprintf("retention-worker-%s-%d", kind, i)
+		binding, err := tx.ExecContext(t.Context(), `INSERT INTO conversation_binding
+(integration_id,slack_channel_id,slack_thread_root_message_id,backend_conversation_id,gateway_access_mode,backend_principal_id,gateway_binding_owner_id,gateway_binding_state,created_at,updated_at,last_activity_at)
+VALUES (?,'C',?,?,'shared_channel','shared','shared','ready',?,?,?)`, integrationID, key, key, old, old, old)
+		storetest.Must(t, err)
+		bindingID, err := binding.LastInsertId()
+		storetest.Must(t, err)
+		var prompt, result, body, purged any = "fixture prompt", "fixture answer", "fixture part", nil
+		if kind == gateway.RetentionConversation {
+			prompt, result, body, purged = nil, nil, nil, old
+		}
+		job, err := tx.ExecContext(t.Context(), `INSERT INTO gateway_job
+(integration_id,conversation_binding_id,slack_channel_id,slack_thread_root_message_id,slack_event_id,slack_prompt_author_id,slack_prompt_message_id,prompt_has_attachments,gateway_request_id,prompt_text,gateway_execution_result_text,gateway_execution_state,gateway_execution_outcome,slack_progress_state,created_at,gateway_execution_updated_at,gateway_status_updated_at,gateway_execution_finished_at,content_purged_at)
+VALUES (?,?,'C',?,?,'alice',?,0,?,?,?,'completed','completed','settled',?,?,?,?,?)`, integrationID, bindingID, key, key, key, key, prompt, result, old, old, old, old, purged)
+		storetest.Must(t, err)
+		jobID, err := job.LastInsertId()
+		storetest.Must(t, err)
+		for part := range parts {
+			_, err = tx.ExecContext(t.Context(), `INSERT INTO slack_outgoing_message(job_id,slack_message_index,slack_message_text,slack_delivery_state,slack_message_id,created_at,updated_at) VALUES (?,?,?,'delivered','500.000001',?,?)`, jobID, part, body, old, old)
+			storetest.Must(t, err)
+		}
+	}
+	storetest.Must(t, tx.Commit())
+}
+
+// The observer only forwards the three native retention methods and records
+// failures at their return boundary, before Worker.Run cancels each attempt.
+// Scope keeps the same observer; promoted ForThread retains native ownership.
+type retentionWorkerLoadStore struct {
+	*store.Store
+	observer *retentionWorkerLoadObserver
+}
+
+func (s *retentionWorkerLoadStore) Scope(id int64) storage.Store {
+	return &retentionWorkerLoadStore{Store: s.Store.Scope(id).(*store.Store), observer: s.observer}
+}
+func (s *retentionWorkerLoadStore) RetentionCandidates(ctx context.Context, in gateway.RetentionScan) (gateway.RetentionPage, error) {
+	out, err := s.Store.RetentionCandidates(ctx, in)
+	s.observer.record(ctx, "RetentionCandidates", err)
+	return out, err
+}
+func (s *retentionWorkerLoadStore) BeginRetention(ctx context.Context, in gateway.RetentionCandidate, policies []gateway.RetentionPolicy, at time.Time) (bool, error) {
+	out, err := s.Store.BeginRetention(ctx, in, policies, at)
+	s.observer.record(ctx, "BeginRetention", err)
+	return out, err
+}
+func (s *retentionWorkerLoadStore) RetentionStep(ctx context.Context, in gateway.RetentionCandidate, limit int, at time.Time) (gateway.RetentionResult, error) {
+	out, err := s.Store.RetentionStep(ctx, in, limit, at)
+	s.observer.record(ctx, "RetentionStep", err)
+	return out, err
+}
+
+type retentionWorkerLoadFailure struct {
+	Operation, At, Deadline, ContextError, Error string
+	ExpiredContextCancellation                   bool
+}
+
+type retentionWorkerLoadObserver struct {
+	mu       sync.Mutex
+	failures []retentionWorkerLoadFailure
+}
+
+func (o *retentionWorkerLoadObserver) record(ctx context.Context, operation string, err error) {
+	if err == nil {
+		return
+	}
+	now := time.Now()
+	deadline, hasDeadline := ctx.Deadline()
+	contextErr := ctx.Err()
+	failure := retentionWorkerLoadFailure{Operation: operation, At: now.UTC().Format(time.RFC3339Nano), Error: retentionLoadFailure(err)}
+	if hasDeadline {
+		failure.Deadline = deadline.UTC().Format(time.RFC3339Nano)
+	}
+	if contextErr != nil {
+		failure.ContextError = contextErr.Error()
+	}
+	expired := contextErr != nil || hasDeadline && !now.Before(deadline)
+	failure.ExpiredContextCancellation = expired && (errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled))
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	o.failures = append(o.failures, failure)
+}
+func (o *retentionWorkerLoadObserver) snapshot() []retentionWorkerLoadFailure {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	return append([]retentionWorkerLoadFailure(nil), o.failures...)
+}
+
+type retentionWorkerLoadHandler struct {
+	mu                 sync.Mutex
+	done               chan struct{}
+	once               sync.Once
+	targetRows         int64
+	rows               int64
+	reason             string
+	warnings           int
+	unexpectedWarnings int
+	observedFailures   int
+	events             []map[string]any
+	observer           *retentionWorkerLoadObserver
+	maxRunMS           int64
+}
+
+func (h *retentionWorkerLoadHandler) Enabled(context.Context, slog.Level) bool { return true }
+func (h *retentionWorkerLoadHandler) Handle(_ context.Context, r slog.Record) error {
+	var kind, state string
+	var rows, workMS int64
+	event := map[string]any{"at": r.Time.UTC().Format(time.RFC3339Nano), "message": r.Message, "level": r.Level.String()}
+	r.Attrs(func(a slog.Attr) bool {
+		event[a.Key] = a.Value.Any()
+		switch a.Key {
+		case "kind":
+			kind = a.Value.String()
+		case "state":
+			state = a.Value.String()
+		case "rows":
+			rows = a.Value.Int64()
+		case "work_ms":
+			workMS = a.Value.Int64()
+		}
+		return true
+	})
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.events = append(h.events, event)
+	provenBudgetWarning := false
+	if r.Level >= slog.LevelWarn {
+		h.warnings++
+		if h.observer != nil {
+			failures := h.observer.snapshot()
+			provenBudgetWarning = len(failures) == h.observedFailures+1 && failures[len(failures)-1].ExpiredContextCancellation && state == "retry" && workMS >= h.maxRunMS
+			event["native_failure_count"] = len(failures)
+			event["proven_budget_cancellation"] = provenBudgetWarning
+			h.observedFailures = len(failures)
+		}
+		if !provenBudgetWarning {
+			h.unexpectedWarnings++
+		}
+	}
+	if kind == string(gateway.RetentionContent) {
+		h.rows += rows
+	}
+	budgetFinished := state == "budget"
+	if provenBudgetWarning {
+		budgetFinished = true
+	}
+	if budgetFinished || h.targetRows > 0 && h.rows >= h.targetRows {
+		h.reason = "budget"
+		if !budgetFinished {
+			h.reason = "complete"
+		}
+		h.once.Do(func() { close(h.done) })
+	}
+	return nil
+}
+func (h *retentionWorkerLoadHandler) WithAttrs([]slog.Attr) slog.Handler { return h }
+func (h *retentionWorkerLoadHandler) WithGroup(string) slog.Handler      { return h }
+
 type retentionLoadLane struct{}
 
 type retentionLoadStats struct {
 	SQL, Queries, Transactions, RowsRead, RowsChanged, BodyColumns int64
+	MaxTransactionRows                                             int64
 	MaxTransactionMS                                               float64
 }
 
@@ -181,6 +488,7 @@ type retentionLoadProbe struct {
 	queries []retentionLoadQuery
 	failed  []retentionLoadQuery
 	errors  []string
+	started chan struct{}
 }
 
 type retentionLoadQuery struct {
@@ -254,6 +562,15 @@ func (p *retentionLoadProbe) exec(ctx context.Context, query string, result driv
 		}
 	}
 	p.update(p.lane(ctx), func(s *retentionLoadStats) { s.SQL++; s.RowsChanged += changed })
+	p.mu.Lock()
+	started := p.started
+	p.mu.Unlock()
+	if changed > 0 && started != nil && p.lane(ctx) == "worker-maintenance" {
+		select {
+		case started <- struct{}{}:
+		default:
+		}
+	}
 }
 func (p *retentionLoadProbe) rows(ctx context.Context, query string, args []driver.NamedValue, rows driver.Rows, err error) (driver.Rows, error) {
 	if err == driver.ErrSkip {
@@ -306,7 +623,8 @@ func (c *retentionLoadConn) BeginTx(ctx context.Context, opts driver.TxOptions) 
 	if err != nil {
 		return nil, err
 	}
-	return &retentionLoadTx{Tx: tx, probe: c.probe, lane: c.probe.lane(ctx), started: started}, nil
+	lane := c.probe.lane(ctx)
+	return &retentionLoadTx{Tx: tx, probe: c.probe, lane: lane, started: started, rowsAtStart: c.probe.snapshot(lane).RowsChanged}, nil
 }
 func (c *retentionLoadConn) Prepare(query string) (driver.Stmt, error) {
 	s, err := c.Conn.Prepare(query)
@@ -337,16 +655,21 @@ func (c *retentionLoadConn) QueryContext(ctx context.Context, query string, args
 
 type retentionLoadTx struct {
 	driver.Tx
-	probe   *retentionLoadProbe
-	lane    string
-	started time.Time
-	once    sync.Once
+	probe       *retentionLoadProbe
+	lane        string
+	started     time.Time
+	rowsAtStart int64
+	once        sync.Once
 }
 
 func (tx *retentionLoadTx) finish() {
 	tx.once.Do(func() {
 		ms := float64(time.Since(tx.started).Microseconds()) / 1000
-		tx.probe.update(tx.lane, func(s *retentionLoadStats) { s.Transactions++; s.MaxTransactionMS = max(s.MaxTransactionMS, ms) })
+		tx.probe.update(tx.lane, func(s *retentionLoadStats) {
+			s.Transactions++
+			s.MaxTransactionMS = max(s.MaxTransactionMS, ms)
+			s.MaxTransactionRows = max(s.MaxTransactionRows, s.RowsChanged-tx.rowsAtStart)
+		})
 	})
 }
 func (tx *retentionLoadTx) Commit() error   { defer tx.finish(); return tx.Tx.Commit() }

@@ -133,21 +133,23 @@ func TestSchemaBaselineFreshAndVersionOneReapplication(t *testing.T) {
 	}
 }
 
-func TestSchemaBaselineRejectsFutureVersionsWithoutChanges(t *testing.T) {
-	for _, version := range []int{3, 7} {
-		t.Run(fmt.Sprint(version), func(t *testing.T) {
+func TestSchemaBaselineLeavesUnknownVersionsUnchanged(t *testing.T) {
+	for _, ahead := range []int{1, 5} {
+		t.Run(fmt.Sprintf("current_plus_%d", ahead), func(t *testing.T) {
 			db, cfg := authenticationUpgradeFixture(t)
 			authenticationUpgradeSeed(t, db)
+			var current int
+			storetest.Must(t, db.QueryRowContext(t.Context(), "SELECT get_schema_version()").Scan(&current))
+			version := current + ahead
 			authenticationUpgradeExec(t, db, fmt.Sprintf("CALL set_schema_version(%d)", version))
 			before := authenticationUpgradeBusiness(t, db) + baselineSchemaSnapshot(t, db)
-			output, err := applyGatewayDefinition(t, cfg)
-			if err == nil || !strings.Contains(string(output), "Installed gateway schema is newer") {
-				t.Fatalf("future schema accepted: err=%v output=%s", err, output)
+			if output, err := applyGatewayDefinition(t, cfg); err != nil {
+				t.Fatalf("unknown-version reapplication failed: %v %s", err, output)
 			}
 			var actual int
 			storetest.Must(t, db.QueryRowContext(t.Context(), "SELECT get_schema_version()").Scan(&actual))
 			if actual != version || authenticationUpgradeBusiness(t, db)+baselineSchemaSnapshot(t, db) != before {
-				t.Fatal("future-version rejection changed data, tables or version")
+				t.Fatal("unknown-version reapplication changed data, tables or version")
 			}
 		})
 	}

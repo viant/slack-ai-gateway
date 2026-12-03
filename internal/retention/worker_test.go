@@ -17,6 +17,7 @@ type fixtureStore struct {
 	scan            func(gateway.RetentionScan) (gateway.RetentionPage, error)
 	begin           func(gateway.RetentionCandidate, []gateway.RetentionPolicy) (bool, error)
 	step            func(gateway.RetentionCandidate, int) (gateway.RetentionResult, error)
+	drain           func(context.Context) error
 	retires, drains int
 }
 
@@ -33,7 +34,13 @@ func (s *fixtureStore) AcquireContext(ctx context.Context) (context.Context, fun
 	return ctx, func() {}, nil
 }
 func (s *fixtureStore) RetireContext(context.Context) error { s.retires++; return nil }
-func (s *fixtureStore) DrainContext(context.Context) error  { s.drains++; return nil }
+func (s *fixtureStore) DrainContext(ctx context.Context) error {
+	s.drains++
+	if s.drain != nil {
+		return s.drain(ctx)
+	}
+	return nil
+}
 
 func quiet() *slog.Logger { return slog.New(slog.NewTextHandler(io.Discard, nil)) }
 func candidate(kind gateway.RetentionKind, name string) gateway.RetentionCandidate {
@@ -207,6 +214,7 @@ func TestPauseCountsAgainstSharedIntegrationBudget(t *testing.T) {
 		ctx, cancel := context.WithCancel(t.Context())
 		defer cancel()
 		p := gateway.DefaultRetentionPolicy("old")
+		p.BatchSize = 1
 		p.MaxRun, p.BatchPause, p.Interval = 10*time.Millisecond, 3*time.Millisecond, time.Second
 		start := time.Now()
 		steps := 0
@@ -278,7 +286,7 @@ func TestContentPaginationUsesJobIdentityEvenWhenBound(t *testing.T) {
 	}}
 	w := New(s, nil, quiet())
 	w.native = s
-	l := &lane{kind: gateway.RetentionContent, policy: p}
+	l := &lane{kind: gateway.RetentionContent, policy: p, budget: &budget{}}
 	if _, exhausted, err := w.step(t.Context(), l); err != nil || exhausted {
 		t.Fatalf("first page: exhausted=%v err=%v", exhausted, err)
 	}
@@ -369,6 +377,7 @@ func TestLargeOrFailingCandidateDoesNotBlockSameIntegrationPeers(t *testing.T) {
 func TestCandidatesShareIntegrationBatchPause(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		p := gateway.DefaultRetentionPolicy("one")
+		p.BatchSize = 1
 		first, second := candidate(gateway.RetentionResume, p.Name), candidate(gateway.RetentionResume, p.Name)
 		second.BindingID, second.Thread.RootTS = 2, "other"
 		var sent time.Time

@@ -6,6 +6,10 @@ Each Slack thread maps to a conversation under its saved backend execution ident
 Questions in a channel require a bot mention, including thread follow-ups. Direct
 messages use a separate access policy and do not require mentions.
 
+DM reply broadcasts (`thread_broadcast`, shown as "Also sent as direct message")
+are intentionally ignored. Send an ordinary threaded reply to continue; see
+[broadcast replies](docs/direct-messages.md#broadcast-replies).
+
 The gateway persists questions, conversation bindings, final replies and progress
 state in SQLite or MySQL. It reports progress while Agently works and delivers completed
 answers in the selected presentation mode. Interrupted executions are observed
