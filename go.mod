@@ -113,7 +113,7 @@ require (
 	github.com/viant/bintly v0.2.0 // indirect
 	github.com/viant/datly v1.1.1-0.20261116204501-da0af64319ec
 	github.com/viant/embedius v0.5.8-0.20261108015858-2dbb2e0a515a // indirect
-	github.com/viant/forge v0.3.47-0.20261124183246-1ebb62c72815 // indirect
+	github.com/viant/forge v0.3.47-0.20261124183246-1ebb62c72815
 	github.com/viant/gmetric v0.3.2 // indirect
 	github.com/viant/gosh v0.3.1 // indirect
 	github.com/viant/govalidator v0.3.4 // indirect

@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -82,7 +83,7 @@ func TestUserAuthListenerFailureCancelsRuntime(t *testing.T) {
 	}
 }
 
-func TestUserAuthListenerPreservesRuntimeFailureAndDoesNotStartOnBindFailure(t *testing.T) {
+func TestUserAuthListenerPreservesRuntimeFailure(t *testing.T) {
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -91,6 +92,9 @@ func TestUserAuthListenerPreservesRuntimeFailureAndDoesNotStartOnBindFailure(t *
 	if err := serveUserAuth(context.Background(), listener, http.NotFoundHandler(), func(context.Context) error { return failure }, nil); !errors.Is(err, failure) {
 		t.Fatal("runtime error was lost")
 	}
+}
+
+func TestUserAuthListenerExplainsOccupiedAddressAndDoesNotStartRuntime(t *testing.T) {
 	occupied, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -100,6 +104,44 @@ func TestUserAuthListenerPreservesRuntimeFailureAndDoesNotStartOnBindFailure(t *
 	err = runWithUserAuth(context.Background(), occupied.Addr().String(), http.NotFoundHandler(), func(context.Context) error { called = true; return nil }, nil)
 	if err == nil || called {
 		t.Fatal("runtime started without the required browser listener")
+	}
+	if !errors.Is(err, syscall.EADDRINUSE) {
+		t.Fatalf("address-in-use cause was lost: %v", err)
+	}
+	var listenErr *net.OpError
+	if !errors.As(err, &listenErr) || listenErr.Op != "listen" {
+		t.Fatalf("original listen error was lost: %v", err)
+	}
+	for _, want := range []string{
+		"Cannot start gateway: user authentication address " + occupied.Addr().String() + " is already in use.",
+		"Another gateway instance or application may be running. Stop the existing process and try again.",
+		"Details: " + listenErr.Error(),
+	} {
+		if !strings.Contains(err.Error(), want) {
+			t.Fatalf("missing bind failure guidance %q: %v", want, err)
+		}
+	}
+}
+
+func TestUserAuthListenerPreservesOtherBindErrors(t *testing.T) {
+	address := "127.0.0.1" // Missing port: fail before any listener or runtime starts.
+	called := false
+	err := runWithUserAuth(context.Background(), address, http.NotFoundHandler(), func(context.Context) error { called = true; return nil }, nil)
+	if err == nil || called {
+		t.Fatal("runtime started with an invalid browser listener address")
+	}
+	var listenErr *net.OpError
+	var addressErr *net.AddrError
+	if !errors.As(err, &listenErr) || listenErr.Op != "listen" || !errors.As(err, &addressErr) || addressErr.Addr != address {
+		t.Fatalf("original address error was lost: %v", err)
+	}
+	for _, want := range []string{"cannot listen for user authentication", address, listenErr.Error()} {
+		if !strings.Contains(err.Error(), want) {
+			t.Fatalf("missing bind failure detail %q: %v", want, err)
+		}
+	}
+	if errors.Is(err, syscall.EADDRINUSE) || strings.Contains(err.Error(), "already in use") || strings.Contains(err.Error(), "Another gateway") {
+		t.Fatalf("invalid address reported as an occupied port: %v", err)
 	}
 }
 

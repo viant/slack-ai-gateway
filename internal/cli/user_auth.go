@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"syscall"
 	"time"
 )
 
@@ -16,7 +17,10 @@ import (
 func runWithUserAuth(ctx context.Context, address string, handler http.Handler, run func(context.Context) error, log *slog.Logger) error {
 	listener, err := net.Listen("tcp", address)
 	if err != nil {
-		return fmt.Errorf("cannot listen for user authentication")
+		if errors.Is(err, syscall.EADDRINUSE) {
+			return fmt.Errorf("Cannot start gateway: user authentication address %s is already in use.\nAnother gateway instance or application may be running. Stop the existing process and try again.\nDetails: %w", address, err)
+		}
+		return fmt.Errorf("cannot listen for user authentication on %s: %w", address, err)
 	}
 	return serveUserAuth(ctx, listener, handler, run, log)
 }
