@@ -484,7 +484,7 @@ func (w Worker) settle(ctx context.Context, j *GatewayJob, turn Turn, err error)
 		if presentErr != nil {
 			return presentErr
 		}
-		text = presented.Text
+		text = qualifyGeneratedFileLinks(presented.Text, turn.ResourceBaseURL)
 		if w.Log != nil {
 			mode := w.ResponseMode
 			if mode == "" {

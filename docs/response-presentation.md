@@ -69,6 +69,17 @@ execution and recovery use that same adapter path. Generic AG-UI currently
 supplies no browser URL, so no link is invented. Recipients need browser access
 to the supplied address; a localhost URL refers to their own computer.
 
+Agently also supplies its backend base URL for generated-file links. After native
+response presentation, the gateway makes inline Markdown destinations shaped as
+`/v1/api/generated-files/<id>/download` absolute against that base, preserving
+deployment prefixes, query strings and fragments. This applies to final prose,
+standalone public messages and report text exposed by the selected mode, before
+chunking and outbox persistence. Code, reference links, plain paths, absolute
+URLs and other relative destinations retain their original content. Canonical
+answers are unchanged. Existing outbox rows are delivered as stored, so older
+relative links are not repaired during retry. The gateway does not fetch or
+upload files; browser authentication and download authorization remain unchanged.
+
 Non-raw modes retain available public prose and summaries and never revert to raw
 Forge. With a URL, omission/incomplete-content notices refer to the full response
 using neutral wording or the configured name. Without a URL they only explain
@@ -87,14 +98,12 @@ answer payloads.
 
 No credentials or live Slack/Agently instance are needed:
 
-The gateway requires the SDK revision containing `ResponseInput.DisplayName`.
-Before that revision is published and pinned, select a local Go workspace
-containing the updated SDK through `GOWORK` for the following commands. Keep
-local workspace paths out of the main module's `go.mod`.
+The pinned SDK supplies the native response presentation used by these checks;
+no local module replacements are needed.
 
 ```sh
 go test ./...
-go test ./internal/slack -run '^TestResponsePresentationThroughHTTPAndDurableOutbox$' -v
+go test -mod=readonly ./internal/slack -run '^TestResponsePresentationThroughHTTPAndDurableOutbox$' -v
 go test github.com/viant/agently-core/sdk/slack
 go run ./cmd/slack-ai-gateway validate-config --config examples/gateway.example.yaml
 ```
@@ -103,6 +112,8 @@ The integration regression uses local HTTP servers and temporary SQLite. It
 checks all five modes, normal/recovered execution, exact turn selection, public
 findings once without execution/tool/internal messages, original
 result persistence, multipart native Markdown delivery, prefix-preserving links
-in the first part and unchanged outbox retries after a mode change. Existing tests cover progress,
+in the first part, corrected generated-file destinations without file requests,
+unchanged code and unrelated destinations, and unchanged outbox retries after a
+mode change. Existing tests cover progress,
 authorization and Slack delivery failures. Check configuration locally, then use
 your usual `run --config ...` command for manual acceptance.

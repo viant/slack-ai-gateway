@@ -107,7 +107,7 @@ func TestCanonicalTurnConversationURLPreservesBasePathAndEscapesID(t *testing.T)
 			client := &Client{factory: factory, principal: "example-user"}
 			turn, err := client.readNativeTurn(context.Background(), conversationID, "request", "native-turn")
 			wantURL := srv.URL + prefix + "/conversation/" + url.PathEscape(conversationID)
-			if err != nil || turn.Content != "answer" || turn.ConversationURL != wantURL || calls.Load() != 1 {
+			if err != nil || turn.Content != "answer" || turn.ConversationURL != wantURL || turn.ResourceBaseURL != srv.URL+prefix || calls.Load() != 1 {
 				t.Fatalf("canonical conversation URL: turn=%+v calls=%d err=%v", turn, calls.Load(), err)
 			}
 		})

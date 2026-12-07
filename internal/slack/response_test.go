@@ -59,14 +59,32 @@ func TestResponsePresentationThroughHTTPAndDurableOutbox(t *testing.T) {
 					s = root.Scope(integrationID)
 					storetest.Must(t, root.Recover(ctx))
 				}
-				content := strings.Repeat("Public conclusion. 🙂\n", 700) + "\n```forge-report\n" +
-					`{"version":1,"id":"example","sequence":1,"mode":"start","grammar":"report-document-v1","title":"Example report","blocks":[{"id":"summary","kind":"markdownBlock","markdown":"Authored summary."},{"id":"details","kind":"markdownBlock","markdown":"Authored detail."}]}` +
+				const finalDownload = "/v1/api/generated-files/final-opaque/download?format=csv#final"
+				const standaloneDownload = "/v1/api/generated-files/public-opaque/download?format=xlsx#public"
+				const summaryDownload = "/v1/api/generated-files/summary-opaque/download?format=pdf#summary"
+				const reportDownload = "/v1/api/generated-files/report-opaque/download?format=pdf#detail"
+				standalone := "### Public findings\nIndependent public findings. ą🙂\n[Public download](" + standaloneDownload + ")"
+				unchanged := "[Absolute download](https://downloads.example.test/v1/api/generated-files/absolute/download)\n" +
+					"[Other relative](/app/help/download)\n" +
+					"[Other resource](/v1/api/images/example/download)\n" +
+					"[Reference download][generated-file]\n\n[generated-file]: /v1/api/generated-files/reference-opaque/download\n\n" +
+					"Plain path: /v1/api/generated-files/plain-opaque/download\n" +
+					"Inline code: `[Code download](/v1/api/generated-files/inline-opaque/download)`\n\n" +
+					"```text\n[Fenced download](/v1/api/generated-files/fenced-opaque/download)\n```"
+				content := "[Final download](" + finalDownload + ")\n\n" + unchanged + "\n\n" + strings.Repeat("Public conclusion. 🙂\n", 700) + "\n```forge-report\n" +
+					`{"version":1,"id":"example","sequence":1,"mode":"start","grammar":"report-document-v1","title":"Example report","blocks":[{"id":"summary","kind":"markdownBlock","markdown":"Authored summary. [Summary download](` + summaryDownload + `)"},{"id":"details","kind":"markdownBlock","markdown":"Authored detail. [Report download](` + reportDownload + `)"}]}` +
 					"\n```\n```forge-report\n" + `{"version":1,"id":"example","sequence":2,"mode":"commit"}` + "\n```"
 				var finished atomic.Bool
 				finished.Store(!recoverQuery)
 				var request atomic.Value
-				var creates, chats, attaches atomic.Int64
+				var creates, chats, attaches, downloads atomic.Int64
 				backend := httptest.NewServer(http.HandlerFunc(func(out http.ResponseWriter, r *http.Request) {
+					if strings.Contains(r.URL.Path, "/generated-files/") {
+						downloads.Add(1)
+						t.Errorf("presentation fetched a generated file: %s", r.URL.Path)
+						out.WriteHeader(http.StatusInternalServerError)
+						return
+					}
 					switch r.Method + " " + r.URL.Path {
 					case "POST /app/v1/conversations":
 						creates.Add(1)
@@ -98,7 +116,7 @@ func TestResponsePresentationThroughHTTPAndDurableOutbox(t *testing.T) {
 						fmt.Fprintf(out, "data: {\"type\":\"RUN_STARTED\",\"threadId\":\"wire-thread\",\"runId\":%q,\"protocolVersion\":\"1.0\",\"metadata\":{\"agently\":{\"identityVersion\":\"1\",\"nativeTurnId\":%q}}}\n\n", in.RunID, "native-"+in.RunID)
 					case "GET /app/v1/conversations/example/transcript":
 						id, _ := request.Load().(string)
-						state := presentationCanonicalState("native-"+id, content, finished.Load())
+						state := presentationCanonicalState("native-"+id, content, standalone, finished.Load())
 						if err := json.NewEncoder(out).Encode(sdk.ConversationStateResponse{Conversation: state}); err != nil {
 							t.Error(err)
 						}
@@ -144,7 +162,7 @@ func TestResponsePresentationThroughHTTPAndDurableOutbox(t *testing.T) {
 					time.Sleep(3 * time.Millisecond)
 					step()
 				}
-				want, err := presentation.PresentResponse(presentation.ResponseInput{Content: content, StandaloneMessages: []*sdk.TurnMessageState{{Content: "### Public findings\nIndependent public findings. ą🙂"}}, Mode: mode, ConversationURL: backend.URL + "/app/conversation/example", DisplayName: displayName})
+				want, err := presentation.PresentResponse(presentation.ResponseInput{Content: content, StandaloneMessages: []*sdk.TurnMessageState{{Content: standalone}}, Mode: mode, ConversationURL: backend.URL + "/app/conversation/example", DisplayName: displayName})
 				storetest.Must(t, err)
 				if !strings.HasPrefix(want.Text, "["+responseLabel+"]("+backend.URL+"/app/conversation/example)\n\n### Public findings") || strings.Count(want.Text, "Independent public findings.") != 1 || strings.Count(want.Text, "Public conclusion.") != 700 {
 					t.Fatal("link, public findings or final missing/duplicated")
@@ -153,6 +171,20 @@ func TestResponsePresentationThroughHTTPAndDurableOutbox(t *testing.T) {
 					if strings.Contains(want.Text, hidden) {
 						t.Fatal("nonpublic content exposed")
 					}
+				}
+				// Expected destinations are explicit fixture values, independent of
+				// the gateway's link recognition and Markdown traversal.
+				want.Text = strings.Replace(want.Text, "[Final download]("+finalDownload+")", "[Final download]("+backend.URL+"/app"+finalDownload+")", 1)
+				want.Text = strings.Replace(want.Text, "[Public download]("+standaloneDownload+")", "[Public download]("+backend.URL+"/app"+standaloneDownload+")", 1)
+				if mode != presentation.ResponseRaw {
+					want.Text = strings.Replace(want.Text, "[Summary download]("+summaryDownload+")", "[Summary download]("+backend.URL+"/app"+summaryDownload+")", 1)
+				}
+				if mode == presentation.ResponseReportText {
+					want.Text = strings.Replace(want.Text, "[Report download]("+reportDownload+")", "[Report download]("+backend.URL+"/app"+reportDownload+")", 1)
+				}
+				wantPublicLinks := []string{
+					"[Final download](" + backend.URL + "/app/v1/api/generated-files/final-opaque/download?format=csv#final)",
+					"[Public download](" + backend.URL + "/app/v1/api/generated-files/public-opaque/download?format=xlsx#public)",
 				}
 				parts := gateway.RenderMarkdown(want.Text)
 				if len(parts) < 2 {
@@ -172,7 +204,15 @@ func TestResponsePresentationThroughHTTPAndDurableOutbox(t *testing.T) {
 				// persisted content survives restart and a different presentation mode.
 				claimed, err := s.ClaimDelivery(ctx)
 				storetest.Must(t, err)
-				if claimed == nil || claimed.Text != parts[0].Text {
+				if claimed == nil {
+					t.Fatal("presentation was not persisted")
+				}
+				for _, link := range wantPublicLinks {
+					if strings.Count(claimed.Text, link) != 1 {
+						t.Errorf("persisted generated-file destination missing or duplicated: %s", link)
+					}
+				}
+				if claimed.Text != parts[0].Text {
 					t.Fatal("wrong persisted presentation")
 				}
 				storetest.Must(t, s.RetryDelivery(ctx, claimed.ID, time.Now()))
@@ -235,6 +275,27 @@ func TestResponsePresentationThroughHTTPAndDurableOutbox(t *testing.T) {
 				if !strings.HasPrefix(sent[0], "["+responseLabel+"]("+backend.URL+"/app/conversation/example)") || strings.Count(joined, backend.URL+"/app/conversation/example") != 1 || strings.Count(joined, "Independent public findings.") != 1 || strings.Count(joined, "Public conclusion.") != 700 {
 					t.Fatal("delivered envelope or canonical messages changed")
 				}
+				for _, link := range wantPublicLinks {
+					if strings.Count(joined, link) != 1 {
+						t.Errorf("delivered generated-file destination missing or duplicated: %s", link)
+					}
+				}
+				if !strings.Contains(joined, unchanged) {
+					t.Error("unrelated destinations, reference links, plain paths or code changed")
+				}
+				switch mode {
+				case presentation.ResponseRaw:
+					if !strings.Contains(joined, "[Summary download]("+summaryDownload+")") || !strings.Contains(joined, "[Report download]("+reportDownload+")") {
+						t.Error("raw Forge code was rewritten")
+					}
+				default:
+					if !strings.Contains(joined, "[Summary download]("+backend.URL+"/app/v1/api/generated-files/summary-opaque/download?format=pdf#summary)") {
+						t.Error("presented report summary destination was not corrected")
+					}
+					if mode == presentation.ResponseReportText && !strings.Contains(joined, "[Report download]("+backend.URL+"/app/v1/api/generated-files/report-opaque/download?format=pdf#detail)") {
+						t.Error("presented report detail destination was not corrected")
+					}
+				}
 				for _, hidden := range []string{"EXECUTION_ONLY", "INTERNAL_ONLY", "TOOL_ONLY", "WRONG TURN"} {
 					if strings.Contains(joined, hidden) {
 						t.Fatal("delivered nonpublic content")
@@ -248,6 +309,9 @@ func TestResponsePresentationThroughHTTPAndDurableOutbox(t *testing.T) {
 				if creates.Load() != 1 || chats.Load() != 1 || (attaches.Load() != 0) != recoverQuery {
 					t.Fatalf("repeated/missing Agently calls: create=%d chat=%d attach=%d", creates.Load(), chats.Load(), attaches.Load())
 				}
+				if downloads.Load() != 0 {
+					t.Fatalf("presentation fetched %d generated files", downloads.Load())
+				}
 			})
 		}
 	}
@@ -255,9 +319,9 @@ func TestResponsePresentationThroughHTTPAndDurableOutbox(t *testing.T) {
 
 // Build the HTTP response through the native producer rather than a second
 // hand-maintained definition of canonical ownership or message ordering.
-func presentationCanonicalState(turnID, final string, completed bool) *sdk.ConversationState {
+func presentationCanonicalState(turnID, final, standalone string, completed bool) *sdk.ConversationState {
 	task, internal := "task", "router"
-	narration, note, hidden, tool := "EXECUTION_ONLY", "### Public findings\nIndependent public findings. ą🙂", "INTERNAL_ONLY", "TOOL_ONLY"
+	narration, hidden, tool := "EXECUTION_ONLY", "INTERNAL_ONLY", "TOOL_ONLY"
 	now := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	one, two := 1, 2
 	status := "running"
@@ -266,7 +330,7 @@ func presentationCanonicalState(turnID, final string, completed bool) *sdk.Conve
 	}
 	messages := []*conversationmodel.MessageView{
 		{Id: "model-first", Role: "assistant", Mode: &task, Content: &narration, CreatedAt: now, Iteration: &one, ModelCall: &conversationmodel.ModelCallView{MessageId: "model-first", Status: "completed"}, ToolMessage: []*conversationmodel.ToolMessageView{{Id: "tool", Content: &tool, ToolCall: &conversationmodel.ToolCallView{OpId: "call", ToolName: "example/read", Status: "completed"}}}},
-		{Id: "public-note", Role: "assistant", Mode: &task, Content: &note, CreatedAt: now.Add(time.Second)},
+		{Id: "public-note", Role: "assistant", Mode: &task, Content: &standalone, CreatedAt: now.Add(time.Second)},
 		{Id: "internal-note", Role: "assistant", Mode: &internal, Content: &hidden, CreatedAt: now.Add(2 * time.Second)},
 		{Id: "model-final", Role: "assistant", Mode: &task, Content: &final, CreatedAt: now.Add(3 * time.Second), Iteration: &two, ModelCall: &conversationmodel.ModelCallView{MessageId: "model-final", Status: status}},
 	}

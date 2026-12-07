@@ -239,7 +239,10 @@ type Turn struct {
 	Content string
 	// ConversationURL is an optional browser link supplied by the backend adapter.
 	// It is presentation metadata, never an execution or authorization identity.
-	ConversationURL  string
+	ConversationURL string
+	// ResourceBaseURL is the configured backend address, including any deployment
+	// prefix. It is transient presentation metadata, not an authorization identity.
+	ResourceBaseURL  string
 	ProtocolMessages json.RawMessage
 	ProtocolState    json.RawMessage
 	// StandaloneMessages contains only native public messages of this completed

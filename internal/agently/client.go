@@ -372,7 +372,8 @@ func (c *Client) readNativeTurn(ctx context.Context, conversationID, requestID, 
 	// Keep the worker's durable logical request identity at the adapter boundary;
 	// startedByMessageId and runId are not native turn identities.
 	result := gateway.Turn{ID: requestID, State: string(selected.Status),
-		ConversationURL: strings.TrimRight(c.factory.base, "/") + "/conversation/" + url.PathEscape(conversationID)}
+		ConversationURL: strings.TrimRight(c.factory.base, "/") + "/conversation/" + url.PathEscape(conversationID),
+		ResourceBaseURL: c.factory.base}
 	if selected.Elicitation != nil {
 		switch selected.Elicitation.Status {
 		case "accepted", "declined", "canceled", "failed": // resolved; turn status still governs publication
