@@ -217,6 +217,12 @@ func TestRunUsesOneDatabaseAndKeepsDifferentIntegrationsSeparate(t *testing.T) {
 			states.mu.Unlock()
 			t.Fatalf("expected both integrations to deliver: %d; logs=%s", sent.Load(), logs)
 		}
+		states.mu.Lock()
+		logs := states.logs.String()
+		states.mu.Unlock()
+		if strings.Count(logs, "msg=gateway_starting") != 1 {
+			t.Fatalf("expected one process startup log for both integrations: %s", logs)
+		}
 		root, err := sqlite.Open(context.Background(), filepath.Join(filepath.Dir(path), "gateway-multi.sqlite"), false)
 		storetest.Must(t, err)
 		defer root.Close()

@@ -54,6 +54,9 @@ func execute(ctx context.Context, args []string, out io.Writer, deps dependencie
 	if command != "validate-config" && command != "migrate" && command != "check-agently" && command != "run" && command != "status" && command != "resolve-delivery" {
 		return fmt.Errorf("expected validate-config, migrate, check-agently, run, status or resolve-delivery")
 	}
+	if command == "run" {
+		slog.New(slog.NewTextHandler(out, nil)).Info("gateway_starting", "version", version)
+	}
 	flags := flag.NewFlagSet(command, flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
 	path := flags.String("config", "", "configuration file")

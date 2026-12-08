@@ -4,8 +4,54 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"path/filepath"
+	"strings"
 	"testing"
 )
+
+func TestRunLogsVersionBeforeStartupFailure(t *testing.T) {
+	previous := version
+	t.Cleanup(func() { version = previous })
+	missingConfig := filepath.Join(t.TempDir(), "missing.yaml")
+	for _, value := range []string{"dev", "v1.2.3"} {
+		SetVersion(value)
+		for _, attempt := range []struct {
+			name string
+			args []string
+		}{
+			{"missing_config", []string{"run", "--config", missingConfig}},
+			{"invalid_flags", []string{"run", "--unknown-flag"}},
+		} {
+			t.Run(value+"/"+attempt.name, func(t *testing.T) {
+				var out bytes.Buffer
+				// Startup logging must not depend on valid flags, configuration,
+				// storage, credentials or external services.
+				if err := execute(context.Background(), attempt.args, &out, dependencies{}); err == nil {
+					t.Fatal("expected startup failure")
+				}
+				got := out.String()
+				if strings.Count(got, "\n") != 1 || !strings.Contains(got, "level=INFO msg=gateway_starting version="+value) {
+					t.Fatalf("expected one startup log with version %q, got %q", value, got)
+				}
+			})
+		}
+	}
+}
+
+func TestOtherCommandsDoNotLogStartupVersion(t *testing.T) {
+	missingConfig := filepath.Join(t.TempDir(), "missing.yaml")
+	for _, command := range []string{"validate-config", "migrate", "check-agently", "status", "resolve-delivery"} {
+		t.Run(command, func(t *testing.T) {
+			var out bytes.Buffer
+			if err := execute(context.Background(), []string{command, "--config", missingConfig}, &out, dependencies{}); err == nil {
+				t.Fatal("expected missing configuration error")
+			}
+			if out.Len() != 0 {
+				t.Fatalf("non-run command produced startup output: %q", out.String())
+			}
+		})
+	}
+}
 
 func TestVersionFlagsAreOffline(t *testing.T) {
 	previous := version

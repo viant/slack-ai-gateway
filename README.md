@@ -80,6 +80,18 @@ without reading configuration or connecting to services. A normal `go build`
 reports `dev`. Cross-compilation verifies the target binary can be built; native
 runtime verification on the destination operating system remains separate.
 
+Each `run` invocation logs the embedded version once, before parsing command flags
+or loading configuration, including when startup later fails:
+
+```text
+time=... level=INFO msg=gateway_starting version=v0.1.0
+```
+
+This records a startup attempt; component readiness is reported separately. A
+normal `go build` or `go run` logs `version=dev`. The startup entry identifies the
+version used by that process, while `--version` checks the executable currently
+at the supplied path, which may have been replaced since the process started.
+
 ## Setup
 
 The following setup uses a shared `oob_session` account. For individual DM sign-in,
