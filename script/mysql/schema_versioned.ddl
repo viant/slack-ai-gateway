@@ -341,4 +341,98 @@ BEGIN
 END $$
 CALL schema_upgrade_2() $$
 DROP PROCEDURE schema_upgrade_2 $$
+
+DROP PROCEDURE IF EXISTS schema_upgrade_3 $$
+CREATE PROCEDURE schema_upgrade_3()
+BEGIN
+    IF get_schema_version() = 2 THEN
+        CREATE TABLE IF NOT EXISTS gateway_job_attachment (
+            id BIGINT NOT NULL PRIMARY KEY AUTO_INCREMENT,
+            job_id BIGINT NOT NULL,
+            attachment_index INT NOT NULL,
+            slack_file_id VARCHAR(255) NOT NULL,
+            file_name TEXT NOT NULL,
+            mime_type VARCHAR(255) NOT NULL DEFAULT '',
+            size_bytes BIGINT NULL,
+            upload_state VARCHAR(128) NOT NULL DEFAULT 'pending',
+            upload_reason VARCHAR(255) NOT NULL DEFAULT '',
+            backend_file_id VARCHAR(255) NULL,
+            backend_file_uri TEXT NULL,
+            created_at DATETIME(3) NOT NULL,
+            updated_at DATETIME(3) NOT NULL,
+            UNIQUE KEY gateway_job_attachment_job_position (job_id, attachment_index),
+            UNIQUE KEY gateway_job_attachment_job_file (job_id, slack_file_id),
+            FOREIGN KEY (job_id) REFERENCES gateway_job(id) ON DELETE CASCADE
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin;
+
+        IF (SELECT COUNT(*) FROM information_schema.tables
+            WHERE table_schema=DATABASE() AND table_name='gateway_job_attachment'
+              AND engine='InnoDB' AND table_collation='utf8mb4_0900_bin') <> 1
+           OR (SELECT COUNT(*) FROM information_schema.columns
+               WHERE table_schema=DATABASE() AND table_name='gateway_job_attachment') <> 13
+           OR (SELECT COUNT(*) FROM information_schema.columns
+               WHERE table_schema=DATABASE() AND table_name='gateway_job_attachment' AND (
+                 (column_name='id' AND data_type='bigint' AND column_type NOT LIKE '%unsigned%'
+                  AND is_nullable='NO' AND extra='auto_increment' AND column_default IS NULL)
+                 OR (column_name='job_id' AND data_type='bigint' AND column_type NOT LIKE '%unsigned%'
+                     AND is_nullable='NO' AND column_default IS NULL)
+                 OR (column_name='attachment_index' AND data_type='int' AND column_type NOT LIKE '%unsigned%'
+                     AND is_nullable='NO' AND column_default IS NULL)
+                 OR (column_name='slack_file_id' AND data_type='varchar' AND character_maximum_length=255
+                     AND is_nullable='NO' AND column_default IS NULL)
+                 OR (column_name='file_name' AND data_type='text' AND is_nullable='NO' AND column_default IS NULL)
+                 OR (column_name IN ('mime_type','upload_reason') AND data_type='varchar'
+                     AND character_maximum_length=255 AND is_nullable='NO' AND BINARY column_default=BINARY '')
+                 OR (column_name='size_bytes' AND data_type='bigint' AND column_type NOT LIKE '%unsigned%'
+                     AND is_nullable='YES' AND column_default IS NULL)
+                 OR (column_name='upload_state' AND data_type='varchar' AND character_maximum_length=128
+                     AND is_nullable='NO' AND BINARY column_default=BINARY 'pending')
+                 OR (column_name='backend_file_id' AND data_type='varchar' AND character_maximum_length=255
+                     AND is_nullable='YES' AND column_default IS NULL)
+                 OR (column_name='backend_file_uri' AND data_type='text' AND is_nullable='YES' AND column_default IS NULL)
+                 OR (column_name IN ('created_at','updated_at') AND data_type='datetime' AND datetime_precision=3
+                     AND is_nullable='NO' AND column_default IS NULL))) <> 13
+           OR (SELECT COUNT(*) FROM information_schema.columns
+               WHERE table_schema=DATABASE() AND table_name='gateway_job_attachment'
+                 AND column_name<>'id' AND extra='') <> 12
+           OR (SELECT COUNT(*) FROM information_schema.columns
+               WHERE table_schema=DATABASE() AND table_name='gateway_job_attachment'
+                 AND character_set_name='utf8mb4' AND collation_name='utf8mb4_0900_bin') <> 7 THEN
+            SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Incompatible gateway attachment columns';
+        END IF;
+        IF COALESCE((SELECT GROUP_CONCAT(column_name ORDER BY seq_in_index)
+                     FROM information_schema.statistics WHERE table_schema=DATABASE()
+                       AND table_name='gateway_job_attachment' AND index_name='PRIMARY'),'') <> 'id'
+           OR COALESCE((SELECT GROUP_CONCAT(column_name ORDER BY seq_in_index)
+                        FROM information_schema.statistics WHERE table_schema=DATABASE()
+                          AND table_name='gateway_job_attachment' AND index_name='gateway_job_attachment_job_position'),'') <> 'job_id,attachment_index'
+           OR COALESCE((SELECT GROUP_CONCAT(column_name ORDER BY seq_in_index)
+                        FROM information_schema.statistics WHERE table_schema=DATABASE()
+                          AND table_name='gateway_job_attachment' AND index_name='gateway_job_attachment_job_file'),'') <> 'job_id,slack_file_id'
+           OR (SELECT COUNT(*) FROM information_schema.statistics
+               WHERE table_schema=DATABASE() AND table_name='gateway_job_attachment') <> 5
+           OR (SELECT COUNT(*) FROM information_schema.statistics
+               WHERE table_schema=DATABASE() AND table_name='gateway_job_attachment'
+                 AND non_unique=0 AND sub_part IS NULL AND index_type='BTREE' AND collation='A'
+                 AND is_visible='YES') <> 5 THEN
+            SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Incompatible gateway attachment indexes';
+        END IF;
+        IF (SELECT COUNT(*) FROM information_schema.key_column_usage
+            WHERE constraint_schema=DATABASE() AND table_name='gateway_job_attachment'
+              AND referenced_table_name IS NOT NULL) <> 1
+           OR (SELECT COUNT(*) FROM information_schema.key_column_usage k
+               JOIN information_schema.referential_constraints r
+                 ON r.constraint_schema=k.constraint_schema AND r.table_name=k.table_name
+                AND r.constraint_name=k.constraint_name
+               WHERE k.constraint_schema=DATABASE() AND k.table_name='gateway_job_attachment'
+                 AND k.column_name='job_id' AND k.referenced_table_schema=DATABASE()
+                 AND k.referenced_table_name='gateway_job' AND k.referenced_column_name='id'
+                 AND r.delete_rule='CASCADE' AND r.update_rule IN ('RESTRICT','NO ACTION')) <> 1 THEN
+            SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Incompatible gateway attachment foreign key';
+        END IF;
+        CALL set_schema_version(3);
+    END IF;
+END $$
+CALL schema_upgrade_3() $$
+DROP PROCEDURE schema_upgrade_3 $$
 DELIMITER ;

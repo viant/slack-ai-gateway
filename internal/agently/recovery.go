@@ -303,7 +303,11 @@ func (m *Manager) ForIdentity(ctx context.Context, identity gateway.ExecutionIde
 		}
 		return nil, err
 	}
-	return &managedClient{manager: m, generation: generation, inner: client}, nil
+	managed := &managedClient{manager: m, generation: generation, inner: client}
+	if uploader, ok := client.(gateway.FileUploader); ok {
+		return &managedFileClient{managedClient: managed, uploader: uploader}, nil
+	}
+	return managed, nil
 }
 
 // Close admission before releasing mu. Waiting for thread owners must happen
@@ -685,6 +689,27 @@ type managedClient struct {
 	manager    *Manager
 	generation uint64
 	inner      gateway.AgentlyClient
+}
+
+// Preserve an optional native capability without advertising uploads for a
+// generic backend that implements only the existing conversation contract.
+type managedFileClient struct {
+	*managedClient
+	uploader gateway.FileUploader
+}
+
+func (c *managedFileClient) UploadFile(ctx context.Context, conversation string, file gateway.FileContent) (gateway.FileReference, error) {
+	if err := c.manager.valid(c.generation); err != nil {
+		return gateway.FileReference{}, err
+	}
+	reference, err := c.uploader.UploadFile(ctx, conversation, file)
+	if err = c.result(ctx, err); err != nil {
+		return gateway.FileReference{}, err
+	}
+	if err := c.manager.valid(c.generation); err != nil {
+		return gateway.FileReference{}, err
+	}
+	return reference, nil
 }
 
 func (c *managedClient) result(ctx context.Context, err error) error {

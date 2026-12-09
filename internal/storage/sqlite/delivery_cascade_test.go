@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"path/filepath"
 	"reflect"
-	"strings"
 	"testing"
 
 	"github.com/viant/slack-ai-gateway/internal/storetest"
@@ -28,14 +27,14 @@ INSERT INTO slack_delivery_resolution(id,outgoing_message_id,resolution_action,s
 UPDATE sqlite_sequence SET seq=999 WHERE name='slack_outgoing_message';
 UPDATE sqlite_sequence SET seq=1999 WHERE name='slack_delivery_resolution';`
 
-func versionTwoDeliveryFixture(t *testing.T) string {
+func baselineDeliveryFixture(t *testing.T) string {
 	t.Helper()
-	path := filepath.Join(t.TempDir(), "version-two.sqlite")
+	path := filepath.Join(t.TempDir(), "baseline.sqlite")
 	db, err := sql.Open("sqlite", path+"?_pragma=foreign_keys(ON)")
 	storetest.Must(t, err)
 	list, err := migrationList()
 	storetest.Must(t, err)
-	for _, m := range list[:2] {
+	for _, m := range list {
 		_, err = db.Exec(m.sql)
 		storetest.Must(t, err)
 		_, err = db.Exec("INSERT INTO schema_migrations(version,checksum,applied_at) VALUES(?,?,'2026-01-01 00:00:00.123')", m.version, m.checksum)
@@ -83,7 +82,7 @@ func assertDeliveryCascades(t *testing.T, db *sql.DB) {
 		var table, column, parent, action string
 		storetest.Must(t, rows.Scan(&table, &column, &parent, &action))
 		key := table + "." + column + "->" + parent
-		if key == "slack_outgoing_message.job_id->gateway_job" || key == "slack_delivery_resolution.outgoing_message_id->slack_outgoing_message" {
+		if key == "slack_outgoing_message.job_id->gateway_job" || key == "slack_delivery_resolution.outgoing_message_id->slack_outgoing_message" || key == "gateway_job_attachment.job_id->gateway_job" {
 			if action != "CASCADE" {
 				t.Fatalf("leaf relationship %s is %s", key, action)
 			}
@@ -93,43 +92,28 @@ func assertDeliveryCascades(t *testing.T, db *sql.DB) {
 		}
 	}
 	storetest.Must(t, rows.Err())
-	if len(cascades) != 2 {
-		t.Fatalf("expected exactly two leaf cascades, got %v", cascades)
+	if len(cascades) != 3 {
+		t.Fatalf("expected exactly three leaf cascades, got %v", cascades)
 	}
 }
 
-func TestDeliveryCascadeMigrationPreservesVersionTwoDataAndIndexes(t *testing.T) {
+func TestBaselineDeliveryCascadesPreserveDataAndIndexesOnReapply(t *testing.T) {
 	ctx := context.Background()
-	path := versionTwoDeliveryFixture(t)
+	path := baselineDeliveryFixture(t)
 	s, err := Open(ctx, path, false)
 	storetest.Must(t, err)
 	defer s.Close()
 	db := fixtureDB(t, s)
 	before := map[string][]string{}
 	for _, table := range []string{"integration", "gateway_job", "slack_outgoing_message", "slack_delivery_resolution", "schema_migrations"} {
-		if table == "gateway_job" {
-			before[table] = gatewayJobPreKindRows(t, db)
-			continue
-		}
 		before[table] = deliveryRows(t, db, "SELECT * FROM "+table+" ORDER BY 1")
 	}
-	if err = s.CheckSchema(ctx); err == nil {
-		t.Fatal("version two silently accepted without explicit migrate")
-	}
+	storetest.Must(t, s.CheckSchema(ctx))
 	storetest.Must(t, s.Migrate(ctx))
 	for table, want := range before {
-		if table == "gateway_job" {
-			if got := gatewayJobPreKindRows(t, db); !reflect.DeepEqual(got, want) {
-				t.Fatalf("%s changed during leaf rebuild: got %v want %v", table, got, want)
-			}
-			continue
-		}
 		query := "SELECT * FROM " + table
-		if table == "schema_migrations" {
-			query += " WHERE version<=2"
-		}
 		if got := deliveryRows(t, db, query+" ORDER BY 1"); !reflect.DeepEqual(got, want) {
-			t.Fatalf("%s changed during leaf rebuild: got %v want %v", table, got, want)
+			t.Fatalf("%s changed during baseline reapplication: got %v want %v", table, got, want)
 		}
 	}
 	assertDeliveryCascades(t, db)
@@ -148,12 +132,12 @@ func TestDeliveryCascadeMigrationPreservesVersionTwoDataAndIndexes(t *testing.T)
 	var foreignKeys int
 	storetest.Must(t, db.QueryRow("PRAGMA foreign_keys").Scan(&foreignKeys))
 	if foreignKeys != 1 {
-		t.Fatal("migration disabled foreign keys")
+		t.Fatal("baseline reapplication disabled foreign keys")
 	}
 	check, err := db.Query("PRAGMA foreign_key_check")
 	storetest.Must(t, err)
 	if check.Next() {
-		t.Fatal("migration left foreign-key violations")
+		t.Fatal("baseline left foreign-key violations")
 	}
 	storetest.Must(t, check.Close())
 	var seq int
@@ -171,9 +155,9 @@ func TestDeliveryCascadeMigrationPreservesVersionTwoDataAndIndexes(t *testing.T)
 		t.Fatalf("versions=%d want %d", versions, len(list))
 	}
 	var checksum string
-	storetest.Must(t, db.QueryRow("SELECT checksum FROM schema_migrations WHERE version=3").Scan(&checksum))
-	if checksum != list[2].checksum {
-		t.Fatal("leaf migration checksum differs")
+	storetest.Must(t, db.QueryRow("SELECT checksum FROM schema_migrations WHERE version=1").Scan(&checksum))
+	if checksum != list[0].checksum {
+		t.Fatal("baseline checksum differs")
 	}
 	storetest.Must(t, s.Migrate(ctx))
 	storetest.Must(t, s.CheckSchema(ctx))
@@ -197,7 +181,7 @@ func TestDeliveryCascadeMigrationPreservesVersionTwoDataAndIndexes(t *testing.T)
 	}
 	_, err = db.Exec("INSERT INTO slack_outgoing_message(job_id,slack_message_index,slack_delivery_state,created_at,updated_at) VALUES(43,1,'pending','2026-01-01','2026-01-01')")
 	if err == nil {
-		t.Fatal("rebuild lost job/message uniqueness")
+		t.Fatal("baseline lost job/message uniqueness")
 	}
 	result, err = db.Exec("INSERT INTO slack_delivery_resolution(outgoing_message_id,resolution_action,duplicate_delivery_risk_accepted,created_at) VALUES(1000,'retry',1,'2026-01-01')")
 	storetest.Must(t, err)
@@ -211,7 +195,7 @@ func TestDeliveryCascadeMigrationPreservesVersionTwoDataAndIndexes(t *testing.T)
 func TestDeliveryCascadeRetainsRestrictiveLoginAndPublicationReferences(t *testing.T) {
 	for _, blocker := range []string{"login_attempt", "publication"} {
 		t.Run(blocker, func(t *testing.T) {
-			path := versionTwoDeliveryFixture(t)
+			path := baselineDeliveryFixture(t)
 			ctx := context.Background()
 			s, err := Open(ctx, path, false)
 			storetest.Must(t, err)
@@ -245,63 +229,33 @@ INSERT INTO backend_login_attempt(id,backend_user_session_id,job_id,session_revi
 	}
 }
 
-func TestDeliveryCascadeMigrationRollbackAndChecksumGuards(t *testing.T) {
-	for _, failure := range []string{"conflicting_rebuild_table", "initial_checksum", "recorded_missing_cascade"} {
+func TestBaselineReapplyRejectsIncompatibleHistoryWithoutChangingData(t *testing.T) {
+	for _, failure := range []string{"checksum", "future_version"} {
 		t.Run(failure, func(t *testing.T) {
-			path := versionTwoDeliveryFixture(t)
-			ctx := context.Background()
-			s, err := Open(ctx, path, false)
+			path := baselineDeliveryFixture(t)
+			s, err := Open(t.Context(), path, false)
 			storetest.Must(t, err)
 			defer s.Close()
 			db := fixtureDB(t, s)
-			before := deliveryRows(t, db, "SELECT * FROM slack_outgoing_message ORDER BY id")
-			wantVersions := 2
-			if failure == "initial_checksum" {
-				_, err = db.Exec("UPDATE schema_migrations SET checksum='older-incompatible-plan028-layout' WHERE version=1")
-			} else if failure == "recorded_missing_cascade" {
-				list, listErr := migrationList()
-				storetest.Must(t, listErr)
-				_, err = db.Exec("INSERT INTO schema_migrations(version,checksum,applied_at) VALUES(3,?,'2026-01-01')", list[2].checksum)
-				storetest.Must(t, err)
-				// Keep all later schema changes current so only the falsely
-				// recorded cascade migration is rejected by CheckSchema.
-				for _, m := range list[3:] {
-					_, err = db.Exec(m.sql)
-					storetest.Must(t, err)
-					_, err = db.Exec("INSERT INTO schema_migrations(version,checksum,applied_at) VALUES(?,?,'2026-01-01')", m.version, m.checksum)
-					storetest.Must(t, err)
-				}
-				wantVersions = len(list)
+			if failure == "checksum" {
+				_, err = db.Exec("UPDATE schema_migrations SET checksum='incompatible-baseline' WHERE version=1")
 			} else {
-				_, err = db.Exec("CREATE TABLE slack_delivery_resolution_rebuilt(id INTEGER)")
+				_, err = db.Exec("INSERT INTO schema_migrations(version,checksum,applied_at) VALUES(2,'retired-history','2026-01-01')")
 			}
 			storetest.Must(t, err)
-			if err = s.Migrate(ctx); err == nil {
-				t.Fatal("incompatible migration state accepted")
+			before := map[string][]string{}
+			for _, table := range []string{"gateway_job", "slack_outgoing_message", "slack_delivery_resolution", "schema_migrations"} {
+				before[table] = deliveryRows(t, db, "SELECT * FROM "+table+" ORDER BY 1")
 			}
-			if got := deliveryRows(t, db, "SELECT * FROM slack_outgoing_message ORDER BY id"); !reflect.DeepEqual(got, before) {
-				t.Fatal("failed migration changed old rows")
+			if err = s.Migrate(t.Context()); err == nil {
+				t.Fatal("incompatible baseline history accepted")
 			}
-			var count int
-			storetest.Must(t, db.QueryRow("SELECT COUNT(*) FROM schema_migrations").Scan(&count))
-			if count != wantVersions {
-				t.Fatalf("failed migration recorded version: %d", count)
+			for table, want := range before {
+				if got := deliveryRows(t, db, "SELECT * FROM "+table+" ORDER BY 1"); !reflect.DeepEqual(got, want) {
+					t.Fatalf("rejected migration changed %s", table)
+				}
 			}
-			storetest.Must(t, db.QueryRow("SELECT COUNT(*) FROM sqlite_master WHERE name='slack_outgoing_message_rebuilt'").Scan(&count))
-			if count != 0 {
-				t.Fatal("failed migration left replacement parent")
-			}
-			rows, err := db.Query("SELECT sql FROM sqlite_master WHERE name='slack_outgoing_message'")
-			storetest.Must(t, err)
-			defer rows.Close()
-			if !rows.Next() {
-				t.Fatal("old table lost")
-			}
-			var definition string
-			storetest.Must(t, rows.Scan(&definition))
-			if strings.Contains(definition, "CASCADE") {
-				t.Fatal("failed migration changed old relationship")
-			}
+			assertDeliveryCascades(t, db)
 		})
 	}
 }

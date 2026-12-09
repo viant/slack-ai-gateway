@@ -165,7 +165,7 @@ func TestIntakeFilteringAndNoBindingForHelp(t *testing.T) {
 			}
 		})
 	}
-	t.Run("empty_with_attachment", func(t *testing.T) {
+	t.Run("empty_with_missing_attachment_metadata", func(t *testing.T) {
 		ctx := context.Background()
 		s, _ := database(t)
 		m := storetest.Message("a", "one", "alice")
@@ -185,8 +185,25 @@ func TestIntakeFilteringAndNoBindingForHelp(t *testing.T) {
 		}
 		d, err := s.ClaimDelivery(ctx)
 		storetest.Must(t, err)
-		if d == nil || !strings.Contains(d.Text, "Attachments") {
-			t.Fatal("attachment limitation missing")
+		if d == nil || d.Text != gateway.AttachmentNotice("attachment_metadata_missing") {
+			t.Fatal("missing notice for unavailable attachment metadata")
+		}
+	})
+	t.Run("empty_without_attachment", func(t *testing.T) {
+		s, _ := database(t)
+		m := storetest.Message("empty", "empty-thread", "alice")
+		m.Text = "  "
+		accept(t, s, m)
+		backend := &fakeAgently{}
+		work(t, gateway.Worker{Store: s, Policy: policy(), Clients: backend, AgentID: "steward"})
+		created, queries := backend.snapshot()
+		if len(created) != 0 || len(queries) != 0 {
+			t.Fatal("empty message created a conversation/query")
+		}
+		d, err := s.ClaimDelivery(context.Background())
+		storetest.Must(t, err)
+		if d == nil || d.Text != "Mention the bot and include a question." {
+			t.Fatal("empty message lost its help notice")
 		}
 	})
 }
@@ -364,13 +381,12 @@ func TestTerminalFailuresUseControlledReplies(t *testing.T) {
 		t.Run(state, func(t *testing.T) {
 			s, _ := database(t)
 			m := storetest.Message("a", "one", "alice")
-			m.HasAttachments = true
 			accept(t, s, m)
 			backend := &fakeAgently{state: state}
 			work(t, gateway.Worker{Store: s, Policy: policy(), Clients: backend, AgentID: "steward"})
 			d, err := s.ClaimDelivery(context.Background())
 			storetest.Must(t, err)
-			if d == nil || !strings.Contains(d.Text, "did not complete") || !strings.Contains(d.Text, "Attachments were not read") || strings.Contains(d.Text, "TEST RESPONSE") {
+			if d == nil || !strings.Contains(d.Text, "did not complete") || strings.Contains(d.Text, "TEST RESPONSE") {
 				t.Fatal("failure did not produce a controlled reply")
 			}
 		})

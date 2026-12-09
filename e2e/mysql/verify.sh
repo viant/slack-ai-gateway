@@ -53,6 +53,7 @@ assert_runtime_indexes() {
 assert_leaf_cascades() {
   [ "$(sql "SELECT delete_rule FROM information_schema.referential_constraints WHERE constraint_schema=DATABASE() AND table_name='slack_outgoing_message' AND referenced_table_name='gateway_job'")" = CASCADE ]
   [ "$(sql "SELECT delete_rule FROM information_schema.referential_constraints WHERE constraint_schema=DATABASE() AND table_name='slack_delivery_resolution' AND referenced_table_name='slack_outgoing_message'")" = CASCADE ]
+  [ "$(sql "SELECT delete_rule FROM information_schema.referential_constraints WHERE constraint_schema=DATABASE() AND table_name='gateway_job_attachment' AND referenced_table_name='gateway_job'")" = CASCADE ]
 }
 assert_job_kind() {
   [ "$(sql "SELECT COUNT(*) FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name='gateway_job' AND column_name='gateway_job_kind' AND data_type='varchar' AND character_maximum_length=128 AND is_nullable='NO' AND BINARY column_default=BINARY 'prompt'")" = 1 ]
@@ -62,34 +63,34 @@ assert_session_value() {
   [ "$(sql "SELECT COUNT(*) FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name='backend_user_session' AND column_name='slack_user_display_name' AND data_type='text' AND is_nullable='NO'")" = 1 ]
 }
 business_checksum() {
-  sql 'CHECKSUM TABLE integration,conversation_binding,gateway_job,slack_outgoing_message,slack_delivery_resolution,slack_agent_session_publication,backend_user_session,backend_login_attempt EXTENDED'
+  sql 'CHECKSUM TABLE integration,conversation_binding,gateway_job,gateway_job_attachment,slack_outgoing_message,slack_delivery_resolution,slack_agent_session_publication,backend_user_session,backend_login_attempt EXTENDED'
 }
 auto_increment_values() {
   sql "SELECT table_name,auto_increment FROM information_schema.tables WHERE table_schema=DATABASE() AND table_name!='schema_version' ORDER BY table_name"
 }
 
 load_schema
-[ "$(sql 'SELECT get_schema_version()')" = 2 ]
+[ "$(sql 'SELECT get_schema_version()')" = 3 ]
 assert_runtime_indexes
 assert_leaf_cascades
 assert_session_value
 assert_job_kind
-[ "$(sql "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=DATABASE()")" = 9 ]
+[ "$(sql "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=DATABASE()")" = 10 ]
 [ "$(sql "SELECT COUNT(*) FROM information_schema.table_constraints WHERE table_schema=DATABASE() AND constraint_type='CHECK'")" = 0 ]
-[ "$(sql "SELECT GROUP_CONCAT(table_name ORDER BY table_name) FROM information_schema.tables WHERE table_schema=DATABASE() AND table_name!='schema_version'")" = backend_login_attempt,backend_user_session,conversation_binding,gateway_job,integration,slack_agent_session_publication,slack_delivery_resolution,slack_outgoing_message ]
+[ "$(sql "SELECT GROUP_CONCAT(table_name ORDER BY table_name) FROM information_schema.tables WHERE table_schema=DATABASE() AND table_name!='schema_version'")" = backend_login_attempt,backend_user_session,conversation_binding,gateway_job,gateway_job_attachment,integration,slack_agent_session_publication,slack_delivery_resolution,slack_outgoing_message ]
 [ "$(sql "SELECT COUNT(*) FROM information_schema.columns WHERE table_schema=DATABASE() AND data_type='varchar' AND character_maximum_length IN (32,64) AND NOT (table_name='backend_login_attempt' AND column_name IN ('login_ticket_hash','oauth_state_hash','browser_binding_hash'))")" = 0 ]
 [ "$(sql "SELECT COUNT(*) FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name='backend_login_attempt' AND column_name IN ('login_ticket_hash','oauth_state_hash','browser_binding_hash') AND data_type='varchar' AND character_maximum_length=64")" = 3 ]
 [ "$(sql "SELECT COUNT(*) FROM information_schema.columns WHERE table_schema=DATABASE() AND (column_name IN ('gateway_request_id','slack_thread_root_message_id','slack_prompt_message_id','slack_progress_message_id','slack_message_id')) AND character_maximum_length=255")" = 8 ]
 [ "$(sql "SELECT character_maximum_length FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name='integration' AND column_name='name'")" = 128 ]
 [ "$(sql "SELECT data_type FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name='gateway_job' AND column_name='gateway_execution_result_text'")" = longtext ]
-[ "$(sql "SELECT COUNT(*) FROM information_schema.key_column_usage WHERE table_schema=DATABASE() AND referenced_table_name IS NOT NULL")" = 11 ]
+[ "$(sql "SELECT COUNT(*) FROM information_schema.key_column_usage WHERE table_schema=DATABASE() AND referenced_table_name IS NOT NULL")" = 12 ]
 [ "$(sql "SELECT COUNT(*) FROM information_schema.columns WHERE table_schema=DATABASE() AND (column_name LIKE '%\_at' OR column_name LIKE '%\_until') AND (data_type!='datetime' OR datetime_precision!=3)")" = 0 ]
 [ "$(sql "SELECT COUNT(*) FROM information_schema.columns WHERE table_schema=DATABASE() AND ((table_name='gateway_job' AND column_name IN ('prompt_text','gateway_execution_result_text')) OR (table_name='slack_outgoing_message' AND column_name='slack_message_text')) AND is_nullable='YES'")" = 3 ]
 [ "$(sql "SELECT COUNT(*) FROM (SELECT constraint_name,table_name FROM information_schema.key_column_usage WHERE table_schema=DATABASE() AND referenced_table_name IS NOT NULL GROUP BY constraint_name,table_name HAVING COUNT(*)>1) composite_fks")" = 0 ]
-[ "$(sql "SELECT COUNT(*) FROM information_schema.columns WHERE table_schema=DATABASE() AND column_name='updated_at'")" = 6 ]
+[ "$(sql "SELECT COUNT(*) FROM information_schema.columns WHERE table_schema=DATABASE() AND column_name='updated_at'")" = 7 ]
 [ "$(sql "SELECT GROUP_CONCAT(column_name ORDER BY seq_in_index) FROM information_schema.statistics WHERE table_schema=DATABASE() AND table_name='gateway_job' AND index_name='gateway_job_thread'")" = integration_id,slack_channel_id,slack_thread_root_message_id,gateway_execution_state,id ]
 [ "$(sql "SELECT GROUP_CONCAT(column_name ORDER BY seq_in_index) FROM information_schema.statistics WHERE table_schema=DATABASE() AND table_name='slack_outgoing_message' AND index_name='slack_outgoing_message_cooldown'")" = slack_delivery_state,slack_delivery_next_attempt_at,job_id ]
-[ "$(sql 'SELECT (SELECT COUNT(*) FROM integration)+(SELECT COUNT(*) FROM conversation_binding)+(SELECT COUNT(*) FROM gateway_job)+(SELECT COUNT(*) FROM slack_outgoing_message)+(SELECT COUNT(*) FROM slack_delivery_resolution)+(SELECT COUNT(*) FROM slack_agent_session_publication)+(SELECT COUNT(*) FROM backend_user_session)+(SELECT COUNT(*) FROM backend_login_attempt)')" = 0 ]
+[ "$(sql 'SELECT (SELECT COUNT(*) FROM integration)+(SELECT COUNT(*) FROM conversation_binding)+(SELECT COUNT(*) FROM gateway_job)+(SELECT COUNT(*) FROM gateway_job_attachment)+(SELECT COUNT(*) FROM slack_outgoing_message)+(SELECT COUNT(*) FROM slack_delivery_resolution)+(SELECT COUNT(*) FROM slack_agent_session_publication)+(SELECT COUNT(*) FROM backend_user_session)+(SELECT COUNT(*) FROM backend_login_attempt)')" = 0 ]
 
 # Records are explicit fixture facts; the DDL never inserts application data.
 sql "INSERT INTO integration(name,active,slack_app_id,slack_workspace_id,backend_type,backend_endpoint,backend_agent_id,backend_principal_id,created_at,updated_at) VALUES ('first',1,'A','W','agently','https://backend.example.test','agent','principal','1970-01-01 00:00:00.001','1970-01-01 00:00:00.001'),('second',1,'A2','W','agently','https://backend.example.test','agent','principal','1970-01-01 00:00:00.001','1970-01-01 00:00:00.001'),('first',0,'A','W','agently','https://backend.example.test','old-agent','principal','1970-01-01 00:00:00.001','1970-01-01 00:00:00.001'),('first',0,'A','W','agently','https://backend.example.test','older-agent','principal','1970-01-01 00:00:00.001','1970-01-01 00:00:00.001')"
@@ -142,13 +143,13 @@ sql "INSERT INTO backend_user_session(integration_id,slack_user_id,slack_user_di
 sql "INSERT INTO backend_login_attempt(backend_user_session_id,job_id,session_revision,login_ticket_hash,oauth_state_hash,browser_binding_hash,login_state,expires_at,created_at,updated_at) VALUES (1,1,2,REPEAT('a',64),REPEAT('b',64),REPEAT('c',64),'failed','1970-01-01 00:10:00.001','1970-01-01 00:00:00.001','1970-01-01 00:00:00.001')"
 sql "INSERT INTO slack_delivery_resolution(outgoing_message_id,resolution_action,duplicate_delivery_risk_accepted,created_at) VALUES (1,'retry',1,'1970-01-01 00:00:00.001')"
 
-# Canonical version 2 is already complete. Reapplication must preserve its rows,
+# Canonical version 3 is already complete. Reapplication must preserve its rows,
 # explicit IDs, counters and indexes without running historical repair steps.
 [ "$(docker inspect --format '{{ index .Config.Labels "com.viant.slack-ai-gateway.e2e" }}' "$container")" = schema-test ]
 before_reapply=$(business_checksum)
 before_auto_increment=$(auto_increment_values)
 load_schema
-[ "$(sql 'SELECT get_schema_version()')" = 2 ]
+[ "$(sql 'SELECT get_schema_version()')" = 3 ]
 assert_runtime_indexes
 assert_leaf_cascades
 assert_session_value
@@ -163,7 +164,7 @@ assert_job_kind
 # Upgrading restores retention columns/indexes while preserving application data.
 sql 'ALTER TABLE conversation_binding DROP INDEX conversation_binding_retention, DROP INDEX conversation_binding_retention_resume, DROP COLUMN retention_delete_started_at, DROP COLUMN retention_deleted_at; ALTER TABLE gateway_job DROP INDEX gateway_job_retention_thread, DROP INDEX gateway_job_retention_binding, DROP INDEX gateway_job_retention_technical; ALTER TABLE slack_outgoing_message DROP INDEX slack_outgoing_message_retention; CALL set_schema_version(1)'
 load_schema
-[ "$(sql 'SELECT get_schema_version()')" = 2 ]
+[ "$(sql 'SELECT get_schema_version()')" = 3 ]
 assert_runtime_indexes
 [ "$(business_checksum)" = "$before_reapply" ]
 [ "$(auto_increment_values)" = "$before_auto_increment" ]
@@ -174,7 +175,7 @@ assert_runtime_indexes
 sql 'DELETE FROM schema_version'
 [ "$(sql 'SELECT get_schema_version()')" = 0 ]
 load_schema
-[ "$(sql 'SELECT get_schema_version()')" = 2 ]
+[ "$(sql 'SELECT get_schema_version()')" = 3 ]
 assert_runtime_indexes
 assert_leaf_cascades
 assert_session_value
@@ -183,17 +184,14 @@ assert_job_kind
 [ "$(auto_increment_values)" = "$before_auto_increment" ]
 
 # This script cannot downgrade a future schema or alter its business rows.
-sql 'CALL set_schema_version(3)'
-if load_schema >/dev/null 2>&1; then
-  echo 'Expected newer schema version rejection' >&2
-  exit 1
-fi
-[ "$(sql 'SELECT get_schema_version()')" = 3 ]
+sql 'CALL set_schema_version(4)'
+load_schema
+[ "$(sql 'SELECT get_schema_version()')" = 4 ]
 assert_runtime_indexes
 assert_leaf_cascades
 [ "$(business_checksum)" = "$before_reapply" ]
 [ "$(auto_increment_values)" = "$before_auto_increment" ]
-sql 'CALL set_schema_version(2)'
+sql 'CALL set_schema_version(3)'
 
 # A malformed unversioned table is rejected before creating business tables or
 # recording version 1. Existing data and the empty version table are retained.

@@ -74,6 +74,37 @@ func (x *execution) recover(ctx context.Context, _ *Input, out *Output) error {
 		if _, closed := closures[key]; closed && !gateway.JobKind(j.GatewayJobKind).IsAccount() {
 			continue
 		}
+		if j.BackendSubmissionStartedAt == nil && !gateway.JobKind(j.GatewayJobKind).IsAccount() {
+			reason := ""
+			for _, a := range j.GatewayJobAttachments {
+				if a == nil {
+					reason = "attachment_metadata_missing"
+					break
+				}
+				switch a.UploadState {
+				case "pending", "uploaded":
+				case "uploading", "uncertain":
+					reason = "attachment_upload_uncertain"
+				case "failed":
+					if gateway.AttachmentNotice(a.UploadReason) != "" {
+						reason = a.UploadReason
+					} else {
+						reason = "attachment_upload_failed"
+					}
+				default:
+					reason = "attachment_metadata_missing"
+				}
+				if reason != "" {
+					break
+				}
+			}
+			if reason != "" {
+				if err := x.rejectAttachmentJob(ctx, j, reason); err != nil {
+					return err
+				}
+				continue
+			}
+		}
 		r := jobUpdate(j)
 		if j.BackendSubmissionStartedAt != nil {
 			r.SetGatewayExecutionState("querying")

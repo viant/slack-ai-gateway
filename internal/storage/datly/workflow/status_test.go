@@ -329,3 +329,15 @@ func TestStatusReceiptKeepsNativeUTCMillisecondsAndSparseOwnership(t *testing.T)
 		t.Fatal("status receipt overwrote unrelated request ownership")
 	}
 }
+
+func TestAttachmentPreparationStatus(t *testing.T) {
+	now := time.Now()
+	preparing := projectMessageStatus(&jr.GatewayJob{GatewayExecutionState: "processing", PromptHasAttachments: 1}, now)
+	if preparing.Phase != "uploading" || preparing.Terminal || preparing.Submitted {
+		t.Fatalf("preparation=%+v", preparing)
+	}
+	stopped := projectMessageStatus(&jr.GatewayJob{GatewayExecutionState: "completed", GatewayExecutionReason: "attachment_upload_uncertain", GatewayExecutionOutcome: "not_submitted", SlackOutgoingMessages: []*jr.SlackOutgoingMessage{{SlackDeliveryState: "pending"}}}, now)
+	if stopped.Phase != "attachment_failed" || !stopped.Terminal || stopped.Submitted || !finalProgressPhase(stopped.Phase) {
+		t.Fatalf("file rejection=%+v", stopped)
+	}
+}

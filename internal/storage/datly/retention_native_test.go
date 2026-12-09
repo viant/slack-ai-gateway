@@ -2,6 +2,7 @@ package datly_test
 
 import (
 	"context"
+	"fmt"
 	"testing"
 	"time"
 
@@ -244,6 +245,8 @@ func retentionNativePhysicalRowBudget(t *testing.T, driver string) {
 	tx, err := f.db.BeginTx(ctx, nil)
 	storetest.Must(t, err)
 	for n := 1; n <= 205; n++ {
+		_, attachmentErr := tx.Exec("INSERT INTO gateway_job_attachment(job_id,attachment_index,slack_file_id,file_name,created_at,updated_at) VALUES(?,?,?,'retained-file',?,?)", jobID, n, fmt.Sprintf("F-%d", n), old, old)
+		storetest.Must(t, attachmentErr)
 		r, e := tx.Exec("INSERT INTO slack_outgoing_message(job_id,slack_message_index,slack_message_text,slack_delivery_state,created_at,updated_at) VALUES(?,?,'old body','delivered',?,?)", jobID, n, old, old)
 		storetest.Must(t, e)
 		id, e := r.LastInsertId()
@@ -268,7 +271,7 @@ func retentionNativePhysicalRowBudget(t *testing.T, driver string) {
 	c.Kind = gateway.RetentionResume
 	total := func() int {
 		sum := 0
-		for _, table := range []string{"gateway_job", "slack_outgoing_message", "slack_delivery_resolution", "backend_login_attempt", "slack_agent_session_publication", "conversation_binding"} {
+		for _, table := range []string{"gateway_job", "gateway_job_attachment", "slack_outgoing_message", "slack_delivery_resolution", "backend_login_attempt", "slack_agent_session_publication", "conversation_binding"} {
 			var n int
 			storetest.Must(t, f.db.QueryRow("SELECT COUNT(*) FROM "+table).Scan(&n))
 			sum += n

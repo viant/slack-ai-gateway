@@ -179,6 +179,9 @@ func (s *Service) requireLogin(ctx context.Context, job *gateway.GatewayJob, exp
 	}
 	signIn := "[" + escapedLabel.String() + "](" + link + ")"
 	text := "Your question was not submitted. " + signIn + ", then send it again."
+	if job.HasAttachments || len(job.Attachments) != 0 {
+		text = "Your question was not submitted. " + signIn + ", then send your question and files again."
+	}
 	if !job.BackendSubmissionStartedAt.IsZero() && job.QueryNotSent == nil {
 		text = signIn + " to check your existing request. Your question will not be submitted again."
 	}
@@ -517,4 +520,24 @@ func (c *userClient) ReadTurn(ctx context.Context, conversation, request string,
 	}
 	turn, err := c.inner.ReadTurn(ctx, conversation, request, observe)
 	return turn, c.service.clientFailure(ctx, c.user, c.entry, err)
+}
+
+func (c *userClient) UploadFile(ctx context.Context, conversation string, file gateway.FileContent) (gateway.FileReference, error) {
+	if err := c.current(); err != nil {
+		return gateway.FileReference{}, err
+	}
+	uploader, ok := c.inner.(gateway.FileUploader)
+	if !ok {
+		return gateway.FileReference{}, &gateway.AttachmentError{Reason: "attachment_backend_unsupported"}
+	}
+	reference, err := uploader.UploadFile(ctx, conversation, file)
+	if err = c.service.clientFailure(ctx, c.user, c.entry, err); err != nil {
+		return gateway.FileReference{}, err
+	}
+	// Do not publish a receipt to a caller whose credentials changed while the
+	// server was accepting the file. The upload may exist, but no Query follows.
+	if err := c.current(); err != nil {
+		return gateway.FileReference{}, err
+	}
+	return reference, nil
 }

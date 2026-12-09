@@ -79,7 +79,7 @@ func (*Workflow) Exec(ctx context.Context, session handler.Session, in *Input, o
 			switch in.Action {
 			case "claim_job", "claim_account_job":
 				return nil
-			case "enqueue", "bind_job", "begin_create", "set_conversation", "begin_query", "schedule_poll", "complete", "observe", "close_thread", "reject", "fail_unstarted":
+			case "begin_attachment_upload", "save_attachment_upload", "reject_attachments", "enqueue", "bind_job", "begin_create", "set_conversation", "begin_query", "schedule_poll", "complete", "observe", "close_thread", "reject", "fail_unstarted":
 				return gateway.ErrConflict
 			}
 		}
@@ -124,6 +124,8 @@ func (x *execution) execute(ctx context.Context, in *Input, out *Output) error {
 		return x.existingEvent(ctx, in, out)
 	case "enqueue":
 		return x.enqueue(ctx, in, out)
+	case "begin_attachment_upload", "save_attachment_upload", "reject_attachments":
+		return x.attachments(ctx, in)
 	case "fail_unstarted":
 		return x.failUnstarted(ctx, in, out)
 	case "fail_cleanup":

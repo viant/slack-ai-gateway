@@ -50,3 +50,22 @@ func TestSubmittedOutageNoticeDescribesPastAttempt(t *testing.T) {
 		t.Fatalf("historical outage notice promises future checking or contradicts submission: %s", text)
 	}
 }
+
+func TestFileQuestionSignInNoticeRequestsFilesAgain(t *testing.T) {
+	store := newMemoryStore()
+	service := testService(t, store, newCoreFixture(t))
+	job := &gateway.GatewayJob{ID: 1, Message: gateway.Message{AuthorID: "alice", HasAttachments: true}}
+	if err := service.RequireLogin(context.Background(), job); err != nil {
+		t.Fatal(err)
+	}
+	if len(store.requests) != 1 || !strings.Contains(store.requests[0].NoticeText, "send your question and files again") {
+		t.Fatal("file question sign-in could cause a text-only resend")
+	}
+	job.BackendSubmissionStartedAt = time.Now()
+	if err := service.RequireLogin(context.Background(), job); err != nil {
+		t.Fatal(err)
+	}
+	if notice := store.requests[len(store.requests)-1].NoticeText; strings.Contains(notice, "files again") || !strings.Contains(notice, "existing request") {
+		t.Fatal("an already submitted file question was offered for resubmission")
+	}
+}

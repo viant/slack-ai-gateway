@@ -146,6 +146,7 @@ func (s *Store) checkSchema(ctx context.Context) error {
 		"SELECT id,gateway_request_id,gateway_job_kind,integration_id,conversation_binding_id,slack_event_id,slack_channel_id,slack_conversation_type,slack_thread_root_message_id,slack_prompt_message_id,slack_prompt_author_id,prompt_text,prompt_has_attachments,gateway_execution_state,gateway_execution_reason,gateway_execution_outcome,gateway_execution_result_text,gateway_execution_claim_count,backend_submission_started_at,backend_next_poll_at,backend_poll_attempts,backend_poll_ready,backend_observed_state,backend_observed_at,backend_observation_uncertain_since,slack_progress_mode,slack_progress_message_id,slack_progress_state,slack_progress_phase,slack_progress_reason,slack_progress_revision,slack_progress_sent_revision,slack_progress_attempts,slack_progress_next_attempt_at,slack_progress_refresh_at,slack_progress_rate_limited_until,slack_progress_first_sent_at,slack_progress_last_sent_at,created_at,gateway_execution_updated_at,gateway_status_updated_at,gateway_execution_finished_at,content_purged_at FROM gateway_job LIMIT 0",
 		"SELECT id,integration_id,slack_user_id,slack_user_display_name,backend_principal_id,session_value,session_state,session_revision,created_at,updated_at FROM backend_user_session LIMIT 0",
 		"SELECT id,backend_user_session_id,job_id,session_revision,login_ticket_hash,oauth_state_hash,browser_binding_hash,login_state,expires_at,created_at,updated_at FROM backend_login_attempt LIMIT 0",
+		"SELECT id,job_id,attachment_index,slack_file_id,file_name,mime_type,size_bytes,upload_state,upload_reason,backend_file_id,backend_file_uri,created_at,updated_at FROM gateway_job_attachment LIMIT 0",
 		"SELECT id,job_id,slack_message_index,slack_message_text,slack_message_kind,slack_delivery_state,slack_delivery_attempts,slack_delivery_next_attempt_at,slack_message_id,created_at,updated_at,slack_message_format FROM slack_outgoing_message LIMIT 0",
 		"SELECT id,outgoing_message_id,resolution_action,slack_message_id,duplicate_delivery_risk_accepted,created_at FROM slack_delivery_resolution LIMIT 0",
 		"SELECT id,initial_integration_id,slack_channel_id,slack_thread_root_message_id,latest_status_job_id,status_source_job_id,slack_initiator_user_id,slack_agent_desired_status,slack_agent_observed_status,slack_session_observed_status,slack_publication_revision,slack_publication_sent_revision,slack_publication_claimed_revision,slack_publication_state,slack_publication_attempts,slack_publication_next_attempt_at,slack_publication_refresh_at,slack_publication_rate_limited_until,slack_publication_first_sent_at,slack_publication_last_sent_at,slack_publication_reason,slack_publication_warning,created_at,updated_at FROM slack_agent_session_publication LIMIT 0",
@@ -174,16 +175,33 @@ func (s *Store) checkSchema(ctx context.Context) error {
 	if sessionIndexColumns != "backend_user_session_id,session_revision,id" {
 		return fmt.Errorf("incompatible gateway login attempt session index")
 	}
+	for _, index := range []struct{ name, columns string }{
+		{"gateway_job_attachment_job_position", "job_id,attachment_index"},
+		{"gateway_job_attachment_job_file", "job_id,slack_file_id"},
+	} {
+		var columns string
+		var unique int
+		if err = tx.QueryRowContext(ctx, "SELECT GROUP_CONCAT(name,',') FROM (SELECT name FROM pragma_index_info(?) ORDER BY seqno)", index.name).Scan(&columns); err != nil {
+			return fmt.Errorf("incompatible gateway attachment index %s: %w", index.name, err)
+		}
+		if err = tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM pragma_index_list('gateway_job_attachment') WHERE name=? AND "unique"=1 AND partial=0`, index.name).Scan(&unique); err != nil {
+			return err
+		}
+		if columns != index.columns || unique != 1 {
+			return fmt.Errorf("incompatible gateway attachment index %s", index.name)
+		}
+	}
 	for _, leaf := range []struct{ table, column, parent string }{
 		{"slack_outgoing_message", "job_id", "gateway_job"},
 		{"slack_delivery_resolution", "outgoing_message_id", "slack_outgoing_message"},
+		{"gateway_job_attachment", "job_id", "gateway_job"},
 	} {
 		var count int
 		if err = tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM pragma_foreign_key_list(?) WHERE "from"=? AND "table"=? AND "to"='id' AND on_delete='CASCADE'`, leaf.table, leaf.column, leaf.parent).Scan(&count); err != nil {
 			return err
 		}
 		if count != 1 {
-			return fmt.Errorf("incompatible gateway delivery relationship %s.%s", leaf.table, leaf.column)
+			return fmt.Errorf("incompatible gateway relationship %s.%s", leaf.table, leaf.column)
 		}
 	}
 	return nil

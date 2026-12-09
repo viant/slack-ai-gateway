@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"time"
 
+	sdk "github.com/slack-go/slack"
 	"github.com/slack-go/slack/socketmode"
 	"github.com/viant/slack-ai-gateway/internal/gateway"
 )
@@ -26,6 +27,7 @@ type Source struct {
 	route     gateway.Route
 	botUserID string
 	log       *slog.Logger
+	files     *sdk.Client
 }
 
 func (s *Source) Run(ctx context.Context, sink gateway.EventSink, ready func()) (runErr error) {

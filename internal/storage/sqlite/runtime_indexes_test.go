@@ -10,9 +10,9 @@ import (
 	"github.com/viant/slack-ai-gateway/migrations"
 )
 
-func TestRuntimeIndexMigrationPreservesVersionOneRowsAndChecksum(t *testing.T) {
+func TestBaselineRuntimeIndexesPreserveRowsOnReapply(t *testing.T) {
 	ctx := context.Background()
-	path := filepath.Join(t.TempDir(), "version-one.sqlite")
+	path := filepath.Join(t.TempDir(), "baseline-indexes.sqlite")
 	db, err := sql.Open("sqlite", path)
 	storetest.Must(t, err)
 	initial, err := migrations.SQLite.ReadFile("sqlite/001_initial.sql")
@@ -33,16 +33,14 @@ func TestRuntimeIndexMigrationPreservesVersionOneRowsAndChecksum(t *testing.T) {
 	s, err := Open(ctx, path, false)
 	storetest.Must(t, err)
 	defer s.Close()
-	if err = s.CheckSchema(ctx); err == nil {
-		t.Fatal("opening version one silently applied the index migration")
-	}
+	storetest.Must(t, s.CheckSchema(ctx))
 	storetest.Must(t, s.Migrate(ctx))
 	inspection := fixtureDB(t, s)
 	var id int64
 	var text, request, checksum string
 	storetest.Must(t, inspection.QueryRowContext(ctx, "SELECT id,prompt_text,gateway_request_id FROM gateway_job WHERE slack_event_id='kept-event'").Scan(&id, &text, &request))
 	if id != 42 || text != "kept Unicode 🙂" || request != "kept-request" {
-		t.Fatal("index migration changed durable work")
+		t.Fatal("baseline reapplication changed durable work")
 	}
 	storetest.Must(t, inspection.QueryRowContext(ctx, "SELECT checksum FROM schema_migrations WHERE version=1").Scan(&checksum))
 	if checksum != list[0].checksum {
@@ -52,7 +50,7 @@ func TestRuntimeIndexMigrationPreservesVersionOneRowsAndChecksum(t *testing.T) {
 	storetest.Must(t, inspection.QueryRowContext(ctx, "SELECT COUNT(*) FROM schema_migrations").Scan(&versions))
 	storetest.Must(t, inspection.QueryRowContext(ctx, "SELECT COUNT(*) FROM sqlite_master WHERE type='index' AND name IN ('gateway_job_state','slack_agent_session_publication_cooldown')").Scan(&indexes))
 	if versions != len(list) || indexes != 2 {
-		t.Fatalf("incomplete additive migration: versions=%d indexes=%d", versions, indexes)
+		t.Fatalf("incomplete baseline: versions=%d indexes=%d", versions, indexes)
 	}
 	for _, index := range []struct{ name, columns string }{
 		{"gateway_job_state", "gateway_execution_state,integration_id,id"},

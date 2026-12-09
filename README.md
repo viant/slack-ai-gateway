@@ -165,6 +165,13 @@ DM needs `im:read`,
 `im:history` and `message.im`. Reinstall the app after changing scopes. The manifest
 includes the agent experience used by optional native progress indicators.
 
+Files uploaded directly to Slack can be sent to Agently with or without text.
+Grant the bot `files:read`, reinstall/reauthorize the app, and prepare MySQL version 3 before
+deploying this version. Files are uploaded before Query, with a 64 MiB limit per
+file; a failed file never falls back to a text-only question. See
+[file uploads](docs/attachments.md) and
+[database preparation](docs/mysql.md#prepare-an-existing-database-for-attachments).
+
 ## Configuration and storage
 
 Always pass `--config`; there is no automatic configuration discovery. The example's

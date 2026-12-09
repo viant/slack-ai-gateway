@@ -446,6 +446,16 @@ func (entity *GatewayJob) SetSlackOutgoingMessages(value []*SlackOutgoingMessage
 	}
 	entity.Has.SlackOutgoingMessages = true
 }
+func (entity *GatewayJob) GetGatewayJobAttachments() []*GatewayJobAttachment {
+	return entity.GatewayJobAttachments
+}
+func (entity *GatewayJob) SetGatewayJobAttachments(value []*GatewayJobAttachment) {
+	entity.GatewayJobAttachments = value
+	if entity.Has == nil {
+		entity.Has = &GatewayJobHas{}
+	}
+	entity.Has.GatewayJobAttachments = true
+}
 func (entity *SlackOutgoingMessage) GetId() int {
 	return entity.Id
 }
@@ -566,7 +576,153 @@ func (entity *SlackOutgoingMessage) SetSlackMessageFormat(value string) {
 	}
 	entity.Has.SlackMessageFormat = true
 }
+func (entity *GatewayJobAttachment) GetId() int {
+	return entity.Id
+}
+func (entity *GatewayJobAttachment) SetId(value int) {
+	entity.Id = value
+	if entity.Has == nil {
+		entity.Has = &GatewayJobAttachmentHas{}
+	}
+	entity.Has.Id = true
+}
+func (entity *GatewayJobAttachment) GetJobId() int {
+	return entity.JobId
+}
+func (entity *GatewayJobAttachment) SetJobId(value int) {
+	entity.JobId = value
+	if entity.Has == nil {
+		entity.Has = &GatewayJobAttachmentHas{}
+	}
+	entity.Has.JobId = true
+}
+func (entity *GatewayJobAttachment) GetAttachmentIndex() int {
+	return entity.AttachmentIndex
+}
+func (entity *GatewayJobAttachment) SetAttachmentIndex(value int) {
+	entity.AttachmentIndex = value
+	if entity.Has == nil {
+		entity.Has = &GatewayJobAttachmentHas{}
+	}
+	entity.Has.AttachmentIndex = true
+}
+func (entity *GatewayJobAttachment) GetSlackFileId() string {
+	return entity.SlackFileId
+}
+func (entity *GatewayJobAttachment) SetSlackFileId(value string) {
+	entity.SlackFileId = value
+	if entity.Has == nil {
+		entity.Has = &GatewayJobAttachmentHas{}
+	}
+	entity.Has.SlackFileId = true
+}
+func (entity *GatewayJobAttachment) GetFileName() string {
+	return entity.FileName
+}
+func (entity *GatewayJobAttachment) SetFileName(value string) {
+	entity.FileName = value
+	if entity.Has == nil {
+		entity.Has = &GatewayJobAttachmentHas{}
+	}
+	entity.Has.FileName = true
+}
+func (entity *GatewayJobAttachment) GetMimeType() string {
+	return entity.MimeType
+}
+func (entity *GatewayJobAttachment) SetMimeType(value string) {
+	entity.MimeType = value
+	if entity.Has == nil {
+		entity.Has = &GatewayJobAttachmentHas{}
+	}
+	entity.Has.MimeType = true
+}
+func (entity *GatewayJobAttachment) GetSizeBytes() *int64 {
+	return entity.SizeBytes
+}
+func (entity *GatewayJobAttachment) SetSizeBytes(value *int64) {
+	entity.SizeBytes = value
+	if entity.Has == nil {
+		entity.Has = &GatewayJobAttachmentHas{}
+	}
+	entity.Has.SizeBytes = true
+}
+func (entity *GatewayJobAttachment) GetUploadState() string {
+	return entity.UploadState
+}
+func (entity *GatewayJobAttachment) SetUploadState(value string) {
+	entity.UploadState = value
+	if entity.Has == nil {
+		entity.Has = &GatewayJobAttachmentHas{}
+	}
+	entity.Has.UploadState = true
+}
+func (entity *GatewayJobAttachment) GetUploadReason() string {
+	return entity.UploadReason
+}
+func (entity *GatewayJobAttachment) SetUploadReason(value string) {
+	entity.UploadReason = value
+	if entity.Has == nil {
+		entity.Has = &GatewayJobAttachmentHas{}
+	}
+	entity.Has.UploadReason = true
+}
+func (entity *GatewayJobAttachment) GetBackendFileId() *string {
+	return entity.BackendFileId
+}
+func (entity *GatewayJobAttachment) SetBackendFileId(value *string) {
+	entity.BackendFileId = value
+	if entity.Has == nil {
+		entity.Has = &GatewayJobAttachmentHas{}
+	}
+	entity.Has.BackendFileId = true
+}
+func (entity *GatewayJobAttachment) GetBackendFileUri() *string {
+	return entity.BackendFileUri
+}
+func (entity *GatewayJobAttachment) SetBackendFileUri(value *string) {
+	entity.BackendFileUri = value
+	if entity.Has == nil {
+		entity.Has = &GatewayJobAttachmentHas{}
+	}
+	entity.Has.BackendFileUri = true
+}
+func (entity *GatewayJobAttachment) GetCreatedAt() time.Time {
+	return entity.CreatedAt
+}
+func (entity *GatewayJobAttachment) SetCreatedAt(value time.Time) {
+	entity.CreatedAt = value
+	if entity.Has == nil {
+		entity.Has = &GatewayJobAttachmentHas{}
+	}
+	entity.Has.CreatedAt = true
+}
+func (entity *GatewayJobAttachment) GetUpdatedAt() time.Time {
+	return entity.UpdatedAt
+}
+func (entity *GatewayJobAttachment) SetUpdatedAt(value time.Time) {
+	entity.UpdatedAt = value
+	if entity.Has == nil {
+		entity.Has = &GatewayJobAttachmentHas{}
+	}
+	entity.Has.UpdatedAt = true
+}
 func (input *Input) ProjectCurrentSlackOutgoingMessagesParentKeys(previous []*CurrentWriterView) ([]struct {
+	JobId int `sqlx:"job_id"`
+}, error) {
+	result := []struct {
+		JobId int `sqlx:"job_id"`
+	}{}
+	for _, row := range previous {
+		if row == nil {
+			continue
+		}
+		result = append(result, struct {
+			JobId int `sqlx:"job_id"`
+		}{JobId: row.Id})
+	}
+	return result, nil
+}
+func (input *Input) ProjectCurrentGatewayJobAttachmentsParentKeys(previous []*CurrentWriterView) ([]struct {
 	JobId int `sqlx:"job_id"`
 }, error) {
 	result := []struct {

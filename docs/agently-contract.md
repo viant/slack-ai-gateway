@@ -32,6 +32,7 @@ rejected. See
 | Verify agent listing | `GET /v1/workspace/metadata` | Configured agent in `agentInfos[].id` |
 | Create conversation | `POST /v1/conversations`, JSON `agentId` | Nonempty conversation ID |
 | Verify ownership and wire mapping | `GET /v1/conversations/{id}?includeTranscript=false` | Matching `id`, `createdByUserId`, `agentId`; optional `aguiThreadId` |
+| Upload an original Slack file | `POST /v1/files`, native SDK multipart | Confirmed file `id` and `uri`; optional canonical name, MIME and size |
 | Submit chat once | `POST /v1/ag-ui/run`, `Accept: text/event-stream` | Root `RUN_STARTED` with matching thread/run, protocol `1.0`, native turn identity |
 | Observe an admitted run | Same endpoint, `operation: run.attach`, empty `messages` | Replay of the exact run without a new prompt |
 | Read the canonical turn | `GET /v1/conversations/{id}/transcript` | Matching conversation and exactly one matching native turn |
@@ -47,8 +48,13 @@ request IDs. The store records `backend_submission_started_at` before submission
 it does not retain a second copy of the gateway request ID as `turn_id`.
 
 Chat sends only the new user message, an `agently` version-1 extension with
-operation `chat`, and payload `agentId`, `useServerState: true`. Core owns history.
-No user, owner, client-state, tools or parent-run override is supplied.
+operation `chat`, and payload `agentId`, `useServerState: true`, plus native
+`attachments` when files have been uploaded and their receipts persisted.
+Upload uses the original native conversation ID, while chat keeps its existing
+wire thread/run identities. Files never change the durable request ID.
+Core owns history.
+No user, owner, client-state, tools or parent-run override is supplied. See
+[file preparation, restart and failure behavior](attachments.md).
 
 The SDK owns SSE parsing and observes the root run. Child-run completion does not
 finish the observer. After root completion, the adapter immediately reads the exact
@@ -175,7 +181,7 @@ Scy-compatible OAuth formats; it is not overridden by the gateway YAML.
 
 A private in-memory cookie jar holds the BFF session. The `/me` subject must match
 `principal_id` exactly, with provider `session`. Before create, the session is
-verified. Before each query or reattachment, the conversation owner and agent
+verified. Before each file upload, query or reattachment, the conversation owner and agent
 are also verified; canonical transcript reads then belong to that verified
 observation. Ownership lookup is not repeated before every transcript GET.
 Cookie-authenticated mutations send the destination's scheme and authority as

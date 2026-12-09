@@ -173,3 +173,58 @@ func TestQualifyGeneratedFileLinksPreservesCode(t *testing.T) {
 		})
 	}
 }
+
+func TestQualifyNativeUploadedFileLinks(t *testing.T) {
+	const base = "https://backend.example.test/deployment"
+	for _, test := range []struct {
+		name, text, want string
+	}{
+		{"native file", "[Original](/v1/files/file?conversationId=c)", "[Original](" + base + "/v1/files/file?conversationId=c&raw=1)"},
+		{"opaque identifier and fragment", "[Original](/v1/files/a%2Fb%25?conversationId=c%2Fd#part)", "[Original](" + base + "/v1/files/a%2Fb%25?conversationId=c%2Fd&raw=1#part)"},
+		{"raw parameter replaced", "[Original](/v1/files/file?raw=0&conversationId=c)", "[Original](" + base + "/v1/files/file?conversationId=c&raw=1)"},
+		{"raw already selected", "[Original](/v1/files/file?conversationId=c&raw=1)", "[Original](" + base + "/v1/files/file?conversationId=c&raw=1)"},
+		{"angle destination and title", `[Original](</v1/files/file?conversationId=c> "File")`, `[Original](<` + base + `/v1/files/file?conversationId=c&raw=1> "File")`},
+		{"mixed native and generated files", "[Original](/v1/files/file?conversationId=c) [Export](/v1/api/generated-files/export/download)", "[Original](" + base + "/v1/files/file?conversationId=c&raw=1) [Export](" + base + "/v1/api/generated-files/export/download)"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			got := qualifyGeneratedFileLinks(test.text, base+"///")
+			if got != test.want || qualifyGeneratedFileLinks(got, base) != got {
+				t.Fatalf("native file delivery URL changed incorrectly: got=%q want=%q", got, test.want)
+			}
+		})
+	}
+}
+
+func TestQualifyNativeUploadedFileLinksPreservesOtherText(t *testing.T) {
+	const link = "[Original](/v1/files/file?conversationId=c)"
+	for _, text := range []string{
+		"[Original](https://backend.example.test/v1/files/file?conversationId=c)",
+		"[Original](//backend.example.test/v1/files/file?conversationId=c)",
+		"[Original](v1/files/file?conversationId=c)",
+		"[Original](/v1/files/file)",
+		"[Original](/v1/files/file?conversationId=)",
+		"[Original](/v1/files/file?conversationId=c&conversationId=other)",
+		"[Original](/v1/files/file?conversationId=%zz)",
+		"[Original](/v1/files/?conversationId=c)",
+		"[Original](/v1/files/one/two?conversationId=c)",
+		"[Original](/v1/files/..?conversationId=c)",
+		"[Original](/v1/files/file/download?conversationId=c)",
+		"[Original](/v1/Files/file?conversationId=c)",
+		"/v1/files/file?conversationId=c",
+		"![Original](/v1/files/file?conversationId=c)",
+		"![" + link + "](/other/image)",
+		"`" + link + "`",
+		"```markdown\n" + link + "\n```",
+		"~~~markdown\n" + link + "\n~~~",
+		"    " + link,
+		"\t" + link,
+		`\[Original](/v1/files/file?conversationId=c)`,
+		"[Original][file]\n\n[file]: /v1/files/file?conversationId=c",
+	} {
+		t.Run(text, func(t *testing.T) {
+			if got := qualifyGeneratedFileLinks(text, "https://backend.example.test"); got != text {
+				t.Fatalf("unrelated native file text changed: got=%q want=%q", got, text)
+			}
+		})
+	}
+}

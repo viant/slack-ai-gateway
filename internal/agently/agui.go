@@ -13,9 +13,13 @@ import (
 
 func chatInput(threadID string, q gateway.Query) *agui.RunAgentInput {
 	useServerState := true
+	attachments := make([]agui.AttachmentRef, 0, len(q.Attachments))
+	for _, file := range q.Attachments {
+		attachments = append(attachments, agui.AttachmentRef{Name: file.Name, URI: file.URI, Mime: file.MIMEType})
+	}
 	props, _ := json.Marshal(agui.ForwardedProps{Agently: &agui.Extension{
 		Version: agui.ExtensionVersion, Operation: "chat", RequestID: q.MessageID,
-		Payload: &agui.ExecutionPayload{AgentID: q.AgentID, UseServerState: &useServerState},
+		Payload: &agui.ExecutionPayload{AgentID: q.AgentID, UseServerState: &useServerState, Attachments: attachments},
 	}})
 	content, _ := json.Marshal(q.Text)
 	// Preserve the pre-submission durable identity. PrepareAGUIChat creates a new

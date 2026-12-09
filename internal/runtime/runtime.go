@@ -327,7 +327,8 @@ func (r *Runtime) runPrepared(ctx context.Context, scheduler *workScheduler) err
 	startup := time.NewTimer(30 * time.Second)
 	select {
 	case <-ready:
-		w := gateway.Worker{Store: r.Store, Policy: r.Policy, Clients: r.Clients, Backend: r.Backend, UserAuthentication: r.UserAuthentication, AgentID: r.AgentID, Execute: execute,
+		files, _ := r.Source.(gateway.FileDownloader)
+		w := gateway.Worker{Store: r.Store, Policy: r.Policy, Clients: r.Clients, Backend: r.Backend, UserAuthentication: r.UserAuthentication, Files: files, AgentID: r.AgentID, Execute: execute,
 			ResponseMode: r.ResponseMode, DisplayName: r.DisplayName, Log: log,
 			OnThreadClosed: func(jobID int64, requestID, reason string) {
 				log.Warn("thread_closed", "job_id", jobID, "gateway_request_id", requestID, "reason", reason)

@@ -107,6 +107,8 @@ func StatusText(s GatewayJobProgress, now time.Time, displayName string) string 
 		"queued":                     "Your request is queued behind an earlier request in this thread.",
 		"blocked":                    "This request is blocked by an earlier request that needs operator attention.",
 		"contacting":                 contacting,
+		"uploading":                  "Preparing your files…",
+		"attachment_failed":          "The files could not be prepared. Your question was not submitted.",
 		"running":                    working,
 		"backend_queued":             queued,
 		"backend_recovering":         connection + " is temporarily unavailable. We are checking your existing request; it will not be submitted again.",

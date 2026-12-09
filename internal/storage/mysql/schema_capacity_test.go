@@ -32,13 +32,14 @@ func TestSchemaCapacityWithDefaultRowFormat(t *testing.T) {
 		name, kind, extra string
 		length            sql.NullInt64
 	}
-	tables := []string{"integration", "conversation_binding", "gateway_job", "slack_outgoing_message", "slack_delivery_resolution", "slack_agent_session_publication"}
+	tables := []string{"integration", "conversation_binding", "gateway_job", "gateway_job_attachment", "slack_outgoing_message", "slack_delivery_resolution", "slack_agent_session_publication"}
 	columns := map[string][]column{}
 	ids := map[string]int64{}
 	values := map[string]map[string]any{}
 	foreignKeys := map[string]map[string]string{
 		"conversation_binding":            {"integration_id": "integration"},
 		"gateway_job":                     {"integration_id": "integration", "conversation_binding_id": "conversation_binding"},
+		"gateway_job_attachment":          {"job_id": "gateway_job"},
 		"slack_outgoing_message":          {"job_id": "gateway_job"},
 		"slack_delivery_resolution":       {"outgoing_message_id": "slack_outgoing_message"},
 		"slack_agent_session_publication": {"initial_integration_id": "integration", "latest_status_job_id": "gateway_job", "status_source_job_id": "gateway_job"},
@@ -110,6 +111,7 @@ func TestSchemaCapacityWithDefaultRowFormat(t *testing.T) {
 		"integration":                     {"backend_type": 128},
 		"conversation_binding":            {"slack_thread_root_message_id": 255, "gateway_access_mode": 128, "gateway_binding_state": 128},
 		"gateway_job":                     {"gateway_request_id": 255, "slack_conversation_type": 128, "slack_thread_root_message_id": 255, "slack_prompt_message_id": 255, "gateway_execution_state": 128, "gateway_execution_outcome": 128, "slack_progress_mode": 128, "slack_progress_message_id": 255, "slack_progress_state": 128},
+		"gateway_job_attachment":          {"slack_file_id": 255, "mime_type": 255, "upload_state": 128, "upload_reason": 255, "backend_file_id": 255},
 		"slack_outgoing_message":          {"slack_message_kind": 128, "slack_delivery_state": 128, "slack_message_id": 255, "slack_message_format": 128},
 		"slack_delivery_resolution":       {"resolution_action": 128, "slack_message_id": 255},
 		"slack_agent_session_publication": {"slack_thread_root_message_id": 255, "slack_agent_desired_status": 128, "slack_agent_observed_status": 128, "slack_session_observed_status": 128, "slack_publication_state": 128},

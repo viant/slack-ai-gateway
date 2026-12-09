@@ -52,6 +52,7 @@ type GatewayJob struct {
 	ContentPurgedAt                  *time.Time              `json:",omitempty" sqlx:"content_purged_at"`
 	BackendObservationUncertainSince *time.Time              `json:",omitempty" sqlx:"backend_observation_uncertain_since"`
 	SlackOutgoingMessages            []*SlackOutgoingMessage `on:"Id:gateway_jobs.id=JobId:slack_outgoing_messages.job_id" view:"slack_outgoing_messages,type=SlackOutgoingMessage,table=slack_outgoing_message"`
+	GatewayJobAttachments            []*GatewayJobAttachment `on:"Id:gateway_jobs.id=JobId:gateway_job_attachments.job_id" view:"gateway_job_attachments,type=GatewayJobAttachment,table=gateway_job_attachment"`
 	Has                              *GatewayJobHas          `diff:"-" format:"-" json:"-" setMarker:"true" sqlx:"-" typeName:"GatewayJobHas"`
 }
 
@@ -100,6 +101,7 @@ type GatewayJobHas struct {
 	ContentPurgedAt                  bool
 	BackendObservationUncertainSince bool
 	SlackOutgoingMessages            bool
+	GatewayJobAttachments            bool
 }
 
 // SlackOutgoingMessage is generated canonical view metadata for writer.
@@ -132,6 +134,40 @@ type SlackOutgoingMessageHas struct {
 	CreatedAt                  bool
 	UpdatedAt                  bool
 	SlackMessageFormat         bool
+}
+
+// GatewayJobAttachment is generated canonical view metadata for writer.
+type GatewayJobAttachment struct {
+	Id              int                      `sqlx:"id,required=true,primaryKey=true,autoincrement=true"`
+	JobId           int                      `sqlx:"job_id,refTable=gateway_job,refColumn=id,required=true"`
+	AttachmentIndex int                      `sqlx:"attachment_index,required=true"`
+	SlackFileId     string                   `sqlx:"slack_file_id,required=true"`
+	FileName        string                   `sqlx:"file_name,required=true"`
+	MimeType        string                   `sqlx:"mime_type,required=true"`
+	SizeBytes       *int64                   `json:",omitempty" sqlx:"size_bytes"`
+	UploadState     string                   `sqlx:"upload_state,required=true"`
+	UploadReason    string                   `sqlx:"upload_reason,required=true"`
+	BackendFileId   *string                  `json:",omitempty" sqlx:"backend_file_id"`
+	BackendFileUri  *string                  `json:",omitempty" sqlx:"backend_file_uri"`
+	CreatedAt       time.Time                `sqlx:"created_at,required=true"`
+	UpdatedAt       time.Time                `sqlx:"updated_at,required=true"`
+	Has             *GatewayJobAttachmentHas `diff:"-" format:"-" json:"-" setMarker:"true" sqlx:"-" typeName:"GatewayJobAttachmentHas"`
+}
+
+type GatewayJobAttachmentHas struct {
+	Id              bool
+	JobId           bool
+	AttachmentIndex bool
+	SlackFileId     bool
+	FileName        bool
+	MimeType        bool
+	SizeBytes       bool
+	UploadState     bool
+	UploadReason    bool
+	BackendFileId   bool
+	BackendFileUri  bool
+	CreatedAt       bool
+	UpdatedAt       bool
 }
 
 // CurrentWriterView is generated canonical view metadata for writer.
@@ -195,6 +231,23 @@ type CurrentSlackOutgoingMessagesView struct {
 	CreatedAt                  time.Time  `json:"createdAt" sqlx:"created_at,required=true"`
 	UpdatedAt                  time.Time  `json:"updatedAt" sqlx:"updated_at,required=true"`
 	SlackMessageFormat         string     `json:"slackMessageFormat" sqlx:"slack_message_format,required=true"`
+}
+
+// CurrentGatewayJobAttachmentsView is generated canonical view metadata for writer.
+type CurrentGatewayJobAttachmentsView struct {
+	Id              int       `json:"id" sqlx:"id,required=true,primaryKey=true,autoincrement=true"`
+	JobId           int       `json:"jobId" sqlx:"job_id,refTable=gateway_job,refColumn=id,required=true"`
+	AttachmentIndex int       `json:"attachmentIndex" sqlx:"attachment_index,required=true"`
+	SlackFileId     string    `json:"slackFileId" sqlx:"slack_file_id,required=true"`
+	FileName        string    `json:"fileName" sqlx:"file_name,required=true"`
+	MimeType        string    `json:"mimeType" sqlx:"mime_type,required=true"`
+	SizeBytes       *int64    `json:"sizeBytes,omitempty" sqlx:"size_bytes"`
+	UploadState     string    `json:"uploadState" sqlx:"upload_state,required=true"`
+	UploadReason    string    `json:"uploadReason" sqlx:"upload_reason,required=true"`
+	BackendFileId   *string   `json:"backendFileId,omitempty" sqlx:"backend_file_id"`
+	BackendFileUri  *string   `json:"backendFileUri,omitempty" sqlx:"backend_file_uri"`
+	CreatedAt       time.Time `json:"createdAt" sqlx:"created_at,required=true"`
+	UpdatedAt       time.Time `json:"updatedAt" sqlx:"updated_at,required=true"`
 }
 
 type WriterKeysRow struct {

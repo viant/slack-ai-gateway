@@ -25,7 +25,7 @@ func botKey(app, workspace string) string { return app + "\x00" + workspace }
 
 func finalProgressPhase(phase string) bool {
 	switch phase {
-	case "completed", "delivered", "failed", "canceled", "not_submitted", "authentication_completed", "needs_review", "delivery_uncertain", "conversation_closed", "integration_changed", "integration_removed":
+	case "completed", "delivered", "failed", "canceled", "not_submitted", "attachment_failed", "authentication_completed", "needs_review", "delivery_uncertain", "conversation_closed", "integration_changed", "integration_removed":
 		return true
 	}
 	return false

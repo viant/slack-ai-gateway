@@ -11,7 +11,8 @@
 #define($_ = $GatewayJobs<[]*GatewayJob>(body/data))
 #define($_ = $Data<[]*GatewayJob>(output/body))
 
-SELECT gateway_jobs.*, slack_outgoing_messages.*,
-       type(gateway_jobs,'GatewayJob'), mutation_predicate(gateway_jobs,7), type(slack_outgoing_messages,'SlackOutgoingMessage')
+SELECT gateway_jobs.*, gateway_job_attachments.*, slack_outgoing_messages.*,
+       type(gateway_jobs,'GatewayJob'), mutation_predicate(gateway_jobs,7), type(slack_outgoing_messages,'SlackOutgoingMessage'), type(gateway_job_attachments,'GatewayJobAttachment'), CAST(gateway_job_attachments.size_bytes AS *int64)
 FROM (SELECT * FROM gateway_job j) gateway_jobs
 LEFT JOIN slack_outgoing_message slack_outgoing_messages ON slack_outgoing_messages.job_id=gateway_jobs.id
+LEFT JOIN gateway_job_attachment gateway_job_attachments ON gateway_job_attachments.job_id=gateway_jobs.id

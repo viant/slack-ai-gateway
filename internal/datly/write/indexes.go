@@ -2595,6 +2595,616 @@ func (index WriterHandlerCurrentSlackOutgoingMessagesGroupedBySlackMessageFormat
 	return ok
 }
 
+type WriterHandlerCurrentGatewayJobAttachmentsSlice []*CurrentGatewayJobAttachmentsView
+
+func WriterHandlerCurrentGatewayJobAttachmentsIndexByIdKey(value *CurrentGatewayJobAttachmentsView) (int, bool) {
+	var zero int
+	if value == nil {
+		return zero, false
+	}
+	return value.Id, true
+}
+
+type WriterHandlerCurrentGatewayJobAttachmentsIndexedById map[int]*CurrentGatewayJobAttachmentsView
+
+func (rows WriterHandlerCurrentGatewayJobAttachmentsSlice) IndexById() (WriterHandlerCurrentGatewayJobAttachmentsIndexedById, error) {
+	result := make(WriterHandlerCurrentGatewayJobAttachmentsIndexedById)
+	for _, row := range rows {
+		key, ok := WriterHandlerCurrentGatewayJobAttachmentsIndexByIdKey(row)
+		if !ok {
+			continue
+		}
+		if _, exists := result[key]; exists {
+			return nil, fmt.Errorf("ambiguous application index WriterHandlerCurrentGatewayJobAttachmentsSlice.IndexById")
+		}
+		result[key] = row
+	}
+	return result, nil
+}
+func (index WriterHandlerCurrentGatewayJobAttachmentsIndexedById) Has(key int) bool {
+	_, ok := index[key]
+	return ok
+}
+
+type WriterHandlerCurrentGatewayJobAttachmentsGroupedById map[int][]*CurrentGatewayJobAttachmentsView
+
+func (rows WriterHandlerCurrentGatewayJobAttachmentsSlice) GroupById() WriterHandlerCurrentGatewayJobAttachmentsGroupedById {
+	result := make(WriterHandlerCurrentGatewayJobAttachmentsGroupedById)
+	for _, row := range rows {
+		key, ok := WriterHandlerCurrentGatewayJobAttachmentsIndexByIdKey(row)
+		if !ok {
+			continue
+		}
+		result[key] = append(result[key], row)
+	}
+	return result
+}
+func (index WriterHandlerCurrentGatewayJobAttachmentsGroupedById) Has(key int) bool {
+	_, ok := index[key]
+	return ok
+}
+func WriterHandlerCurrentGatewayJobAttachmentsIndexByJobIdKey(value *CurrentGatewayJobAttachmentsView) (int, bool) {
+	var zero int
+	if value == nil {
+		return zero, false
+	}
+	return value.JobId, true
+}
+
+type WriterHandlerCurrentGatewayJobAttachmentsIndexedByJobId map[int]*CurrentGatewayJobAttachmentsView
+
+func (rows WriterHandlerCurrentGatewayJobAttachmentsSlice) IndexByJobId() (WriterHandlerCurrentGatewayJobAttachmentsIndexedByJobId, error) {
+	result := make(WriterHandlerCurrentGatewayJobAttachmentsIndexedByJobId)
+	for _, row := range rows {
+		key, ok := WriterHandlerCurrentGatewayJobAttachmentsIndexByJobIdKey(row)
+		if !ok {
+			continue
+		}
+		if _, exists := result[key]; exists {
+			return nil, fmt.Errorf("ambiguous application index WriterHandlerCurrentGatewayJobAttachmentsSlice.IndexByJobId")
+		}
+		result[key] = row
+	}
+	return result, nil
+}
+func (index WriterHandlerCurrentGatewayJobAttachmentsIndexedByJobId) Has(key int) bool {
+	_, ok := index[key]
+	return ok
+}
+
+type WriterHandlerCurrentGatewayJobAttachmentsGroupedByJobId map[int][]*CurrentGatewayJobAttachmentsView
+
+func (rows WriterHandlerCurrentGatewayJobAttachmentsSlice) GroupByJobId() WriterHandlerCurrentGatewayJobAttachmentsGroupedByJobId {
+	result := make(WriterHandlerCurrentGatewayJobAttachmentsGroupedByJobId)
+	for _, row := range rows {
+		key, ok := WriterHandlerCurrentGatewayJobAttachmentsIndexByJobIdKey(row)
+		if !ok {
+			continue
+		}
+		result[key] = append(result[key], row)
+	}
+	return result
+}
+func (index WriterHandlerCurrentGatewayJobAttachmentsGroupedByJobId) Has(key int) bool {
+	_, ok := index[key]
+	return ok
+}
+func WriterHandlerCurrentGatewayJobAttachmentsIndexByAttachmentIndexKey(value *CurrentGatewayJobAttachmentsView) (int, bool) {
+	var zero int
+	if value == nil {
+		return zero, false
+	}
+	return value.AttachmentIndex, true
+}
+
+type WriterHandlerCurrentGatewayJobAttachmentsIndexedByAttachmentIndex map[int]*CurrentGatewayJobAttachmentsView
+
+func (rows WriterHandlerCurrentGatewayJobAttachmentsSlice) IndexByAttachmentIndex() (WriterHandlerCurrentGatewayJobAttachmentsIndexedByAttachmentIndex, error) {
+	result := make(WriterHandlerCurrentGatewayJobAttachmentsIndexedByAttachmentIndex)
+	for _, row := range rows {
+		key, ok := WriterHandlerCurrentGatewayJobAttachmentsIndexByAttachmentIndexKey(row)
+		if !ok {
+			continue
+		}
+		if _, exists := result[key]; exists {
+			return nil, fmt.Errorf("ambiguous application index WriterHandlerCurrentGatewayJobAttachmentsSlice.IndexByAttachmentIndex")
+		}
+		result[key] = row
+	}
+	return result, nil
+}
+func (index WriterHandlerCurrentGatewayJobAttachmentsIndexedByAttachmentIndex) Has(key int) bool {
+	_, ok := index[key]
+	return ok
+}
+
+type WriterHandlerCurrentGatewayJobAttachmentsGroupedByAttachmentIndex map[int][]*CurrentGatewayJobAttachmentsView
+
+func (rows WriterHandlerCurrentGatewayJobAttachmentsSlice) GroupByAttachmentIndex() WriterHandlerCurrentGatewayJobAttachmentsGroupedByAttachmentIndex {
+	result := make(WriterHandlerCurrentGatewayJobAttachmentsGroupedByAttachmentIndex)
+	for _, row := range rows {
+		key, ok := WriterHandlerCurrentGatewayJobAttachmentsIndexByAttachmentIndexKey(row)
+		if !ok {
+			continue
+		}
+		result[key] = append(result[key], row)
+	}
+	return result
+}
+func (index WriterHandlerCurrentGatewayJobAttachmentsGroupedByAttachmentIndex) Has(key int) bool {
+	_, ok := index[key]
+	return ok
+}
+func WriterHandlerCurrentGatewayJobAttachmentsIndexBySlackFileIdKey(value *CurrentGatewayJobAttachmentsView) (string, bool) {
+	var zero string
+	if value == nil {
+		return zero, false
+	}
+	return value.SlackFileId, true
+}
+
+type WriterHandlerCurrentGatewayJobAttachmentsIndexedBySlackFileId map[string]*CurrentGatewayJobAttachmentsView
+
+func (rows WriterHandlerCurrentGatewayJobAttachmentsSlice) IndexBySlackFileId() (WriterHandlerCurrentGatewayJobAttachmentsIndexedBySlackFileId, error) {
+	result := make(WriterHandlerCurrentGatewayJobAttachmentsIndexedBySlackFileId)
+	for _, row := range rows {
+		key, ok := WriterHandlerCurrentGatewayJobAttachmentsIndexBySlackFileIdKey(row)
+		if !ok {
+			continue
+		}
+		if _, exists := result[key]; exists {
+			return nil, fmt.Errorf("ambiguous application index WriterHandlerCurrentGatewayJobAttachmentsSlice.IndexBySlackFileId")
+		}
+		result[key] = row
+	}
+	return result, nil
+}
+func (index WriterHandlerCurrentGatewayJobAttachmentsIndexedBySlackFileId) Has(key string) bool {
+	_, ok := index[key]
+	return ok
+}
+
+type WriterHandlerCurrentGatewayJobAttachmentsGroupedBySlackFileId map[string][]*CurrentGatewayJobAttachmentsView
+
+func (rows WriterHandlerCurrentGatewayJobAttachmentsSlice) GroupBySlackFileId() WriterHandlerCurrentGatewayJobAttachmentsGroupedBySlackFileId {
+	result := make(WriterHandlerCurrentGatewayJobAttachmentsGroupedBySlackFileId)
+	for _, row := range rows {
+		key, ok := WriterHandlerCurrentGatewayJobAttachmentsIndexBySlackFileIdKey(row)
+		if !ok {
+			continue
+		}
+		result[key] = append(result[key], row)
+	}
+	return result
+}
+func (index WriterHandlerCurrentGatewayJobAttachmentsGroupedBySlackFileId) Has(key string) bool {
+	_, ok := index[key]
+	return ok
+}
+func WriterHandlerCurrentGatewayJobAttachmentsIndexByFileNameKey(value *CurrentGatewayJobAttachmentsView) (string, bool) {
+	var zero string
+	if value == nil {
+		return zero, false
+	}
+	return value.FileName, true
+}
+
+type WriterHandlerCurrentGatewayJobAttachmentsIndexedByFileName map[string]*CurrentGatewayJobAttachmentsView
+
+func (rows WriterHandlerCurrentGatewayJobAttachmentsSlice) IndexByFileName() (WriterHandlerCurrentGatewayJobAttachmentsIndexedByFileName, error) {
+	result := make(WriterHandlerCurrentGatewayJobAttachmentsIndexedByFileName)
+	for _, row := range rows {
+		key, ok := WriterHandlerCurrentGatewayJobAttachmentsIndexByFileNameKey(row)
+		if !ok {
+			continue
+		}
+		if _, exists := result[key]; exists {
+			return nil, fmt.Errorf("ambiguous application index WriterHandlerCurrentGatewayJobAttachmentsSlice.IndexByFileName")
+		}
+		result[key] = row
+	}
+	return result, nil
+}
+func (index WriterHandlerCurrentGatewayJobAttachmentsIndexedByFileName) Has(key string) bool {
+	_, ok := index[key]
+	return ok
+}
+
+type WriterHandlerCurrentGatewayJobAttachmentsGroupedByFileName map[string][]*CurrentGatewayJobAttachmentsView
+
+func (rows WriterHandlerCurrentGatewayJobAttachmentsSlice) GroupByFileName() WriterHandlerCurrentGatewayJobAttachmentsGroupedByFileName {
+	result := make(WriterHandlerCurrentGatewayJobAttachmentsGroupedByFileName)
+	for _, row := range rows {
+		key, ok := WriterHandlerCurrentGatewayJobAttachmentsIndexByFileNameKey(row)
+		if !ok {
+			continue
+		}
+		result[key] = append(result[key], row)
+	}
+	return result
+}
+func (index WriterHandlerCurrentGatewayJobAttachmentsGroupedByFileName) Has(key string) bool {
+	_, ok := index[key]
+	return ok
+}
+func WriterHandlerCurrentGatewayJobAttachmentsIndexByMimeTypeKey(value *CurrentGatewayJobAttachmentsView) (string, bool) {
+	var zero string
+	if value == nil {
+		return zero, false
+	}
+	return value.MimeType, true
+}
+
+type WriterHandlerCurrentGatewayJobAttachmentsIndexedByMimeType map[string]*CurrentGatewayJobAttachmentsView
+
+func (rows WriterHandlerCurrentGatewayJobAttachmentsSlice) IndexByMimeType() (WriterHandlerCurrentGatewayJobAttachmentsIndexedByMimeType, error) {
+	result := make(WriterHandlerCurrentGatewayJobAttachmentsIndexedByMimeType)
+	for _, row := range rows {
+		key, ok := WriterHandlerCurrentGatewayJobAttachmentsIndexByMimeTypeKey(row)
+		if !ok {
+			continue
+		}
+		if _, exists := result[key]; exists {
+			return nil, fmt.Errorf("ambiguous application index WriterHandlerCurrentGatewayJobAttachmentsSlice.IndexByMimeType")
+		}
+		result[key] = row
+	}
+	return result, nil
+}
+func (index WriterHandlerCurrentGatewayJobAttachmentsIndexedByMimeType) Has(key string) bool {
+	_, ok := index[key]
+	return ok
+}
+
+type WriterHandlerCurrentGatewayJobAttachmentsGroupedByMimeType map[string][]*CurrentGatewayJobAttachmentsView
+
+func (rows WriterHandlerCurrentGatewayJobAttachmentsSlice) GroupByMimeType() WriterHandlerCurrentGatewayJobAttachmentsGroupedByMimeType {
+	result := make(WriterHandlerCurrentGatewayJobAttachmentsGroupedByMimeType)
+	for _, row := range rows {
+		key, ok := WriterHandlerCurrentGatewayJobAttachmentsIndexByMimeTypeKey(row)
+		if !ok {
+			continue
+		}
+		result[key] = append(result[key], row)
+	}
+	return result
+}
+func (index WriterHandlerCurrentGatewayJobAttachmentsGroupedByMimeType) Has(key string) bool {
+	_, ok := index[key]
+	return ok
+}
+func WriterHandlerCurrentGatewayJobAttachmentsIndexBySizeBytesKey(value *CurrentGatewayJobAttachmentsView) (int64, bool) {
+	var zero int64
+	if value == nil {
+		return zero, false
+	}
+	if value.SizeBytes == nil {
+		return zero, false
+	}
+	return *value.SizeBytes, true
+}
+
+type WriterHandlerCurrentGatewayJobAttachmentsIndexedBySizeBytes map[int64]*CurrentGatewayJobAttachmentsView
+
+func (rows WriterHandlerCurrentGatewayJobAttachmentsSlice) IndexBySizeBytes() (WriterHandlerCurrentGatewayJobAttachmentsIndexedBySizeBytes, error) {
+	result := make(WriterHandlerCurrentGatewayJobAttachmentsIndexedBySizeBytes)
+	for _, row := range rows {
+		key, ok := WriterHandlerCurrentGatewayJobAttachmentsIndexBySizeBytesKey(row)
+		if !ok {
+			continue
+		}
+		if _, exists := result[key]; exists {
+			return nil, fmt.Errorf("ambiguous application index WriterHandlerCurrentGatewayJobAttachmentsSlice.IndexBySizeBytes")
+		}
+		result[key] = row
+	}
+	return result, nil
+}
+func (index WriterHandlerCurrentGatewayJobAttachmentsIndexedBySizeBytes) Has(key int64) bool {
+	_, ok := index[key]
+	return ok
+}
+
+type WriterHandlerCurrentGatewayJobAttachmentsGroupedBySizeBytes map[int64][]*CurrentGatewayJobAttachmentsView
+
+func (rows WriterHandlerCurrentGatewayJobAttachmentsSlice) GroupBySizeBytes() WriterHandlerCurrentGatewayJobAttachmentsGroupedBySizeBytes {
+	result := make(WriterHandlerCurrentGatewayJobAttachmentsGroupedBySizeBytes)
+	for _, row := range rows {
+		key, ok := WriterHandlerCurrentGatewayJobAttachmentsIndexBySizeBytesKey(row)
+		if !ok {
+			continue
+		}
+		result[key] = append(result[key], row)
+	}
+	return result
+}
+func (index WriterHandlerCurrentGatewayJobAttachmentsGroupedBySizeBytes) Has(key int64) bool {
+	_, ok := index[key]
+	return ok
+}
+func WriterHandlerCurrentGatewayJobAttachmentsIndexByUploadStateKey(value *CurrentGatewayJobAttachmentsView) (string, bool) {
+	var zero string
+	if value == nil {
+		return zero, false
+	}
+	return value.UploadState, true
+}
+
+type WriterHandlerCurrentGatewayJobAttachmentsIndexedByUploadState map[string]*CurrentGatewayJobAttachmentsView
+
+func (rows WriterHandlerCurrentGatewayJobAttachmentsSlice) IndexByUploadState() (WriterHandlerCurrentGatewayJobAttachmentsIndexedByUploadState, error) {
+	result := make(WriterHandlerCurrentGatewayJobAttachmentsIndexedByUploadState)
+	for _, row := range rows {
+		key, ok := WriterHandlerCurrentGatewayJobAttachmentsIndexByUploadStateKey(row)
+		if !ok {
+			continue
+		}
+		if _, exists := result[key]; exists {
+			return nil, fmt.Errorf("ambiguous application index WriterHandlerCurrentGatewayJobAttachmentsSlice.IndexByUploadState")
+		}
+		result[key] = row
+	}
+	return result, nil
+}
+func (index WriterHandlerCurrentGatewayJobAttachmentsIndexedByUploadState) Has(key string) bool {
+	_, ok := index[key]
+	return ok
+}
+
+type WriterHandlerCurrentGatewayJobAttachmentsGroupedByUploadState map[string][]*CurrentGatewayJobAttachmentsView
+
+func (rows WriterHandlerCurrentGatewayJobAttachmentsSlice) GroupByUploadState() WriterHandlerCurrentGatewayJobAttachmentsGroupedByUploadState {
+	result := make(WriterHandlerCurrentGatewayJobAttachmentsGroupedByUploadState)
+	for _, row := range rows {
+		key, ok := WriterHandlerCurrentGatewayJobAttachmentsIndexByUploadStateKey(row)
+		if !ok {
+			continue
+		}
+		result[key] = append(result[key], row)
+	}
+	return result
+}
+func (index WriterHandlerCurrentGatewayJobAttachmentsGroupedByUploadState) Has(key string) bool {
+	_, ok := index[key]
+	return ok
+}
+func WriterHandlerCurrentGatewayJobAttachmentsIndexByUploadReasonKey(value *CurrentGatewayJobAttachmentsView) (string, bool) {
+	var zero string
+	if value == nil {
+		return zero, false
+	}
+	return value.UploadReason, true
+}
+
+type WriterHandlerCurrentGatewayJobAttachmentsIndexedByUploadReason map[string]*CurrentGatewayJobAttachmentsView
+
+func (rows WriterHandlerCurrentGatewayJobAttachmentsSlice) IndexByUploadReason() (WriterHandlerCurrentGatewayJobAttachmentsIndexedByUploadReason, error) {
+	result := make(WriterHandlerCurrentGatewayJobAttachmentsIndexedByUploadReason)
+	for _, row := range rows {
+		key, ok := WriterHandlerCurrentGatewayJobAttachmentsIndexByUploadReasonKey(row)
+		if !ok {
+			continue
+		}
+		if _, exists := result[key]; exists {
+			return nil, fmt.Errorf("ambiguous application index WriterHandlerCurrentGatewayJobAttachmentsSlice.IndexByUploadReason")
+		}
+		result[key] = row
+	}
+	return result, nil
+}
+func (index WriterHandlerCurrentGatewayJobAttachmentsIndexedByUploadReason) Has(key string) bool {
+	_, ok := index[key]
+	return ok
+}
+
+type WriterHandlerCurrentGatewayJobAttachmentsGroupedByUploadReason map[string][]*CurrentGatewayJobAttachmentsView
+
+func (rows WriterHandlerCurrentGatewayJobAttachmentsSlice) GroupByUploadReason() WriterHandlerCurrentGatewayJobAttachmentsGroupedByUploadReason {
+	result := make(WriterHandlerCurrentGatewayJobAttachmentsGroupedByUploadReason)
+	for _, row := range rows {
+		key, ok := WriterHandlerCurrentGatewayJobAttachmentsIndexByUploadReasonKey(row)
+		if !ok {
+			continue
+		}
+		result[key] = append(result[key], row)
+	}
+	return result
+}
+func (index WriterHandlerCurrentGatewayJobAttachmentsGroupedByUploadReason) Has(key string) bool {
+	_, ok := index[key]
+	return ok
+}
+func WriterHandlerCurrentGatewayJobAttachmentsIndexByBackendFileIdKey(value *CurrentGatewayJobAttachmentsView) (string, bool) {
+	var zero string
+	if value == nil {
+		return zero, false
+	}
+	if value.BackendFileId == nil {
+		return zero, false
+	}
+	return *value.BackendFileId, true
+}
+
+type WriterHandlerCurrentGatewayJobAttachmentsIndexedByBackendFileId map[string]*CurrentGatewayJobAttachmentsView
+
+func (rows WriterHandlerCurrentGatewayJobAttachmentsSlice) IndexByBackendFileId() (WriterHandlerCurrentGatewayJobAttachmentsIndexedByBackendFileId, error) {
+	result := make(WriterHandlerCurrentGatewayJobAttachmentsIndexedByBackendFileId)
+	for _, row := range rows {
+		key, ok := WriterHandlerCurrentGatewayJobAttachmentsIndexByBackendFileIdKey(row)
+		if !ok {
+			continue
+		}
+		if _, exists := result[key]; exists {
+			return nil, fmt.Errorf("ambiguous application index WriterHandlerCurrentGatewayJobAttachmentsSlice.IndexByBackendFileId")
+		}
+		result[key] = row
+	}
+	return result, nil
+}
+func (index WriterHandlerCurrentGatewayJobAttachmentsIndexedByBackendFileId) Has(key string) bool {
+	_, ok := index[key]
+	return ok
+}
+
+type WriterHandlerCurrentGatewayJobAttachmentsGroupedByBackendFileId map[string][]*CurrentGatewayJobAttachmentsView
+
+func (rows WriterHandlerCurrentGatewayJobAttachmentsSlice) GroupByBackendFileId() WriterHandlerCurrentGatewayJobAttachmentsGroupedByBackendFileId {
+	result := make(WriterHandlerCurrentGatewayJobAttachmentsGroupedByBackendFileId)
+	for _, row := range rows {
+		key, ok := WriterHandlerCurrentGatewayJobAttachmentsIndexByBackendFileIdKey(row)
+		if !ok {
+			continue
+		}
+		result[key] = append(result[key], row)
+	}
+	return result
+}
+func (index WriterHandlerCurrentGatewayJobAttachmentsGroupedByBackendFileId) Has(key string) bool {
+	_, ok := index[key]
+	return ok
+}
+func WriterHandlerCurrentGatewayJobAttachmentsIndexByBackendFileUriKey(value *CurrentGatewayJobAttachmentsView) (string, bool) {
+	var zero string
+	if value == nil {
+		return zero, false
+	}
+	if value.BackendFileUri == nil {
+		return zero, false
+	}
+	return *value.BackendFileUri, true
+}
+
+type WriterHandlerCurrentGatewayJobAttachmentsIndexedByBackendFileUri map[string]*CurrentGatewayJobAttachmentsView
+
+func (rows WriterHandlerCurrentGatewayJobAttachmentsSlice) IndexByBackendFileUri() (WriterHandlerCurrentGatewayJobAttachmentsIndexedByBackendFileUri, error) {
+	result := make(WriterHandlerCurrentGatewayJobAttachmentsIndexedByBackendFileUri)
+	for _, row := range rows {
+		key, ok := WriterHandlerCurrentGatewayJobAttachmentsIndexByBackendFileUriKey(row)
+		if !ok {
+			continue
+		}
+		if _, exists := result[key]; exists {
+			return nil, fmt.Errorf("ambiguous application index WriterHandlerCurrentGatewayJobAttachmentsSlice.IndexByBackendFileUri")
+		}
+		result[key] = row
+	}
+	return result, nil
+}
+func (index WriterHandlerCurrentGatewayJobAttachmentsIndexedByBackendFileUri) Has(key string) bool {
+	_, ok := index[key]
+	return ok
+}
+
+type WriterHandlerCurrentGatewayJobAttachmentsGroupedByBackendFileUri map[string][]*CurrentGatewayJobAttachmentsView
+
+func (rows WriterHandlerCurrentGatewayJobAttachmentsSlice) GroupByBackendFileUri() WriterHandlerCurrentGatewayJobAttachmentsGroupedByBackendFileUri {
+	result := make(WriterHandlerCurrentGatewayJobAttachmentsGroupedByBackendFileUri)
+	for _, row := range rows {
+		key, ok := WriterHandlerCurrentGatewayJobAttachmentsIndexByBackendFileUriKey(row)
+		if !ok {
+			continue
+		}
+		result[key] = append(result[key], row)
+	}
+	return result
+}
+func (index WriterHandlerCurrentGatewayJobAttachmentsGroupedByBackendFileUri) Has(key string) bool {
+	_, ok := index[key]
+	return ok
+}
+func WriterHandlerCurrentGatewayJobAttachmentsIndexByCreatedAtKey(value *CurrentGatewayJobAttachmentsView) (time.Time, bool) {
+	var zero time.Time
+	if value == nil {
+		return zero, false
+	}
+	return value.CreatedAt, true
+}
+
+type WriterHandlerCurrentGatewayJobAttachmentsIndexedByCreatedAt map[time.Time]*CurrentGatewayJobAttachmentsView
+
+func (rows WriterHandlerCurrentGatewayJobAttachmentsSlice) IndexByCreatedAt() (WriterHandlerCurrentGatewayJobAttachmentsIndexedByCreatedAt, error) {
+	result := make(WriterHandlerCurrentGatewayJobAttachmentsIndexedByCreatedAt)
+	for _, row := range rows {
+		key, ok := WriterHandlerCurrentGatewayJobAttachmentsIndexByCreatedAtKey(row)
+		if !ok {
+			continue
+		}
+		if _, exists := result[key]; exists {
+			return nil, fmt.Errorf("ambiguous application index WriterHandlerCurrentGatewayJobAttachmentsSlice.IndexByCreatedAt")
+		}
+		result[key] = row
+	}
+	return result, nil
+}
+func (index WriterHandlerCurrentGatewayJobAttachmentsIndexedByCreatedAt) Has(key time.Time) bool {
+	_, ok := index[key]
+	return ok
+}
+
+type WriterHandlerCurrentGatewayJobAttachmentsGroupedByCreatedAt map[time.Time][]*CurrentGatewayJobAttachmentsView
+
+func (rows WriterHandlerCurrentGatewayJobAttachmentsSlice) GroupByCreatedAt() WriterHandlerCurrentGatewayJobAttachmentsGroupedByCreatedAt {
+	result := make(WriterHandlerCurrentGatewayJobAttachmentsGroupedByCreatedAt)
+	for _, row := range rows {
+		key, ok := WriterHandlerCurrentGatewayJobAttachmentsIndexByCreatedAtKey(row)
+		if !ok {
+			continue
+		}
+		result[key] = append(result[key], row)
+	}
+	return result
+}
+func (index WriterHandlerCurrentGatewayJobAttachmentsGroupedByCreatedAt) Has(key time.Time) bool {
+	_, ok := index[key]
+	return ok
+}
+func WriterHandlerCurrentGatewayJobAttachmentsIndexByUpdatedAtKey(value *CurrentGatewayJobAttachmentsView) (time.Time, bool) {
+	var zero time.Time
+	if value == nil {
+		return zero, false
+	}
+	return value.UpdatedAt, true
+}
+
+type WriterHandlerCurrentGatewayJobAttachmentsIndexedByUpdatedAt map[time.Time]*CurrentGatewayJobAttachmentsView
+
+func (rows WriterHandlerCurrentGatewayJobAttachmentsSlice) IndexByUpdatedAt() (WriterHandlerCurrentGatewayJobAttachmentsIndexedByUpdatedAt, error) {
+	result := make(WriterHandlerCurrentGatewayJobAttachmentsIndexedByUpdatedAt)
+	for _, row := range rows {
+		key, ok := WriterHandlerCurrentGatewayJobAttachmentsIndexByUpdatedAtKey(row)
+		if !ok {
+			continue
+		}
+		if _, exists := result[key]; exists {
+			return nil, fmt.Errorf("ambiguous application index WriterHandlerCurrentGatewayJobAttachmentsSlice.IndexByUpdatedAt")
+		}
+		result[key] = row
+	}
+	return result, nil
+}
+func (index WriterHandlerCurrentGatewayJobAttachmentsIndexedByUpdatedAt) Has(key time.Time) bool {
+	_, ok := index[key]
+	return ok
+}
+
+type WriterHandlerCurrentGatewayJobAttachmentsGroupedByUpdatedAt map[time.Time][]*CurrentGatewayJobAttachmentsView
+
+func (rows WriterHandlerCurrentGatewayJobAttachmentsSlice) GroupByUpdatedAt() WriterHandlerCurrentGatewayJobAttachmentsGroupedByUpdatedAt {
+	result := make(WriterHandlerCurrentGatewayJobAttachmentsGroupedByUpdatedAt)
+	for _, row := range rows {
+		key, ok := WriterHandlerCurrentGatewayJobAttachmentsIndexByUpdatedAtKey(row)
+		if !ok {
+			continue
+		}
+		result[key] = append(result[key], row)
+	}
+	return result
+}
+func (index WriterHandlerCurrentGatewayJobAttachmentsGroupedByUpdatedAt) Has(key time.Time) bool {
+	_, ok := index[key]
+	return ok
+}
+
 type WriterHandlerReadIndexes struct {
 	CurrentWriter                              WriterHandlerCurrentWriterSlice
 	CurrentWriterById                          WriterHandlerCurrentWriterIndexedById
@@ -2602,6 +3212,9 @@ type WriterHandlerReadIndexes struct {
 	CurrentSlackOutgoingMessages               WriterHandlerCurrentSlackOutgoingMessagesSlice
 	CurrentSlackOutgoingMessagesById           WriterHandlerCurrentSlackOutgoingMessagesIndexedById
 	CurrentSlackOutgoingMessagesGroupedByJobId WriterHandlerCurrentSlackOutgoingMessagesGroupedByJobId
+	CurrentGatewayJobAttachments               WriterHandlerCurrentGatewayJobAttachmentsSlice
+	CurrentGatewayJobAttachmentsById           WriterHandlerCurrentGatewayJobAttachmentsIndexedById
+	CurrentGatewayJobAttachmentsGroupedByJobId WriterHandlerCurrentGatewayJobAttachmentsGroupedByJobId
 }
 
 func BuildWriterHandlerReadIndexes(ctx context.Context, input *Input) (*WriterHandlerReadIndexes, error) {
@@ -2909,6 +3522,111 @@ func BuildWriterHandlerReadIndexes(ctx context.Context, input *Input) (*WriterHa
 			return nil, err
 		}
 		result.CurrentSlackOutgoingMessagesGroupedByJobId = result.CurrentSlackOutgoingMessages.GroupByJobId()
+	}
+	{
+		projection, err := metadata.Projection("CurrentGatewayJobAttachments")
+		if err != nil {
+			return nil, err
+		}
+		if (xshape.Runtime{}).IsNil(projection) {
+			return nil, fmt.Errorf("application read projection is unavailable: CurrentGatewayJobAttachments")
+		}
+		inputAccess, err := xshape.Linked(reflect.TypeOf((*Input)(nil)).Elem()).Accessor("CurrentGatewayJobAttachments")
+		if err != nil {
+			return nil, err
+		}
+		carrier, err := inputAccess.Get(input)
+		if err != nil {
+			return nil, err
+		}
+		value := carrier.Interface()
+		if projection.DirectOutput() && projection.RootHolder() != "" {
+			return nil, fmt.Errorf("direct application read cannot declare a root holder")
+		}
+		if !projection.DirectOutput() {
+			holder := projection.RootHolder()
+			if holder == "" {
+				return nil, fmt.Errorf("wrapped read projection requires a canonical root holder")
+			}
+			accessor, err := xshape.Linked(carrier.Type()).Accessor(holder)
+			if err != nil {
+				return nil, err
+			}
+			if _, err := (xshape.Collection[CurrentGatewayJobAttachmentsView]{}).Pointers(reflect.Zero(accessor.Type()).Interface()); err != nil {
+				return nil, err
+			}
+			root, present, err := accessor.GetOptional(value)
+			if err != nil {
+				return nil, err
+			}
+			if present {
+				value = root.Interface()
+			} else {
+				value = []*CurrentGatewayJobAttachmentsView(nil)
+			}
+		}
+		rows, err := (xshape.Collection[CurrentGatewayJobAttachmentsView]{}).Pointers(value)
+		if err != nil {
+			return nil, err
+		}
+		for ordinal, row := range rows {
+			if row == nil {
+				continue
+			}
+			loaded, err := projection.Fields(ordinal)
+			if err != nil {
+				return nil, err
+			}
+			if (xshape.Runtime{}).IsNil(loaded) || !loaded.Has("Id") {
+				return nil, fmt.Errorf("application index field was not loaded: CurrentGatewayJobAttachments.Id")
+			}
+			if (xshape.Runtime{}).IsNil(loaded) || !loaded.Has("JobId") {
+				return nil, fmt.Errorf("application index field was not loaded: CurrentGatewayJobAttachments.JobId")
+			}
+			if (xshape.Runtime{}).IsNil(loaded) || !loaded.Has("AttachmentIndex") {
+				return nil, fmt.Errorf("application index field was not loaded: CurrentGatewayJobAttachments.AttachmentIndex")
+			}
+			if (xshape.Runtime{}).IsNil(loaded) || !loaded.Has("SlackFileId") {
+				return nil, fmt.Errorf("application index field was not loaded: CurrentGatewayJobAttachments.SlackFileId")
+			}
+			if (xshape.Runtime{}).IsNil(loaded) || !loaded.Has("FileName") {
+				return nil, fmt.Errorf("application index field was not loaded: CurrentGatewayJobAttachments.FileName")
+			}
+			if (xshape.Runtime{}).IsNil(loaded) || !loaded.Has("MimeType") {
+				return nil, fmt.Errorf("application index field was not loaded: CurrentGatewayJobAttachments.MimeType")
+			}
+			if (xshape.Runtime{}).IsNil(loaded) || !loaded.Has("SizeBytes") {
+				return nil, fmt.Errorf("application index field was not loaded: CurrentGatewayJobAttachments.SizeBytes")
+			}
+			if (xshape.Runtime{}).IsNil(loaded) || !loaded.Has("UploadState") {
+				return nil, fmt.Errorf("application index field was not loaded: CurrentGatewayJobAttachments.UploadState")
+			}
+			if (xshape.Runtime{}).IsNil(loaded) || !loaded.Has("UploadReason") {
+				return nil, fmt.Errorf("application index field was not loaded: CurrentGatewayJobAttachments.UploadReason")
+			}
+			if (xshape.Runtime{}).IsNil(loaded) || !loaded.Has("BackendFileId") {
+				return nil, fmt.Errorf("application index field was not loaded: CurrentGatewayJobAttachments.BackendFileId")
+			}
+			if (xshape.Runtime{}).IsNil(loaded) || !loaded.Has("BackendFileUri") {
+				return nil, fmt.Errorf("application index field was not loaded: CurrentGatewayJobAttachments.BackendFileUri")
+			}
+			if (xshape.Runtime{}).IsNil(loaded) || !loaded.Has("CreatedAt") {
+				return nil, fmt.Errorf("application index field was not loaded: CurrentGatewayJobAttachments.CreatedAt")
+			}
+			if (xshape.Runtime{}).IsNil(loaded) || !loaded.Has("UpdatedAt") {
+				return nil, fmt.Errorf("application index field was not loaded: CurrentGatewayJobAttachments.UpdatedAt")
+			}
+		}
+		cloned, err := (xshape.Runtime{}).CloneValue(rows, xshape.CloneOptions{})
+		if err != nil {
+			return nil, err
+		}
+		result.CurrentGatewayJobAttachments = WriterHandlerCurrentGatewayJobAttachmentsSlice(cloned.([]*CurrentGatewayJobAttachmentsView))
+		result.CurrentGatewayJobAttachmentsById, err = result.CurrentGatewayJobAttachments.IndexById()
+		if err != nil {
+			return nil, err
+		}
+		result.CurrentGatewayJobAttachmentsGroupedByJobId = result.CurrentGatewayJobAttachments.GroupByJobId()
 	}
 	return result, nil
 }

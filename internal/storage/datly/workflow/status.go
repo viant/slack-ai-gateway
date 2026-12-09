@@ -14,7 +14,7 @@ import (
 type statusProjection struct {
 	gateway.GatewayJobProgress
 	jobState, outcome, previousPhase, reason string
-	uncertain                                bool
+	uncertain, hasFiles                      bool
 	refreshAt                                time.Time
 	sentRevision                             int64
 	pending, delivered, bad                  int
@@ -40,6 +40,9 @@ func (p statusProjection) phase(now time.Time) (string, bool) {
 	case "needs_review":
 		return "needs_review", true
 	case "completed":
+		if gateway.AttachmentNotice(p.reason) != "" && p.outcome == "not_submitted" {
+			return "attachment_failed", true
+		}
 		if p.bad > 0 {
 			return "delivery_uncertain", true
 		}
@@ -64,6 +67,9 @@ func (p statusProjection) phase(now time.Time) (string, bool) {
 			return "queued", false
 		}
 		return "received", false
+	}
+	if !p.Submitted && p.jobState == "processing" && p.hasFiles {
+		return "uploading", false
 	}
 	if p.uncertain {
 		return "checking", false
@@ -186,7 +192,7 @@ func projectMessageStatus(j *graphread.GatewayJob, now time.Time) statusProjecti
 		},
 		jobState: j.GatewayExecutionState, outcome: s.GatewayExecutionOutcome, previousPhase: s.SlackProgressPhase, reason: j.GatewayExecutionReason,
 		uncertain: s.BackendObservationUncertainSince != nil, refreshAt: deref(s.SlackProgressRefreshAt), sentRevision: int64(s.SlackProgressSentRevision),
-		earlier: j.Earlier != 0, blocked: j.Blocked != 0,
+		earlier: j.Earlier != 0, blocked: j.Blocked != 0, hasFiles: j.PromptHasAttachments != 0,
 	}
 	if j.IntegrationActive == 0 && gateway.IntegrationTermination(s.SlackProgressPhase) {
 		p.reason = s.SlackProgressPhase

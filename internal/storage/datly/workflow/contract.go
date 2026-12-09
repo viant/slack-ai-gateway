@@ -18,6 +18,9 @@ type Component struct {
 
 // Input is a trusted in-process command, never an HTTP or model-controlled body.
 type Input struct {
+	AttachmentClaim      gateway.AttachmentClaim
+	AttachmentIndex      int
+	AttachmentReference  gateway.FileReference
 	AuthRequest          authstate.RequireRequest
 	AuthSelector         authstate.Selector
 	AuthBrowserHash      string

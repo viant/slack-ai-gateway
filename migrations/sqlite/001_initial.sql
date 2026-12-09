@@ -1,4 +1,4 @@
--- Initial SQLite schema for a fresh developer database.
+-- Complete version 1 SQLite baseline for a fresh developer database.
 -- Integration assignments and operation scope match MySQL; SQLite retains its native CHECK constraints.
 -- Moments use UTC DATETIME normalized to milliseconds; absent/not-yet values use NULL.
 
@@ -39,6 +39,8 @@ CREATE TABLE conversation_binding (
     updated_at DATETIME NOT NULL,
     last_activity_at DATETIME NOT NULL,
     closed_at DATETIME NULL,
+    retention_delete_started_at DATETIME NULL,
+    retention_deleted_at DATETIME NULL,
     UNIQUE (integration_id, slack_channel_id, slack_thread_root_message_id),
     FOREIGN KEY (integration_id) REFERENCES integration(id)
 );
@@ -46,6 +48,7 @@ CREATE TABLE conversation_binding (
 CREATE TABLE gateway_job (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     gateway_request_id TEXT NOT NULL UNIQUE,
+    gateway_job_kind TEXT NOT NULL DEFAULT 'prompt',
     integration_id INTEGER NOT NULL,
     conversation_binding_id INTEGER,
     slack_event_id TEXT NOT NULL,
@@ -91,12 +94,33 @@ CREATE TABLE gateway_job (
     FOREIGN KEY (conversation_binding_id) REFERENCES conversation_binding(id)
 );
 
+CREATE TABLE gateway_job_attachment (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    job_id INTEGER NOT NULL,
+    attachment_index INTEGER NOT NULL CHECK (attachment_index >= 0),
+    slack_file_id TEXT NOT NULL,
+    file_name TEXT NOT NULL,
+    mime_type TEXT NOT NULL DEFAULT '',
+    size_bytes INTEGER NULL CHECK (size_bytes IS NULL OR size_bytes >= 0),
+    upload_state TEXT NOT NULL DEFAULT 'pending' CHECK (upload_state IN ('pending', 'uploading', 'uploaded', 'failed', 'uncertain')),
+    upload_reason TEXT NOT NULL DEFAULT '',
+    backend_file_id TEXT NULL,
+    backend_file_uri TEXT NULL,
+    created_at DATETIME NOT NULL,
+    updated_at DATETIME NOT NULL,
+    FOREIGN KEY (job_id) REFERENCES gateway_job(id) ON DELETE CASCADE
+);
+
+CREATE UNIQUE INDEX gateway_job_attachment_job_position ON gateway_job_attachment(job_id, attachment_index);
+CREATE UNIQUE INDEX gateway_job_attachment_job_file ON gateway_job_attachment(job_id, slack_file_id);
+
 CREATE TABLE backend_user_session (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     integration_id INTEGER NOT NULL,
     slack_user_id TEXT NOT NULL,
+    slack_user_display_name TEXT NOT NULL DEFAULT '',
     backend_principal_id TEXT NOT NULL DEFAULT '',
-    session_ciphertext TEXT NOT NULL DEFAULT '',
+    session_value TEXT NOT NULL DEFAULT '',
     session_state TEXT NOT NULL DEFAULT 'required',
     session_revision INTEGER NOT NULL DEFAULT 0,
     created_at DATETIME NOT NULL,
@@ -125,6 +149,7 @@ CREATE TABLE backend_login_attempt (
 
 CREATE INDEX backend_login_attempt_expiry ON backend_login_attempt(expires_at, id);
 CREATE INDEX backend_login_attempt_job ON backend_login_attempt(job_id, id);
+CREATE INDEX backend_login_attempt_session ON backend_login_attempt(backend_user_session_id, session_revision, id);
 
 CREATE TABLE slack_outgoing_message (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -140,7 +165,7 @@ CREATE TABLE slack_outgoing_message (
     updated_at DATETIME NOT NULL,
     slack_message_format TEXT NOT NULL DEFAULT 'plain' CHECK (slack_message_format IN ('plain', 'markdown')),
     UNIQUE (job_id, slack_message_index),
-    FOREIGN KEY (job_id) REFERENCES gateway_job(id)
+    FOREIGN KEY (job_id) REFERENCES gateway_job(id) ON DELETE CASCADE
 );
 
 CREATE TABLE slack_delivery_resolution (
@@ -150,10 +175,8 @@ CREATE TABLE slack_delivery_resolution (
     slack_message_id TEXT NOT NULL DEFAULT '',
     duplicate_delivery_risk_accepted INTEGER NOT NULL CHECK (duplicate_delivery_risk_accepted IN (0,1)),
     created_at DATETIME NOT NULL,
-    FOREIGN KEY (outgoing_message_id) REFERENCES slack_outgoing_message(id)
+    FOREIGN KEY (outgoing_message_id) REFERENCES slack_outgoing_message(id) ON DELETE CASCADE
 );
-
-
 
 CREATE TABLE slack_agent_session_publication (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -203,3 +226,12 @@ CREATE INDEX conversation_binding_last_activity ON conversation_binding(last_act
 CREATE INDEX slack_delivery_resolution_outgoing ON slack_delivery_resolution(outgoing_message_id);
 CREATE INDEX slack_agent_session_publication_latest_status_job ON slack_agent_session_publication(latest_status_job_id);
 CREATE INDEX slack_agent_session_publication_status_source_job ON slack_agent_session_publication(status_source_job_id);
+
+CREATE INDEX gateway_job_state ON gateway_job(gateway_execution_state, integration_id, id);
+CREATE INDEX slack_agent_session_publication_cooldown ON slack_agent_session_publication(slack_publication_rate_limited_until, initial_integration_id, id);
+CREATE INDEX conversation_binding_retention ON conversation_binding(integration_id, retention_delete_started_at, last_activity_at, id);
+CREATE INDEX conversation_binding_retention_resume ON conversation_binding(retention_deleted_at, retention_delete_started_at, id);
+CREATE INDEX gateway_job_retention_thread ON gateway_job(slack_channel_id, slack_thread_root_message_id, integration_id, id);
+CREATE INDEX gateway_job_retention_binding ON gateway_job(conversation_binding_id, id);
+CREATE INDEX gateway_job_retention_technical ON gateway_job(integration_id, conversation_binding_id, gateway_execution_finished_at, id);
+CREATE INDEX slack_outgoing_message_retention ON slack_outgoing_message(job_id, id);

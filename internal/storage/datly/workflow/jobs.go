@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"sort"
 	"time"
 
 	br "github.com/viant/slack-ai-gateway/internal/datly/bindings/read"
@@ -58,7 +59,15 @@ func (x *execution) enqueue(ctx context.Context, in *Input, out *Output) error {
 	if kind != gateway.JobPrompt && !kind.IsAccount() {
 		return gateway.ErrConflict
 	}
-	row := &jw.GatewayJob{GatewayJobKind: string(kind), IntegrationId: int(x.scope), SlackChannelId: m.ChannelID, SlackThreadRootMessageId: m.RootTS, SlackEventId: m.EventID, SlackPromptAuthorId: m.AuthorID, SlackPromptMessageId: m.MessageTS, PromptText: &m.Text, PromptHasAttachments: boolInt(m.HasAttachments), GatewayRequestId: requestID, GatewayExecutionState: "pending", CreatedAt: now, GatewayExecutionUpdatedAt: now, SlackConversationType: string(m.MessageSurface()), SlackProgressState: "ready", SlackProgressMode: string(mode), GatewayStatusUpdatedAt: now}
+	row := &jw.GatewayJob{GatewayJobKind: string(kind), IntegrationId: int(x.scope), SlackChannelId: m.ChannelID, SlackThreadRootMessageId: m.RootTS, SlackEventId: m.EventID, SlackPromptAuthorId: m.AuthorID, SlackPromptMessageId: m.MessageTS, PromptText: &m.Text, PromptHasAttachments: boolInt(m.HasAttachments || len(m.Files) != 0), GatewayRequestId: requestID, GatewayExecutionState: "pending", CreatedAt: now, GatewayExecutionUpdatedAt: now, SlackConversationType: string(m.MessageSurface()), SlackProgressState: "ready", SlackProgressMode: string(mode), GatewayStatusUpdatedAt: now}
+	for i, f := range m.Files {
+		var size *int64
+		if f.SizeBytes != nil {
+			v := *f.SizeBytes
+			size = &v
+		}
+		row.GatewayJobAttachments = append(row.GatewayJobAttachments, &jw.GatewayJobAttachment{AttachmentIndex: i, SlackFileId: f.ID, FileName: f.Name, MimeType: f.MIMEType, SizeBytes: size, UploadState: "pending", CreatedAt: now, UpdatedAt: now})
+	}
 	if kind.IsAccount() {
 		if m.MessageSurface() != gateway.SurfaceDirectMessage {
 			return gateway.ErrConflict
@@ -229,7 +238,7 @@ func (x *execution) jobs(ctx context.Context, in *Input, out *Output) error {
 	case "bind_job":
 		return x.bindJob(ctx, in, out, j)
 	case "begin_query":
-		if j.GatewayExecutionState != "processing" || j.BackendSubmissionStartedAt != nil || j.ConversationBinding == nil || j.ConversationBinding.GatewayBindingState != "ready" || j.ConversationBinding.BackendConversationId == nil {
+		if j.GatewayExecutionState != "processing" || j.BackendSubmissionStartedAt != nil || j.ConversationBinding == nil || j.ConversationBinding.GatewayBindingState != "ready" || j.ConversationBinding.BackendConversationId == nil || !attachmentQueryReady(j) {
 			return gateway.ErrConflict
 		}
 		row.SetGatewayExecutionState("querying")
@@ -495,6 +504,21 @@ func jobValue(j *jr.GatewayJob) *gateway.GatewayJob {
 	m := gateway.Message{ThreadKey: gateway.ThreadKey{WorkspaceID: j.SlackWorkspaceId, ChannelID: j.SlackChannelId, RootTS: j.SlackThreadRootMessageId}, AppID: j.SlackAppId, EventID: j.SlackEventId, AuthorID: j.SlackPromptAuthorId, MessageTS: j.SlackPromptMessageId, Text: deref(j.PromptText), HasAttachments: j.PromptHasAttachments != 0, Surface: gateway.MessageSurface(j.SlackConversationType), JobKind: gateway.JobKind(j.GatewayJobKind)}
 	m.Mentioned = m.MessageSurface() == gateway.SurfaceChannel
 	out := &gateway.GatewayJob{ID: int64(j.Id), Message: m, ConversationBindingID: int64(deref(j.ConversationBindingId)), GatewayRequestID: j.GatewayRequestId, ClaimCount: j.GatewayExecutionClaimCount, State: j.GatewayExecutionState, Result: deref(j.GatewayExecutionResultText), Reason: j.GatewayExecutionReason, PollAttempts: j.BackendPollAttempts, BackendObservedState: j.BackendObservedState, BackendObservedAt: deref(j.BackendObservedAt), BackendObservationUncertainSince: deref(j.BackendObservationUncertainSince)}
+	for _, a := range j.GatewayJobAttachments {
+		if a == nil {
+			continue
+		}
+		var size *int64
+		if a.SizeBytes != nil {
+			v := *a.SizeBytes
+			size = &v
+		}
+		out.Attachments = append(out.Attachments, gateway.JobAttachment{ID: int64(a.Id), Index: a.AttachmentIndex, SlackFile: gateway.SlackFile{ID: a.SlackFileId, Name: a.FileName, MIMEType: a.MimeType, SizeBytes: size}, State: a.UploadState, Reason: a.UploadReason, BackendFileID: deref(a.BackendFileId), BackendURI: deref(a.BackendFileUri)})
+	}
+	sort.Slice(out.Attachments, func(i, k int) bool { return out.Attachments[i].Index < out.Attachments[k].Index })
+	for _, a := range out.Attachments {
+		out.Message.Files = append(out.Message.Files, a.SlackFile)
+	}
 	out.ContextClosed = j.RetentionContextClosed != 0
 	if j.ConversationBinding != nil {
 		out.Decision = gateway.Decision{Mode: j.ConversationBinding.GatewayAccessMode, PrincipalID: j.ConversationBinding.BackendPrincipalId, OwnerID: j.ConversationBinding.GatewayBindingOwnerId}

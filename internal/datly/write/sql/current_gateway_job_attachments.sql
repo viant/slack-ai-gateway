@@ -1,0 +1,1 @@
+SELECT r.id, r.job_id, r.attachment_index, r.slack_file_id, r.file_name, r.mime_type, r.size_bytes, r.upload_state, r.upload_reason, r.backend_file_id, r.backend_file_uri, r.created_at, r.updated_at FROM gateway_job_attachment r WHERE $criteria.CompositeIn("r", $Unsafe.ProjectCurrentGatewayJobAttachmentsParentKeys($CurrentWriter))

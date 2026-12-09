@@ -336,6 +336,19 @@ func (s *Store) BeginCreate(ctx context.Context, id int64) error {
 func (s *Store) SetConversation(ctx context.Context, id int64, text string) error {
 	return s.apply(ctx, &workflow.Input{Action: "set_conversation", ID: id, Text: text})
 }
+
+var _ gateway.AttachmentStore = (*Store)(nil)
+
+func (s *Store) BeginAttachmentUpload(ctx context.Context, claim gateway.AttachmentClaim, index int) error {
+	return s.apply(ctx, &workflow.Input{Action: "begin_attachment_upload", AttachmentClaim: claim, AttachmentIndex: index})
+}
+func (s *Store) SaveAttachmentUpload(ctx context.Context, claim gateway.AttachmentClaim, index int, ref gateway.FileReference) error {
+	return s.apply(ctx, &workflow.Input{Action: "save_attachment_upload", AttachmentClaim: claim, AttachmentIndex: index, AttachmentReference: ref})
+}
+func (s *Store) RejectAttachments(ctx context.Context, claim gateway.AttachmentClaim, reason string) error {
+	return s.apply(ctx, &workflow.Input{Action: "reject_attachments", AttachmentClaim: claim, Text: reason})
+}
+
 func (s *Store) BeginQuery(ctx context.Context, id int64) error {
 	return s.apply(ctx, &workflow.Input{Action: "begin_query", ID: id})
 }

@@ -53,12 +53,10 @@ database ready for the next run.
 
 Existing files must have a current, compatible gateway schema. `run` does not
 initialize an existing empty file or upgrade an older schema. Use `migrate` for
-an empty file or a compatible earlier schema. The additive
-`003_leaf_delivery_cascade.sql` migration preserves the existing baseline and
-index-migration history, rows and IDs while changing only the two delivery leaf
-delete rules. `004_session_value.sql` only renames the individual-session value
-column; it does not convert or invalidate session data. Incompatible development
-histories require a new database path.
+offline initialization, including an existing empty file. The current SQLite source
+starts from one complete version-1 baseline, including retention and attachment
+storage. Earlier unused development histories are incompatible and require a
+new database path; they are neither migrated nor automatically deleted.
 `migrate` can also create a database offline using only storage configuration. `status` and
 `resolve-delivery` require an existing current database and never initialize one.
 
@@ -519,7 +517,8 @@ They cannot reconstruct details lost by an older gateway version.
 
 ## Retention
 
-Existing databases need the explicit [SQLite upgrade](#upgrade-for-retention) or
+Earlier SQLite development files need a fresh baseline; existing MySQL databases
+need the explicit
 [MySQL upgrade](mysql.md#upgrade-an-existing-database-for-retention) before running
 this version. Runtime startup does not upgrade an existing schema.
 
@@ -634,8 +633,10 @@ disk reclamation are separate operations. See [the storage contract](schema.md#r
 ### Upgrade for retention
 
 1. Stop all gateway and operator processes using the SQLite database.
-2. Take a consistent backup of the database and its WAL files, if present.
-3. From the repository root, apply the embedded migrations explicitly:
+2. The current SQLite baseline already includes retention. For an unused earlier
+   development database, retain the old file and configure a new SQLite path.
+   No historical SQLite data migration is supplied.
+3. From the repository root, initialize that new path explicitly:
 
    ```sh
    go run ./cmd/slack-ai-gateway migrate --config "$HOME/.slack-ai-gateway/config/gateway.local.yaml"
@@ -644,12 +645,12 @@ disk reclamation are separate operations. See [the storage contract](schema.md#r
 4. Start the new gateway version. Enable retention per integration only when its
    ages and cleanup policy are suitable for that deployment.
 
-Migration `007_retention.sql` advances a compatible SQLite database to version 7
-by adding nullable retention timestamps and supporting indexes, preserving
-existing rows and recorded migration history. `migrate` can use storage-only
+The single `001_initial.sql` initializes SQLite at version 1. Reapplying it
+through `migrate` validates its checksum and preserves current rows.
+`migrate` can use storage-only
 configuration and does not contact Slack or the backend. `run` initializes a
 missing SQLite file but does not upgrade an existing database. MySQL uses the
-separate [version-2 DDL upgrade](mysql.md#upgrade-an-existing-database-for-retention);
+separate [versioned DDL upgrade](mysql.md#upgrade-an-existing-database-for-retention);
 the SQLite command does not migrate MySQL.
 
 ## Current execution boundary

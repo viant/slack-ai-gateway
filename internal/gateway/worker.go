@@ -19,6 +19,7 @@ type Worker struct {
 	Clients            AgentlyClientFactory
 	Backend            BackendLifecycle
 	UserAuthentication UserAuthentication
+	Files              FileDownloader
 	AgentID            string
 	Timing             QueryTiming
 	ResponseMode       slackpresentation.ResponseMode
@@ -169,12 +170,14 @@ func (w Worker) step(ctx context.Context, j *GatewayJob) (result error) {
 		}
 		return w.finishBeforeSubmission(ctx, j, func(local Store) error { return w.closeThreadStore(ctx, local, j, "policy_unavailable") })
 	}
-	if strings.TrimSpace(j.Text) == "" {
+	if strings.TrimSpace(j.Text) == "" && !j.HasAttachments && len(j.Attachments) == 0 {
 		text := "Mention the bot and include a question."
-		if j.HasAttachments {
-			text += " Attachments are not read; paste the relevant text."
-		}
 		return w.finishBeforeSubmission(ctx, j, func(local Store) error { return local.Complete(ctx, j.ID, "", text, RenderText(text)) })
+	}
+	if j.BackendSubmissionStartedAt.IsZero() {
+		if reason := attachmentPreparationReason(j); reason != "" {
+			return w.rejectAttachments(ctx, j, attachedBinding(j, b), reason)
+		}
 	}
 	err = w.withReady(ctx, func(local Store) error {
 		var bindErr error
@@ -218,6 +221,11 @@ func (w Worker) step(ctx context.Context, j *GatewayJob) (result error) {
 				return client.ReadTurn(attempt, b.ConversationID, j.GatewayRequestID, observe)
 			})
 		})
+	}
+	if len(j.Attachments) != 0 {
+		if _, ok := client.(FileUploader); !ok || w.Files == nil {
+			return w.rejectAttachments(ctx, j, b, "attachment_backend_unsupported")
+		}
 	}
 	var createEpoch uint64
 	var created, hasCreateEpoch bool
@@ -287,6 +295,10 @@ func (w Worker) step(ctx context.Context, j *GatewayJob) (result error) {
 			return w.closeThread(persistCtx, j, "credentials_unavailable")
 		}
 	}
+	attachments, handled, err := w.prepareAttachments(ctx, j, b, client)
+	if err != nil || handled {
+		return err
+	}
 	// The durable marker precedes the external side effect. Never blindly replay
 	// an interrupted query; stable MessageID is correlation, not idempotency.
 	if err = w.withReadyEpoch(ctx, func(local Store, epoch uint64, known bool) error {
@@ -304,7 +316,7 @@ func (w Worker) step(ctx context.Context, j *GatewayJob) (result error) {
 	preparing = false
 	return w.execute(func() error {
 		return w.observeAttempt(runtimeContext, j, func(attempt context.Context, observe func(Turn) error) (Turn, error) {
-			turn, queryErr := client.Query(attempt, Query{ConversationID: b.ConversationID, MessageID: j.GatewayRequestID, AgentID: w.AgentID, Text: j.Text, ProtocolMessages: b.ProtocolMessages, ProtocolState: b.ProtocolState}, observe)
+			turn, queryErr := client.Query(attempt, Query{ConversationID: b.ConversationID, MessageID: j.GatewayRequestID, AgentID: w.AgentID, Text: j.Text, Attachments: attachments, ProtocolMessages: b.ProtocolMessages, ProtocolState: b.ProtocolState}, observe)
 			if errors.Is(queryErr, ErrQueryNotSent) {
 				// Only this fresh invocation can authorize releasing its provisional
 				// marker. Reconciliation through ReadTurn never reconstructs proof.
@@ -494,7 +506,7 @@ func (w Worker) settle(ctx context.Context, j *GatewayJob, turn Turn, err error)
 				"characters", utf8.RuneCountInString(text), "diagnostics", presented.Diagnostics)
 		}
 	}
-	if j.HasAttachments {
+	if j.HasAttachments && len(j.Attachments) == 0 {
 		text += "\n\nAttachments were not read; paste relevant text if needed."
 	}
 	parts := RenderText(text)

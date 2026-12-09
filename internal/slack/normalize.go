@@ -27,7 +27,6 @@ type callback struct {
 		ThreadTS    string            `json:"thread_ts"`
 		Edited      json.RawMessage   `json:"edited"`
 		Files       []json.RawMessage `json:"files"`
-		Attachments []json.RawMessage `json:"attachments"`
 	} `json:"event"`
 }
 
@@ -53,7 +52,7 @@ func normalize(payload []byte, route gateway.Route, botUserID string) (gateway.M
 		Bot:            e.BotID != "" || e.User == botUserID,
 		Edited:         len(e.Edited) > 0 && string(e.Edited) != "null",
 		Deleted:        e.Subtype == "message_deleted",
-		HasAttachments: len(e.Files) > 0 || len(e.Attachments) > 0,
+		HasAttachments: len(e.Files) > 0,
 	}
 	if !route.Allows(m) {
 		return gateway.Message{}, "route_denied"
@@ -61,7 +60,7 @@ func normalize(payload []byte, route gateway.Route, botUserID string) (gateway.M
 	if (c.ExternalShared == nil && surface == gateway.SurfaceChannel) || (c.ExternalShared != nil && *c.ExternalShared) {
 		return gateway.Message{}, "external_channel_or_missing_metadata"
 	}
-	if m.Bot || m.Edited || e.Subtype != "" {
+	if m.Bot || m.Edited || (e.Subtype != "" && e.Subtype != "file_share") {
 		return gateway.Message{}, "unsupported_message"
 	}
 	m.Mentioned = botUserID != "" && strings.Contains(e.Text, "<@"+botUserID+">")
@@ -75,5 +74,30 @@ func normalize(payload []byte, route gateway.Route, botUserID string) (gateway.M
 		return gateway.Message{}, "incomplete_event"
 	}
 	m.Text = strings.TrimSpace(strings.NewReplacer("&amp;", "&", "&lt;", "<", "&gt;", ">").Replace(strings.ReplaceAll(e.Text, "<@"+botUserID+">", "")))
+	seen := map[string]bool{}
+	for _, raw := range e.Files {
+		var file struct {
+			ID        string `json:"id"`
+			Name      string `json:"name"`
+			MIMEType  string `json:"mimetype"`
+			SizeBytes *int64 `json:"size"`
+		}
+		var normalized gateway.SlackFile
+		if json.Unmarshal(raw, &file) == nil && (file.SizeBytes == nil || *file.SizeBytes >= 0) {
+			normalized = gateway.SlackFile{ID: file.ID, Name: file.Name, MIMEType: file.MIMEType, SizeBytes: file.SizeBytes}
+		}
+		// A malformed entry remains a durable marker for user feedback. Never
+		// silently submit its text without the file; one empty-ID marker suffices.
+		if !seen[normalized.ID] {
+			seen[normalized.ID] = true
+			m.Files = append(m.Files, normalized)
+		}
+	}
+	if e.Subtype == "file_share" && len(m.Files) == 0 {
+		// The subtype still declares a file: missing metadata must never turn
+		// an attachment question into a text-only backend request.
+		m.HasAttachments = true
+		m.Files = []gateway.SlackFile{{}}
+	}
 	return m, ""
 }

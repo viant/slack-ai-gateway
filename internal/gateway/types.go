@@ -79,6 +79,7 @@ type Message struct {
 	Deleted        bool
 	ExternalShared bool
 	HasAttachments bool
+	Files          []SlackFile
 	// BackendReason is a local intake disposition, never supplied by Slack or
 	// an AI model. Storage persists the terminal notice and event atomically.
 	BackendReason string
@@ -103,6 +104,7 @@ type ConversationBinding struct {
 type GatewayJob struct {
 	ID int64
 	Message
+	Attachments           []JobAttachment
 	ConversationBindingID int64
 	Decision
 	GatewayRequestID                 string
@@ -220,6 +222,7 @@ type Query struct {
 	MessageID        string
 	AgentID          string
 	Text             string
+	Attachments      []FileReference
 	ProtocolMessages json.RawMessage
 	ProtocolState    json.RawMessage
 }

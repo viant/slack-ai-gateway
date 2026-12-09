@@ -29,6 +29,10 @@ The manifest includes these DM scopes, the event and the agent experience used b
 optional native progress modes. Agent experience is separate from DM access.
 Opening App Home or the Messages tab never submits a backend query.
 
+The manifest also includes `files:read` for files accompanying questions.
+Reinstall/reauthorize the app after adding this scope and prepare the attachment
+table before deploying the uploader. See [file uploads](attachments.md).
+
 The adapter reads DM metadata through
 [`conversations.info`](https://docs.slack.dev/reference/methods/conversations.info/),
 receives [`message.im`](https://docs.slack.dev/reference/events/message.im), and

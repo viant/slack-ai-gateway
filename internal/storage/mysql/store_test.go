@@ -54,7 +54,24 @@ func fixtureDB(t *testing.T) (*Store, *sql.DB) {
 	return f.Store.(*Store), db
 }
 
-func TestStoreContract(t *testing.T) { storetest.Run(t, fixture) }
+func TestStoreContract(t *testing.T) {
+	storetest.Run(t, func(t *testing.T) storetest.Fixture {
+		f, db := fixtureWithDB(t)
+		// The unchanged prompt runtime operates on the expanded schema without
+		// creating attachment rows until upload support is explicitly enabled.
+		assertEmpty := func() {
+			t.Helper()
+			var count int
+			storetest.Must(t, db.QueryRow("SELECT COUNT(*) FROM gateway_job_attachment").Scan(&count))
+			if count != 0 {
+				t.Fatal("legacy prompt workflow unexpectedly created attachment rows")
+			}
+		}
+		assertEmpty()
+		t.Cleanup(assertEmpty)
+		return f
+	})
+}
 
 // Older durable IDs may predate the current owner (for example after recovery).
 // They must not overlap a later-ID execution that is already active. New

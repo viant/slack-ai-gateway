@@ -83,10 +83,16 @@ FROM gateway_job j JOIN integration i ON i.id=j.integration_id LEFT JOIN convers
 WHERE i.slack_app_id=$AppID AND i.slack_workspace_id=$WorkspaceID AND j.slack_channel_id=$ChannelID AND j.slack_thread_root_message_id=$RootID AND (($JobID<>0 AND j.id=$JobID) OR ($JobID=0 AND j.conversation_binding_id IS NOT NULL))
 ORDER BY a.id
 LIMIT $Limit
+#elseif($Mode == "attachments")
+SELECT a.id,j.integration_id,i.name AS integration_name,i.slack_app_id,i.slack_workspace_id,j.slack_channel_id,j.slack_thread_root_message_id,j.gateway_execution_finished_at AS recorded_at,b.retention_delete_started_at AS started_at,b.retention_deleted_at AS deleted_at,COALESCE(j.conversation_binding_id,0) AS binding_id,(j.id+0) AS job_id,j.gateway_execution_state AS state
+FROM gateway_job j JOIN integration i ON i.id=j.integration_id LEFT JOIN conversation_binding b ON b.id=j.conversation_binding_id JOIN gateway_job_attachment a ON a.job_id=j.id
+WHERE i.slack_app_id=$AppID AND i.slack_workspace_id=$WorkspaceID AND j.slack_channel_id=$ChannelID AND j.slack_thread_root_message_id=$RootID AND (($JobID<>0 AND j.id=$JobID) OR ($JobID=0 AND j.conversation_binding_id IS NOT NULL))
+ORDER BY a.id
+LIMIT $Limit
 #elseif($Mode == "jobs")
 SELECT j.id,j.integration_id,i.name AS integration_name,i.slack_app_id,i.slack_workspace_id,j.slack_channel_id,j.slack_thread_root_message_id,j.gateway_execution_finished_at AS recorded_at,b.retention_delete_started_at AS started_at,b.retention_deleted_at AS deleted_at,COALESCE(j.conversation_binding_id,0) AS binding_id,(j.id+0) AS job_id,j.gateway_execution_state AS state
 FROM gateway_job j JOIN integration i ON i.id=j.integration_id LEFT JOIN conversation_binding b ON b.id=j.conversation_binding_id
-WHERE i.slack_app_id=$AppID AND i.slack_workspace_id=$WorkspaceID AND j.slack_channel_id=$ChannelID AND j.slack_thread_root_message_id=$RootID AND (($JobID<>0 AND j.id=$JobID) OR ($JobID=0 AND j.conversation_binding_id IS NOT NULL)) AND NOT EXISTS (SELECT 1 FROM slack_outgoing_message o WHERE o.job_id=j.id) AND NOT EXISTS (SELECT 1 FROM backend_login_attempt a WHERE a.job_id=j.id) AND NOT EXISTS (SELECT 1 FROM slack_agent_session_publication p WHERE p.latest_status_job_id=j.id OR p.status_source_job_id=j.id)
+WHERE i.slack_app_id=$AppID AND i.slack_workspace_id=$WorkspaceID AND j.slack_channel_id=$ChannelID AND j.slack_thread_root_message_id=$RootID AND (($JobID<>0 AND j.id=$JobID) OR ($JobID=0 AND j.conversation_binding_id IS NOT NULL)) AND NOT EXISTS (SELECT 1 FROM gateway_job_attachment a WHERE a.job_id=j.id) AND NOT EXISTS (SELECT 1 FROM slack_outgoing_message o WHERE o.job_id=j.id) AND NOT EXISTS (SELECT 1 FROM backend_login_attempt a WHERE a.job_id=j.id) AND NOT EXISTS (SELECT 1 FROM slack_agent_session_publication p WHERE p.latest_status_job_id=j.id OR p.status_source_job_id=j.id)
 ORDER BY j.id
 LIMIT $Limit
 #elseif($Mode == "publications")
@@ -100,6 +106,12 @@ SELECT p.id,j.integration_id,i.name AS integration_name,i.slack_app_id,i.slack_w
 FROM gateway_job j JOIN integration i ON i.id=j.integration_id LEFT JOIN conversation_binding b ON b.id=j.conversation_binding_id JOIN slack_agent_session_publication p ON (p.status_source_job_id=j.id OR p.latest_status_job_id=j.id)
 WHERE i.slack_app_id=$AppID AND i.slack_workspace_id=$WorkspaceID AND j.slack_channel_id=$ChannelID AND j.slack_thread_root_message_id=$RootID AND j.id=$JobID AND p.slack_publication_state<>'sending' AND NOT (EXISTS (SELECT 1 FROM integration owner WHERE owner.id=p.initial_integration_id AND owner.name<>$Name) OR EXISTS (SELECT 1 FROM gateway_job owned JOIN integration owner ON owner.id=owned.integration_id WHERE owned.id IN (p.latest_status_job_id,p.status_source_job_id) AND owner.name<>$Name)) AND NOT EXISTS (SELECT 1 FROM gateway_job k WHERE k.id IN (p.latest_status_job_id,p.status_source_job_id) AND (k.conversation_binding_id IS NOT NULL OR k.gateway_execution_state NOT IN ('completed','rejected') OR k.gateway_execution_finished_at IS NULL OR k.gateway_execution_finished_at>$Cutoff))
 ORDER BY p.id
+LIMIT $Limit
+#elseif($Mode == "content_attachments")
+SELECT a.id,j.integration_id,i.name AS integration_name,i.slack_app_id,i.slack_workspace_id,j.slack_channel_id,j.slack_thread_root_message_id,j.gateway_execution_finished_at AS recorded_at,b.retention_delete_started_at AS started_at,b.retention_deleted_at AS deleted_at,COALESCE(j.conversation_binding_id,0) AS binding_id,(j.id+0) AS job_id,j.gateway_execution_state AS state
+FROM gateway_job j JOIN integration i ON i.id=j.integration_id LEFT JOIN conversation_binding b ON b.id=j.conversation_binding_id JOIN gateway_job_attachment a ON a.job_id=j.id
+WHERE j.id=$JobID
+ORDER BY a.id
 LIMIT $Limit
 #elseif($Mode == "content_parts")
 SELECT o.id,j.integration_id,i.name AS integration_name,i.slack_app_id,i.slack_workspace_id,j.slack_channel_id,j.slack_thread_root_message_id,j.gateway_execution_finished_at AS recorded_at,b.retention_delete_started_at AS started_at,b.retention_deleted_at AS deleted_at,COALESCE(j.conversation_binding_id,0) AS binding_id,(j.id+0) AS job_id,j.gateway_execution_state AS state

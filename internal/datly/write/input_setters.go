@@ -56,3 +56,14 @@ func (input *Input) SetCurrentSlackOutgoingMessages(value []*CurrentSlackOutgoin
 	}
 	input.Has.CurrentSlackOutgoingMessages = true
 }
+
+func (input *Input) SetCurrentGatewayJobAttachments(value []*CurrentGatewayJobAttachmentsView) {
+	if input == nil {
+		return
+	}
+	input.CurrentGatewayJobAttachments = value
+	if input.Has == nil {
+		input.Has = &InputHas{}
+	}
+	input.Has.CurrentGatewayJobAttachments = true
+}

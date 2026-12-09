@@ -197,11 +197,13 @@ func mysqlIndexContractStep(t *testing.T, f *retentionFixture, retention gateway
 	// update, which keeps the binding row and clears its unfinished marker.
 	units := func() int {
 		query := `SELECT (SELECT COUNT(*) FROM gateway_job WHERE content_purged_at IS NULL)
-+ (SELECT COUNT(*) FROM slack_outgoing_message WHERE slack_message_text IS NOT NULL)`
++ (SELECT COUNT(*) FROM slack_outgoing_message WHERE slack_message_text IS NOT NULL)
++ (SELECT COUNT(*) FROM gateway_job_attachment)`
 		if candidate.Kind != gateway.RetentionContent {
 			query = `SELECT (SELECT COUNT(*) FROM integration)
 + (SELECT COUNT(*) FROM conversation_binding)
 + (SELECT COUNT(*) FROM gateway_job)
++ (SELECT COUNT(*) FROM gateway_job_attachment)
 + (SELECT COUNT(*) FROM slack_outgoing_message)
 + (SELECT COUNT(*) FROM slack_delivery_resolution)
 + (SELECT COUNT(*) FROM slack_agent_session_publication)

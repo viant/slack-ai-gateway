@@ -9,6 +9,7 @@ type Input struct {
 	WriterKeys                   []WriterKeysRow                     `codec:"structql,'uri=internal_datly_write_writer:sql/writer_keys.sql'" parameter:"WriterKeys,kind=param,in=GatewayJobs,cardinality=Many"`
 	CurrentWriter                []*CurrentWriterView                `parameter:"CurrentWriter,kind=view,in=CurrentWriter,cardinality=Many" sql:"uri=internal_datly_write_writer:sql/current_writer.sql" view:"CurrentWriter,table=gateway_job"`
 	CurrentSlackOutgoingMessages []*CurrentSlackOutgoingMessagesView `parameter:"CurrentSlackOutgoingMessages,kind=view,in=CurrentSlackOutgoingMessages,cardinality=Many" sql:"uri=internal_datly_write_writer:sql/current_slack_outgoing_messages.sql" view:"CurrentSlackOutgoingMessages,table=slack_outgoing_message"`
+	CurrentGatewayJobAttachments []*CurrentGatewayJobAttachmentsView `parameter:"CurrentGatewayJobAttachments,kind=view,in=CurrentGatewayJobAttachments,cardinality=Many" sql:"uri=internal_datly_write_writer:sql/current_gateway_job_attachments.sql" view:"CurrentGatewayJobAttachments,table=gateway_job_attachment"`
 	_writerHandlerReadIndexes    *WriterHandlerReadIndexes           `json:"-" sqlx:"-"`
 	Has                          *InputHas                           `json:"-" setMarker:"true" sqlx:"-" typeName:"InputHas"`
 }
@@ -19,4 +20,5 @@ type InputHas struct {
 	WriterKeys                   bool
 	CurrentWriter                bool
 	CurrentSlackOutgoingMessages bool
+	CurrentGatewayJobAttachments bool
 }

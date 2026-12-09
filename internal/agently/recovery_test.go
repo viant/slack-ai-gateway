@@ -96,7 +96,7 @@ func TestManagerReusesSessionAndRejectsStaleWorkers(t *testing.T) {
 	})
 	waitBackend(t, m, gateway.BackendReady)
 	old := managerClient(t, m)
-	oldGeneration := old.(*managedClient).generation
+	oldGeneration := old.(*managedFileClient).generation
 	f.mode.Store("metadata_unavailable")
 	waitBackend(t, m, gateway.BackendRecovering)
 	_, err := old.CreateConversation(context.Background(), "steward")
@@ -159,7 +159,7 @@ func TestManagerLateIdentityRejectionCannotPoisonRecoveredGeneration(t *testing.
 	})
 	m := NewManager(nil, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	m.ready(factory)
-	old := managerClient(t, m).(*managedClient)
+	old := managerClient(t, m).(*managedFileClient)
 	f.mode.Store("wrong_subject")
 	block.Store(true)
 	done := make(chan error, 1)
@@ -334,7 +334,7 @@ func TestManagerPersistsUnavailableBeforeReady(t *testing.T) {
 		return nil
 	})
 	waitBackend(t, m, gateway.BackendReady)
-	old := managerClient(t, m).(*managedClient)
+	old := managerClient(t, m).(*managedFileClient)
 	f.mode.Store("metadata_unavailable")
 	finished := make(chan struct{})
 	go func() { m.failed(old.generation, &APIError{Status: 503}); close(finished) }()

@@ -1,6 +1,7 @@
 package gateway
 
 import (
+	"net/url"
 	"regexp"
 	"strings"
 
@@ -20,7 +21,7 @@ var resourceLinkBlankLine = regexp.MustCompile(`\r?\n[ \t]*\r?\n`)
 // resolution would incorrectly discard its deployment prefix for /v1 paths.
 func qualifyGeneratedFileLinks(text, baseURL string) string {
 	baseURL = strings.TrimRight(baseURL, "/")
-	if baseURL == "" || !strings.Contains(text, "/v1/api/generated-files/") {
+	if baseURL == "" || !strings.Contains(text, "/v1/api/generated-files/") && !strings.Contains(text, "/v1/files/") {
 		return text
 	}
 	// Keep source offsets while asking the native scanner which syntax is prose.
@@ -112,11 +113,19 @@ func qualifyGeneratedFileLinks(text, baseURL string) string {
 				start, end = match[4], match[5]
 			}
 			destination := text[i+1+start : i+1+end]
-			if !image && imageDepth == 0 && isGeneratedDownload(destination) {
-				start += i + 1
-				output.WriteString(text[written:start])
-				output.WriteString(baseURL)
-				written = start
+			if !image && imageDepth == 0 {
+				qualified := ""
+				if isGeneratedDownload(destination) {
+					qualified = baseURL + destination
+				} else if download, ok := uploadedFileDownload(destination); ok {
+					qualified = baseURL + download
+				}
+				if qualified != "" {
+					start, end = start+i+1, end+i+1
+					output.WriteString(text[written:start])
+					output.WriteString(qualified)
+					written = end
+				}
 			}
 			i += match[1]
 		}
@@ -126,6 +135,30 @@ func qualifyGeneratedFileLinks(text, baseURL string) string {
 	}
 	output.WriteString(text[written:])
 	return output.String()
+}
+
+// Only Core's relative authenticated file route needs the native raw download
+// parameter. AG-UI attachment references retain their original URI unchanged.
+func uploadedFileDownload(destination string) (string, bool) {
+	const prefix = "/v1/files/"
+	if !strings.HasPrefix(destination, prefix) {
+		return "", false
+	}
+	u, err := url.Parse(destination)
+	if err != nil || u.IsAbs() || u.Host != "" {
+		return "", false
+	}
+	id := strings.TrimPrefix(u.EscapedPath(), prefix)
+	if id == "" || id == "." || id == ".." || strings.Contains(id, "/") {
+		return "", false
+	}
+	query, err := url.ParseQuery(u.RawQuery)
+	if err != nil || len(query["conversationId"]) != 1 || strings.TrimSpace(query.Get("conversationId")) == "" {
+		return "", false
+	}
+	query.Set("raw", "1")
+	u.RawQuery = query.Encode()
+	return u.String(), true
 }
 
 func isGeneratedDownload(destination string) bool {

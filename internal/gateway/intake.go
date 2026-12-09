@@ -59,6 +59,9 @@ func (i Intake) Accept(ctx context.Context, m Message) (AcceptResult, error) {
 		return AcceptResult{}, fmt.Errorf("incomplete normalized event")
 	}
 	m.Text = strings.TrimSpace(m.Text)
+	if len(m.Files) != 0 {
+		m.HasAttachments = true
+	}
 	m.JobKind = ClassifyJob(m)
 	m.StatusMode = i.StatusMode
 	store := ForThread(i.Store, m.PhysicalThread())

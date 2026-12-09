@@ -64,21 +64,43 @@ schema explicitly and configure the gateway's DSN for that database. The gateway
 `run`, `status` and `resolve-delivery` commands do not create, migrate or repair a
 MySQL schema and do not check its version. `migrate` supports SQLite only.
 
-The current MySQL schema is **version 2**. The version-1 baseline contains all
+The current MySQL schema is **version 3**. The version-1 baseline contains the original
 eight business tables, individual authentication, account-command classification,
 runtime indexes and the two delivery-leaf cascades. `schema_upgrade_2` adds the
-retention timestamps and supporting indexes. An empty database receives both
+retention timestamps and supporting indexes. `schema_upgrade_3` adds the owned
+`gateway_job_attachment` table without changing existing tables or rows.
+An empty database receives all three
 steps. Compatible unversioned gateway tables are retained through native
 `CREATE TABLE IF NOT EXISTS`; no row-emptiness check is required.
 
 Applying the current script to a canonical version-1 database performs the
-additive `1 -> 2` transition and preserves its rows. Reapplying at version 2 skips
+additive `1 -> 2 -> 3` transitions and preserves its rows. A version-2 database
+receives only `2 -> 3`. Reapplying at version 3 skips
 the completed business-table DDL; it does not repair arbitrary schema drift.
 Recognizably incompatible unversioned definitions are rejected. The script
 applies only exact known transitions; unrecognized installed versions leave
 business tables and version metadata unchanged. Each future MySQL change adds
 one exact-version transition and records the next version only after its changes
 succeed.
+
+## Prepare an existing database for attachments
+
+Apply `script/mysql/schema_versioned.ddl` directly to the gateway's verified
+MySQL server and schema after taking a consistent backup. The existing version-2
+runtime can continue using the expanded schema while the new attachment table is
+empty. Creating the child FK can briefly wait for a metadata lock on `gateway_job`.
+Never use the destructive `endly -t=init` fixture for a deployed database.
+
+Before applying the script, check `SELECT DATABASE(), get_schema_version()` on
+the intended connection. Afterwards expect version 3 and an empty
+`gateway_job_attachment` table. The script itself contains `USE slack_ai_gateway`;
+selecting a different Workbench tab does not change its target server.
+
+This is storage preparation, not activation of uploads. Deploy the uploader,
+receipt recovery and attachment retention together after Slack permission setup.
+Do not mix old and new workers after file jobs are accepted: old code cannot
+prepare their files. A later code rollback requires resolving unfinished file
+jobs and maintaining retention of their metadata; keep the expanded schema.
 
 ## Upgrade an existing database for retention
 
@@ -165,16 +187,16 @@ reclassified as commands. `backend_user_session.slack_user_display_name` is
 unindexed `TEXT NOT NULL DEFAULT ('')`. The native Agently session ID is stored
 directly in `session_value`, without an application session-encryption key.
 
-SQLite retains its independent ordered migrations, including
-`002_runtime_indexes.sql`, `003_leaf_delivery_cascade.sql` and
-`004_session_value.sql`. The MySQL baseline does not renumber or rewrite SQLite's
-recorded migration history.
+SQLite is an unused developer backend and now starts with one complete
+`001_initial.sql`, including the attachment table. Earlier development files
+are not upgraded or silently rebaselined; choose a new database path. This does
+not change the production MySQL migration history.
 
 Stop the gateway before applying this DDL. Use direct DDL application when
 keeping existing data: **`endly -t=init` still drops and recreates its local
-database**. Fresh databases finish at version 2.
+database**. Fresh MySQL databases finish at version 3.
 
-The [eight business tables](schema.md) use eleven single-column foreign keys to
+The [nine business tables](schema.md) use twelve single-column foreign keys to
 stable parent IDs. `integration` records Slack app/workspace and backend/agent
 assignments, with a logical name and configuration-derived `active` flag. The
 gateway reconciles assignments at startup; replacing/removing one closes its old

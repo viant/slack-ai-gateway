@@ -65,7 +65,7 @@ func SlackLogAttrs(err error) []any {
 		attrs = append(attrs, "token_type", diagnostic.TokenType)
 	}
 	switch diagnostic.Phase {
-	case "load_secret", "preflight", "socket_connect", "socket_transport", "send_message", "update_message", "set_session_status", "metadata":
+	case "load_secret", "preflight", "socket_connect", "socket_transport", "send_message", "update_message", "set_session_status", "metadata", "file_download":
 		attrs = append(attrs, "phase", diagnostic.Phase)
 	}
 	if diagnostic.Category != "" {

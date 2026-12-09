@@ -1,6 +1,6 @@
 # Storage schema
 
-The gateway has eight business tables shared by SQLite and MySQL. One request
+The gateway has nine business tables shared by SQLite and MySQL. One request
 represents one accepted Slack prompt, including local execution, backend
 observation and Slack progress. One binding maps an integration's Slack thread to
 its backend conversation. Neither a request nor a progress publication replaces
@@ -9,20 +9,25 @@ that conversation mapping.
 The authoritative definitions are the ordered migrations in `migrations/sqlite/`
 and the versioned MySQL script in `script/mysql/schema_versioned.ddl`. Generated
 Datly readers/writers use the same physical names on both engines. Version
-metadata is separate from these eight tables. The current SQLite version is 7:
-`007_retention.sql` adds retention timestamps and indexes without removing rows.
-The current MySQL version is 2: an empty database receives the version-1 baseline
-followed by the additive `1 -> 2` retention transition. Applying the current script
-to a canonical version-1 database preserves its rows while adding retention
-columns/indexes. Reapplication at version 2 skips completed business-table DDL;
+metadata is separate from these nine tables. SQLite starts with one complete
+version-1 baseline in `001_initial.sql`; unused earlier development histories
+are not migrated. Use a new SQLite file for that baseline. The current MySQL
+version is 3: an empty database receives the version-1 baseline followed by
+the additive `1 -> 2` retention and `2 -> 3` attachment-table transitions.
+Upgrading a canonical version-2 MySQL database adds only the attachment table,
+without backfilling files or changing existing business rows.
+Reapplication at version 3 skips completed business-table DDL;
 it does not repair arbitrary schema drift. Compatible unversioned gateway tables
 are retained when completing the baseline through native `CREATE TABLE IF NOT EXISTS`.
-Recognizably incompatible unversioned definitions and newer versions are rejected.
+Recognizably incompatible unversioned definitions are rejected. Unknown newer
+MySQL versions are left unchanged; SQLite rejects an unknown migration history.
 Each future MySQL change adds one exact-version transition and records the next
-version only after its changes succeed. Stop the runtime and perform the explicit
-[SQLite upgrade](operations.md#upgrade-for-retention) or
+version only after its changes succeed. Provision the schema through explicit
+[SQLite initialization](operations.md#initialize-a-database-offline) or
 [MySQL upgrade](mysql.md#upgrade-an-existing-database-for-retention) before running
-this version against an existing database; startup does not upgrade it.
+this version against an existing database; startup does not upgrade it. The
+attachment preparation step can precede application deployment on MySQL; see
+[its rollout boundary](mysql.md#prepare-an-existing-database-for-attachments).
 
 ## Relationships
 
@@ -31,6 +36,7 @@ erDiagram
     integration ||--o{ conversation_binding : integration_id
     integration ||--o{ gateway_job : integration_id
     conversation_binding o|--o{ gateway_job : conversation_binding_id
+    gateway_job ||--o{ gateway_job_attachment : job_id
     gateway_job ||--o{ slack_outgoing_message : job_id
     slack_outgoing_message ||--o{ slack_delivery_resolution : outgoing_message_id
     integration ||--o{ slack_agent_session_publication : initial_integration_id
@@ -41,13 +47,14 @@ erDiagram
     gateway_job ||--o{ backend_login_attempt : job_id
 ```
 
-All eleven foreign keys refer to a single numeric parent ID. A request may not yet
+All twelve foreign keys refer to a single numeric parent ID. A request may not yet
 have a binding, and can also finish locally without creating one. Slack addresses
 on requests remain available before binding creation and during local rejection.
 The workflow checks assignment, thread and author agreement across records;
-foreign keys establish parent existence. Two owned leaf relationships use
+foreign keys establish parent existence. Three owned leaf relationships use
 `ON DELETE CASCADE`: `gateway_job` → `slack_outgoing_message` →
-`slack_delivery_resolution`. Other foreign keys remain restrictive; deleting a
+`slack_delivery_resolution`, and `gateway_job` → `gateway_job_attachment`.
+Other foreign keys remain restrictive; deleting a
 binding, integration or user session does not implicitly remove its graph.
 
 ## Identifiers
@@ -105,6 +112,41 @@ columns and order. The table definitions use the server's default row format;
 they do not declare `ROW_FORMAT`.
 
 ## Tables and column groups
+
+### `gateway_job_attachment`
+
+One row describes one actual Slack file attached to a job, ordered by zero-based
+`attachment_index`. Unique `(job_id, attachment_index)` and
+`(job_id, slack_file_id)` indexes preserve ordering and prevent duplicate file
+references within a job. The job owns its attachment rows through a cascading FK.
+
+| Group | Columns |
+|---|---|
+| Identity and parent | `id`, `job_id` |
+| Slack file snapshot | `attachment_index`, `slack_file_id`, `file_name`, `mime_type`, `size_bytes` |
+| Upload receipt | `upload_state`, `upload_reason`, `backend_file_id`, `backend_file_uri` |
+| Row dates | `created_at`, `updated_at` |
+
+The states are `pending`, `uploading`, `uploaded`, `failed` and `uncertain`.
+Unknown declared size and an upload without a confirmed receipt use NULL values.
+Name, MIME and size start as Slack metadata and are updated from the confirmed
+upload so a restarted worker reconstructs the same native reference.
+The table contains no file bytes, private Slack download URLs or credentials.
+It does not duplicate integration or principal authority from the owning job.
+
+The runtime persists file snapshots atomically with the original prompt before
+ACK. Upload receipts are saved before Query; all files must have confirmed
+receipts. Recovery reuses `uploaded` references and ends an interrupted
+`uploading` attempt as unsubmitted and uncertain. The ready binding remains
+usable for another question. Historical `prompt_has_attachments` values do not
+provide file IDs to backfill; unsubmitted legacy file prompts ask for resending.
+
+The schema can be provisioned before application deployment while this table is
+empty. Deploy the uploader, receipt recovery and bounded retention together.
+Content retention deletes attachment metadata before setting the job's purge
+marker. Context and technical retention drain attachment rows before jobs,
+excluding parents still having children from deletion. All phases preserve the
+existing physical row budget; the FK cascade remains orphan protection.
 
 ### `integration`
 

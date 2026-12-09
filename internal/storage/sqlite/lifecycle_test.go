@@ -192,9 +192,7 @@ func TestExistingSQLiteFileContinuesThroughDatly(t *testing.T) {
 	storetest.Must(t, err)
 	registration, err := Open(ctx, path, false)
 	storetest.Must(t, err)
-	if err := registration.CheckSchema(ctx); err == nil {
-		t.Fatal("version 1 must request explicit additive migration")
-	}
+	storetest.Must(t, registration.CheckSchema(ctx))
 	storetest.Must(t, registration.Migrate(ctx))
 	storetest.RegisterDefault(t, registration)
 	storetest.Must(t, registration.Close())
