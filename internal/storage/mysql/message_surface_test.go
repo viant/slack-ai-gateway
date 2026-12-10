@@ -46,6 +46,8 @@ func TestChannelHistoryAndPendingWorkSurviveRestart(t *testing.T) {
 	if dc.Message.Surface != gateway.SurfaceChannel || !dc.Message.Mentioned || dc.Message.AuthorID != "alice" || dc.ConversationBinding.ConversationID != b.ConversationID {
 		t.Fatal("delivery context changed")
 	}
+	// Pending delivery pauses intermediate edits; its receipt reuses the status.
+	storetest.Must(t, s.Delivered(ctx, d.ID, "delivered-reply"))
 	status, err := s.ClaimStatus(ctx, time.Now(), "urgent")
 	storetest.Must(t, err)
 	if status == nil || status.SlackTS != "existing-status" {

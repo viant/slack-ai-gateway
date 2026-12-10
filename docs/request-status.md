@@ -85,6 +85,10 @@ A confirmed completion enters `delivering` before response preparation and outbo
 persistence finish. It does not return to `contacting`; final `completed` still
 requires confirmation of every response part. Backend connection recovery cannot
 replace an already prepared or confirmed-complete response with an outage status.
+Once the completed job and response are persisted, textual status updates pause
+while delivery remains pending. The existing message keeps its last text and
+elapsed time, including after restart; a real delivery receipt can reactivate the
+final status. Pausing the status does not retry or unblock response delivery.
 
 ## Automatic conversation closure
 

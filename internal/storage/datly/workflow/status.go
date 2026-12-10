@@ -263,6 +263,19 @@ func (e *execution) claimMessageStatus(ctx context.Context, now time.Time, kind 
 		if p.Mode == gateway.StatusAgentSession && p.SlackTS == "" && !backendStatusKind(p.Phase) {
 			continue
 		}
+		if p.jobState == "completed" && p.Phase == "delivering" {
+			// Delivery receipts wake this status when its phase changes. Waiting
+			// for the outbox must not keep editing an unchanged progress message.
+			status := statusPatch(j.Id)
+			status.SetSlackProgressState("settled")
+			status.SetSlackProgressPhase(p.Phase)
+			status.SetSlackProgressReason("completed_delivery_status_paused")
+			status.SetSlackProgressNextAttemptAt(nil)
+			status.SetSlackProgressRefreshAt(nil)
+			status.SetGatewayStatusUpdatedAt(timestamp(now))
+			patches = append(patches, status)
+			continue
+		}
 		urgent := p.SlackTS == "" || p.Phase != p.previousPhase || p.Revision > p.sentRevision
 		if backendStatusKind(kind) && !urgent && (p.Terminal || p.refreshAt.After(now)) {
 			continue

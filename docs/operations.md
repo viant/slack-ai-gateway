@@ -712,7 +712,12 @@ progress message urgent again. Unchanged outage messages follow the configured
 refresh interval; actual phase changes can be published earlier, subject to
 pacing and cooldowns. Once Agently confirms completion, progress moves to
 `delivering` while the response is prepared and sent, and reaches `completed`
-only after all response parts are confirmed delivered.
+only after all response parts are confirmed delivered. Once the completed job
+and its response are persisted, message-status publication pauses while delivery
+remains pending. The existing Slack message keeps its last text and elapsed time;
+real delivery receipts can reactivate the final status. This also stops repeated
+`Delivering` edits for existing blocked deliveries after restart. It does not
+retry or unblock their response parts.
 
 Unlike the storage operator commands, `check-agently` for `oob_session` contacts
 the IdP and Agently to create and validate an authentication session. For

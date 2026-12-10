@@ -103,15 +103,18 @@ func TestDirectMessageStatusAndDeliveryRecheckPeerAfterRestart(t *testing.T) {
 	directory.peer = "bob"
 	status.Store = s
 	now = now.Add(time.Minute)
-	statusStep(t, status, "urgent", true)
-	if len(sender.calls) != 1 {
-		t.Fatal("status sent to a different DM peer")
-	}
+	statusStep(t, status, "urgent", false) // A completed result waits silently for delivery.
 	final := &fakeSlack{}
 	worked, err := (&gateway.DeliveryWorker{Store: s, Sender: final, Policy: p}).Step(ctx)
 	var issue *gateway.DeliveryIssue
 	if !worked || !errors.As(err, &issue) || issue.Reason != "policy_denied" || len(final.snapshot()) != 0 {
 		t.Fatalf("unauthorized delivery: %v", err)
+	}
+	// The delivery receipt reactivates a terminal status, which must separately
+	// reconstruct and verify the original DM peer before updating its message.
+	statusStep(t, status, "urgent", true)
+	if len(sender.calls) != 1 {
+		t.Fatal("status sent to a different DM peer")
 	}
 	_, queries := backend.snapshot()
 	if len(queries) != 1 {

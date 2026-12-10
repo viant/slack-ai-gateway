@@ -105,7 +105,8 @@ AND EXISTS (SELECT 1 FROM integration thread_integration WHERE thread_integratio
 AND j.gateway_job_kind='prompt'
 AND (j.slack_progress_mode IN ('message','hybrid') OR j.slack_progress_message_id<>'')
 AND j.slack_progress_state IN ('ready','sending','settled')
-AND (j.gateway_execution_state NOT IN ('completed','rejected') OR j.slack_progress_state IN ('ready','sending') OR j.slack_progress_phase='delivery_uncertain')
+AND (j.gateway_execution_state NOT IN ('completed','rejected') OR j.slack_progress_state IN ('ready','sending')
+ OR j.slack_progress_phase='delivery_uncertain' OR (j.gateway_execution_state='completed' AND j.slack_progress_phase='delivering'))
 #if(($Mode != "key") && ($Mode != "publication"))
 ${embed:retention_scope.sql}
 #end

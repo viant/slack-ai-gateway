@@ -160,11 +160,14 @@ func TestStatusUnknownUpdateRetriesLatestSnapshotWithoutNewPost(t *testing.T) {
 	j := state.GatewayJobs[0]
 	now = now.Add(31 * time.Second)
 	storetest.Must(t, s.RecordObservation(ctx, j.ID, "completed", now))
-	storetest.Must(t, s.Complete(ctx, j.ID, j.GatewayRequestID, "latest", []gateway.ReplyPart{{Text: "latest", Format: gateway.ReplyPlain}}))
+	// The latest observation is publishable while response preparation is still
+	// running; after Complete, the final delivery receipt owns the next update.
 	statusStep(t, w, "urgent", true)
 	if len(sender.calls) != 3 || sender.calls[2].Status.SlackTS != "2.000001" || sender.calls[2].Status.Phase != "delivering" {
 		t.Fatal("update replayed obsolete status or created a new message")
 	}
+	storetest.Must(t, s.Complete(ctx, j.ID, j.GatewayRequestID, "latest", []gateway.ReplyPart{{Text: "latest", Format: gateway.ReplyPlain}}))
+	statusStep(t, w, "urgent", false)
 	// A terminal update with an uncertain result must also be retried.
 	d, err := s.ClaimDelivery(ctx)
 	storetest.Must(t, err)
@@ -365,8 +368,17 @@ func TestConfiguredRefreshDoesNotDelayPhaseChangesOrChangeRetries(t *testing.T) 
 	statusStep(t, w, "heartbeat", true)
 	now = now.Add(8 * time.Second)
 	statusStep(t, w, "heartbeat", false)
-	work(t, gateway.Worker{Store: s, Policy: policy(), Clients: &fakeAgently{}, AgentID: "steward"})
-	statusStep(t, w, "urgent", true) // Result transition ignores the long interval.
+	work(t, gateway.Worker{Store: s, Policy: policy(), Clients: &fakeAgently{state: "running"}, AgentID: "steward"})
+	state, err := s.Status(ctx, 10)
+	storetest.Must(t, err)
+	j := state.GatewayJobs[0]
+	storetest.Must(t, s.RecordObservation(ctx, j.ID, "completed", now))
+	statusStep(t, w, "urgent", true) // Observation transition ignores the long interval.
+	if sender.calls[len(sender.calls)-1].Status.Phase != "delivering" {
+		t.Fatal("result observation delayed")
+	}
+	storetest.Must(t, s.Complete(ctx, j.ID, j.GatewayRequestID, "latest", []gateway.ReplyPart{{Text: "latest", Format: gateway.ReplyPlain}}))
+	statusStep(t, w, "urgent", false) // Await the receipt without another progress write.
 	d := &gateway.DeliveryWorker{Store: s, Sender: sender, Policy: policy()}
 	if worked, err := d.Step(ctx); err != nil || !worked {
 		t.Fatalf("delivery: %v", err)

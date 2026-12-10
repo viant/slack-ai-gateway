@@ -121,8 +121,8 @@ func TestStatusProjectionLongRequestAndMultipartDelivery(t *testing.T) {
 	confirmStatus(t, s, a, now)
 	storetest.Must(t, s.RecordObservation(ctx, j.ID, "completed", now))
 	storetest.Must(t, s.Complete(ctx, j.ID, j.GatewayRequestID, "result", []gateway.ReplyPart{{Text: "one", Format: gateway.ReplyPlain}, {Text: "two", Format: gateway.ReplyPlain}}))
-	a = claimStatus(t, s, now, "urgent", "delivering")
-	confirmStatus(t, s, a, now)
+	// Persisted completion pauses intermediate edits until real delivery receipts.
+	claimStatus(t, s, now, "urgent", "")
 	for i := 0; i < 2; i++ {
 		d, err := s.ClaimDelivery(ctx)
 		storetest.Must(t, err)
