@@ -14,7 +14,9 @@ Omitting this section selects `raw`. The setting is
 shared by channels and DM of that integration. Other integrations have independent
 presentation settings. Restart the gateway after changing it. It applies to
 answers finalized by the new process, including queries recovered after restart.
-Already-persisted outbox messages retain their original content through retries.
+Already-persisted outbox messages retain their content through ordinary retries.
+A confirmed Slack length rejection can persist a smaller same-format replacement,
+as described below; it never changes the stored backend result.
 `validate-config` reports
 `response_mode` and rejects unknown values before startup/network calls.
 
@@ -93,6 +95,53 @@ The source history, browser output, prompts, client
 capabilities and progress/status behavior remain on their existing paths.
 Logs include mode, duration, character count and fixed diagnostic codes without
 answer payloads.
+
+## Slack delivery limits and shortened responses
+
+Normal long answers use the existing renderer and chunking: Markdown parts up to
+12,000 Unicode characters and plain parts up to 4000 characters including escaped
+entities. Answers are not proactively shortened to fit an assumed smaller limit.
+Ordinary retries resend the exact stored part, without changing presentation mode
+or asking a model to summarize it.
+
+Only an explicit length rejection, `msg_too_long` or `msg_blocks_too_long`, can
+trigger shortening while another delivery attempt remains. A generic
+`invalid_blocks_format`, timeout, HTTP failure or missing acknowledgement does
+not justify changing the text. Other permanent rejections end that response.
+
+The replacement retains a prefix of the rejected part in its original
+Markdown/plain format. Its total budget is half the current persisted payload,
+including any closing code fence and the complete warning footer. The existing
+renderer preserves Unicode, prefers paragraph/line boundaries and keeps plain
+entities intact. The footer is outside a Markdown code block and clearly says:
+
+```text
+⚠️ RESPONSE SHORTENED
+This response was shortened to fit Slack.
+Open the full response: <existing conversation URL, when available>
+```
+
+Markdown uses a bold warning heading and the existing full-response link label.
+Link labels use `display_name` when configured and neutral wording otherwise.
+The URL comes from the same backend browser-route provider as the normal
+conversation link; no new URL setting or upstream change is required. If that
+provider has no browser address, the warning remains and no link is invented.
+
+For multipart answers, already delivered prefixes remain. The rejected part
+becomes `response_truncated`; later unsent parts of that same answer become
+`skipped` atomically, so text cannot continue after a missing middle. The complete
+backend result and web conversation remain unchanged. Other jobs are unaffected.
+The replacement and its marker are committed before the next POST. Restart or
+an ambiguous send retries exactly that saved version, with one footer. A further
+explicit length rejection can halve it again only within the same three-attempt
+budget. If a useful replacement cannot fit or the budget ends, delivery finishes
+as `abandoned` and queues one bounded failure notice instead.
+
+A confirmed shortened response ends with `completed_shortened` progress. The
+ordinary `completed` message is reserved for confirmation of every planned part
+without delivery shortening. Details about attempt limits, recovery, failure
+notices and accepted duplicate risk are in
+[delivery operation](operations.md#automatic-delivery-and-attempt-history).
 
 ## Local verification
 

@@ -298,10 +298,27 @@ func TestCredentialRejectionStopsRuntimeWithoutLosingReply(t *testing.T) {
 		if err := r.Run(ctx); err == nil || !strings.Contains(err.Error(), "credentials rejected") {
 			t.Fatalf("runtime did not surface credential failure: %v", err)
 		}
+		status, err := s.Status(context.Background(), 10)
+		storetest.Must(t, err)
+		if len(status.SlackOutgoingMessages) != 1 || len(status.SlackDeliveryAttempts) != 1 {
+			t.Fatal("credential rejection lost the response or attempt history")
+		}
+		delivery, attempt := status.SlackOutgoingMessages[0], status.SlackDeliveryAttempts[0]
+		if delivery.Kind != gateway.DeliveryResponse || delivery.State != "pending" || delivery.Attempts != 1 ||
+			attempt.Outcome != string(gateway.DeliveryOutcomeRejected) || attempt.ErrorCategory != "slack_auth_rejected" ||
+			attempt.FinishedAt == nil || delivery.NextAttemptAt != *attempt.FinishedAt+gateway.DeliveryRetryDelay(1).Milliseconds() {
+			t.Fatalf("credential rejection did not preserve its bounded retry: delivery=%+v attempt=%+v", delivery, attempt)
+		}
 		d, err := fixtureThread(s, "one").ClaimDelivery(context.Background())
 		storetest.Must(t, err)
-		if d == nil || d.Attempts != 2 {
-			t.Fatal("definitely rejected reply not preserved")
+		if d != nil {
+			t.Fatal("credential rejection bypassed the durable retry delay")
+		}
+		time.Sleep(gateway.DeliveryRetryDelay(1))
+		d, err = fixtureThread(s, "one").ClaimDelivery(context.Background())
+		storetest.Must(t, err)
+		if d == nil || d.Attempts != 2 || d.FinalizeOnly || d.Text != "reply" {
+			t.Fatal("definitely rejected reply was not retained for the next attempt")
 		}
 	})
 }
@@ -425,16 +442,19 @@ func TestUncertainDeliveryDoesNotBlockOtherThreads(t *testing.T) {
 		for _, delivery := range status.SlackOutgoingMessages {
 			want := "delivered"
 			if delivery.ThreadTS == "one" {
-				want = "delivery_unknown"
+				want = "pending"
+				if delivery.NextAttemptAt <= delivery.UpdatedAt {
+					t.Fatal("uncertain publication lost its delayed per-part retry")
+				}
 			}
 			if delivery.State != want || delivery.Attempts != 1 {
 				t.Fatalf("unexpected persisted delivery outcome: %+v", delivery)
 			}
 		}
-		// The uncertain result is already durable; this still-open runtime Store
-		// must not run global startup recovery after ownership was activated.
+		// The uncertain result is already durable. Its future per-part deadline
+		// must not require startup recovery or block the unrelated thread.
 		if d, err := fixtureThread(s, "one").ClaimDelivery(context.Background()); err != nil || d != nil {
-			t.Fatalf("unknown delivery automatically retried: delivery=%+v error=%v", d, err)
+			t.Fatalf("uncertain delivery bypassed its retry delay: delivery=%+v error=%v", d, err)
 		}
 	})
 }

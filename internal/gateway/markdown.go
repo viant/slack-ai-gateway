@@ -68,6 +68,10 @@ func markdownBoundary(text []rune, end int) int {
 }
 
 func advanceFence(text string, state codeFence, lineStart bool) codeFence {
+	return advanceFenceWithLimit(text, state, lineStart, MaxMarkdownCharacters)
+}
+
+func advanceFenceWithLimit(text string, state codeFence, lineStart bool, framingLimit int) codeFence {
 	for _, line := range strings.SplitAfter(text, "\n") {
 		if lineStart {
 			value := strings.TrimRight(line, "\r\n")
@@ -80,7 +84,7 @@ func advanceFence(text string, state codeFence, lineStart bool) codeFence {
 				if n >= 3 {
 					if state.marker == "" {
 						// Backticks in a backtick info string do not open a CommonMark fence.
-						if (trimmed[0] != '`' || !strings.Contains(trimmed[n:], "`")) && utf8.RuneCountInString(value)+n+2 < MaxMarkdownCharacters {
+						if (trimmed[0] != '`' || !strings.Contains(trimmed[n:], "`")) && (framingLimit == 0 || utf8.RuneCountInString(value)+n+2 < framingLimit) {
 							// Framing itself must fit with at least one content character.
 							// Pathological oversized delimiters/info stay as original text.
 							state = codeFence{marker: trimmed[:n], opening: value}

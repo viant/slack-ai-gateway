@@ -32,7 +32,7 @@ func TestSchemaCapacityWithDefaultRowFormat(t *testing.T) {
 		name, kind, extra string
 		length            sql.NullInt64
 	}
-	tables := []string{"integration", "conversation_binding", "gateway_job", "gateway_job_attachment", "slack_outgoing_message", "slack_delivery_resolution", "slack_agent_session_publication"}
+	tables := []string{"integration", "conversation_binding", "gateway_job", "gateway_job_attachment", "slack_outgoing_message", "slack_delivery_resolution", "slack_delivery_attempt", "slack_agent_session_publication"}
 	columns := map[string][]column{}
 	ids := map[string]int64{}
 	values := map[string]map[string]any{}
@@ -42,6 +42,7 @@ func TestSchemaCapacityWithDefaultRowFormat(t *testing.T) {
 		"gateway_job_attachment":          {"job_id": "gateway_job"},
 		"slack_outgoing_message":          {"job_id": "gateway_job"},
 		"slack_delivery_resolution":       {"outgoing_message_id": "slack_outgoing_message"},
+		"slack_delivery_attempt":          {"outgoing_message_id": "slack_outgoing_message"},
 		"slack_agent_session_publication": {"initial_integration_id": "integration", "latest_status_job_id": "gateway_job", "status_source_job_id": "gateway_job"},
 	}
 	now := time.Now().UTC().Truncate(time.Millisecond)
@@ -114,6 +115,7 @@ func TestSchemaCapacityWithDefaultRowFormat(t *testing.T) {
 		"gateway_job_attachment":          {"slack_file_id": 255, "mime_type": 255, "upload_state": 128, "upload_reason": 255, "backend_file_id": 255},
 		"slack_outgoing_message":          {"slack_message_kind": 128, "slack_delivery_state": 128, "slack_message_id": 255, "slack_message_format": 128},
 		"slack_delivery_resolution":       {"resolution_action": 128, "slack_message_id": 255},
+		"slack_delivery_attempt":          {"outcome": 128, "error_code": 255, "error_category": 128, "slack_message_id": 255},
 		"slack_agent_session_publication": {"slack_thread_root_message_id": 255, "slack_agent_desired_status": 128, "slack_agent_observed_status": 128, "slack_session_observed_status": 128, "slack_publication_state": 128},
 	}
 	for _, table := range tables {

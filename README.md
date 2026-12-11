@@ -166,7 +166,7 @@ DM needs `im:read`,
 includes the agent experience used by optional native progress indicators.
 
 Files uploaded directly to Slack can be sent to Agently with or without text.
-Grant the bot `files:read`, reinstall/reauthorize the app, and prepare MySQL version 3 before
+Grant the bot `files:read`, reinstall/reauthorize the app, and prepare MySQL version 4 before
 deploying this version. Files are uploaded before Query, with a 64 MiB limit per
 file; a failed file never falls back to a text-only question. See
 [file uploads](docs/attachments.md) and
@@ -183,9 +183,9 @@ These directories are a recommended layout, not a dependency on Agently's own st
 `run` automatically creates a missing SQLite file and its current schema, with
 file mode `0600`. The parent directory must already exist. Existing databases are
 checked, never automatically migrated or overwritten. `migrate` remains available
-for offline initialization, including an existing empty file. This first-release
-source contains one complete initial schema; earlier development database histories
-are incompatible. Use a new database path if you were testing a prerelease version.
+for offline initialization, including an existing empty file. The current SQLite
+schema is version 2: explicit `migrate` preserves a canonical version-1 database
+while adding delivery history. Unsupported prerelease histories remain incompatible.
 See [operations](docs/operations.md) for backups, schema checks and recovery.
 
 For MySQL, replace the example's entire `storage` section with:
@@ -310,7 +310,7 @@ initialization stay in `internal/storage/`.
 | `internal/datly/` | Generated components, embedded SQL, authored sidecars and shared predicates |
 | `internal/storage/` | Shared storage adapter and workflow, database initialization and storage tests |
 | `internal/` | Configuration, adapters, gateway workers and remaining tests |
-| `migrations/sqlite/` | Embedded current initial schema; future versioned changes belong here |
+| `migrations/sqlite/` | Immutable baseline and ordered offline schema upgrades |
 | `script/mysql/` | Explicit versioned MySQL schema |
 | `e2e/` | Local MySQL provisioning and shared Datly generation/verification for both drivers |
 | `examples/` | Runtime configuration and Slack app manifest |

@@ -102,7 +102,7 @@ func (x *execution) operatorStatus(ctx context.Context, limit int) (*storage.Sta
 	// Supply the native invocation capability explicitly; the reader owns its
 	// policy and applies each limit before loading the corresponding collection.
 	selectors := state.Selectors{}
-	for _, view := range []string{"gateway_jobs", "conversation_bindings", "slack_outgoing_messages", "slack_agent_session_publications"} {
+	for _, view := range []string{"gateway_jobs", "conversation_bindings", "slack_outgoing_messages", "slack_agent_session_publications", "delivery_attempts"} {
 		selectors = append(selectors, &state.NamedSelector{Name: view, Selector: state.Selector{Limit: limit}})
 	}
 	input := &snapshot.Input{}
@@ -133,9 +133,10 @@ func projectStatus(limit int, s *snapshot.Snapshot) *storage.Status {
 		Limit: limit, Counts: make(map[string]map[string]int),
 		GatewayJobs: []storage.GatewayJobMetadata{}, ConversationBindings: []storage.ConversationBindingMetadata{},
 		SlackOutgoingMessages: []storage.SlackOutgoingMessageMetadata{}, SlackAgentSessionPublications: []storage.SlackAgentSessionPublicationMetadata{},
-		Integrations: []storage.IntegrationMetadata{},
+		SlackDeliveryAttempts: []storage.SlackDeliveryAttemptMetadata{},
+		Integrations:          []storage.IntegrationMetadata{},
 	}
-	for _, dimension := range []string{"gateway_job.gateway_execution_state", "gateway_job.slack_progress_state", "conversation_binding.gateway_binding_state", "slack_outgoing_message.slack_delivery_state", "slack_agent_session_publication.slack_publication_state"} {
+	for _, dimension := range []string{"gateway_job.gateway_execution_state", "gateway_job.slack_progress_state", "conversation_binding.gateway_binding_state", "slack_outgoing_message.slack_delivery_state", "slack_agent_session_publication.slack_publication_state", "slack_delivery_attempt.outcome"} {
 		out.Counts[dimension] = make(map[string]int)
 	}
 	for _, c := range s.Counts {
@@ -185,6 +186,18 @@ func projectStatus(limit int, s *snapshot.Snapshot) *storage.Status {
 			ChannelID: d.SlackChannelId, ThreadTS: d.SlackThreadRootMessageId, Part: d.SlackMessageIndex,
 			State: d.SlackDeliveryState, SlackTS: d.SlackMessageId, Kind: d.SlackMessageKind, Attempts: d.SlackDeliveryAttempts, NextAttemptAt: diagnosticMillis(d.SlackDeliveryNextAttemptAt), CreatedAt: diagnosticMillis(&d.CreatedAt), UpdatedAt: diagnosticMillis(&d.UpdatedAt),
 		})
+	}
+	for _, a := range s.DeliveryAttempts {
+		m := storage.SlackDeliveryAttemptMetadata{ID: int64(a.Id), OutgoingMessageID: int64(a.OutgoingMessageId), JobID: int64(a.JobId),
+			IntegrationID: int64(a.IntegrationId), IntegrationName: a.IntegrationName, WorkspaceID: a.SlackWorkspaceId,
+			ChannelID: a.SlackChannelId, ThreadTS: a.SlackThreadRootMessageId, AttemptNumber: a.AttemptNumber,
+			StartedAt: a.StartedAt.UnixMilli(), Outcome: a.Outcome, ErrorCode: a.ErrorCode, ErrorCategory: a.ErrorCategory,
+			HTTPStatus: a.HttpStatus, DurationMS: a.DurationMs, Details: a.Details, SlackTS: a.SlackMessageId}
+		if a.FinishedAt != nil {
+			at := a.FinishedAt.UnixMilli()
+			m.FinishedAt = &at
+		}
+		out.SlackDeliveryAttempts = append(out.SlackDeliveryAttempts, m)
 	}
 	for _, a := range s.SlackAgentSessionPublications {
 		out.SlackAgentSessionPublications = append(out.SlackAgentSessionPublications, storage.SlackAgentSessionPublicationMetadata{

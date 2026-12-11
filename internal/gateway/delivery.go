@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"time"
+	"unicode/utf8"
 )
 
 type SendErrorKind string
@@ -29,9 +30,9 @@ type SendError struct {
 
 func (e *SendError) Error() string { return "Slack delivery: " + string(e.Kind) }
 
-// DeliveryIssue denotes a durably quarantined delivery, not a fatal runtime
-// error. Other threads can continue. Store errors and credential failures stop
-// the runtime instead of leaving an invisible claimed job behind.
+// DeliveryIssue denotes a publication failure handled by the durable retry
+// budget, not a fatal runtime error. Other threads can continue. Store errors
+// and credential failures stop the runtime after the observed receipt is saved.
 type DeliveryIssue struct {
 	ID         int64
 	JobID      int64
@@ -46,9 +47,11 @@ type DeliveryIssue struct {
 func (e *DeliveryIssue) Error() string { return fmt.Sprintf("delivery %d: %s", e.ID, e.State) }
 
 type DeliveryWorker struct {
-	Store  Store
-	Sender SlackSender
-	Policy DeliveryPolicy
+	Store           Store
+	Sender          SlackSender
+	Policy          DeliveryPolicy
+	DisplayName     string
+	ConversationURL func(string) string
 	// Interval is zero for isolated worker tests; the runtime enforces >=1s.
 	Interval    time.Duration
 	OnDelivered func(SlackOutgoingMessage)
@@ -90,108 +93,155 @@ func (w *DeliveryWorker) Prepare(ctx context.Context, local Store) (*PreparedOut
 	}
 	d := *claimed
 	var metadata *DeliveryContext
-	if w.Policy != nil {
+	if w.Policy != nil || w.ConversationURL != nil || d.FinalizeOnly {
 		metadata, err = local.GetDeliveryContext(ctx, d)
 	}
 	if err != nil {
+		metadata = nil
+	}
+	notice := w.failureNotice(d, metadata)
+	prepared := &PreparedOutbound{ContextOwned: d.ContextOwned}
+	prepared.notSent = func(cause error) OutboundResult { return w.notSent(d, notice, cause) }
+	if d.FinalizeOnly {
+		// This is a local disposition of legacy/exhausted work, even if its
+		// publication metadata is no longer available. Complete it under the
+		// current owner so retention cannot remove its target before receipt.
+		result := DeliveryResult{Outcome: DeliveryOutcomeNotSent, Code: "budget_exhausted", Category: "budget_exhausted", FailureNotice: notice, FinishedAt: time.Now()}
+		if err := local.FinishDelivery(ctx, d, result); err != nil {
+			return nil, err
+		}
+		// Keep the ordinary worked/permit lifecycle without retaining a local
+		// facade, context lease, HTTP operation or deferred native mutation.
+		return &PreparedOutbound{send: func(context.Context) OutboundResult { return OutboundResult{} }}, nil
+	}
+	if err != nil {
 		prepareErr := err
-		return &PreparedOutbound{ContextOwned: d.ContextOwned, send: func(context.Context) OutboundResult {
-			return deliveryNotSent(d, prepareErr)
-		}}, nil
+		prepared.send = func(context.Context) OutboundResult { return w.notSent(d, notice, prepareErr) }
+		return prepared, nil
 	}
 	fresh := w.verifiedJob != d.JobID || time.Since(w.verifiedAt) >= time.Minute
-	return &PreparedOutbound{ContextOwned: d.ContextOwned, send: func(sendCtx context.Context) OutboundResult {
+	prepared.send = func(sendCtx context.Context) OutboundResult {
 		if err := sendCtx.Err(); err != nil {
-			return deliveryNotSent(d, err)
+			return w.notSent(d, notice, err)
 		}
 		if w.Policy != nil {
 			if err := w.Policy.AuthorizeDelivery(sendCtx, *metadata, fresh); err != nil {
 				if sendCtx.Err() != nil {
-					return deliveryNotSent(d, sendCtx.Err())
+					return w.notSent(d, notice, sendCtx.Err())
 				}
 				if errors.Is(err, ErrDenied) {
-					return OutboundResult{Err: &DeliveryIssue{ID: d.ID, JobID: d.JobID, State: "failed", Reason: "policy_denied"},
-						commit: func(ctx context.Context, local Store) error { return local.FailDelivery(ctx, d.ID) }}
+					return w.deliveryResult(d, DeliveryResult{Outcome: DeliveryOutcomeNotSent, Code: "policy_denied", Category: "policy_denied", FailureNotice: notice},
+						&DeliveryIssue{ID: d.ID, JobID: d.JobID, State: "abandoned", Reason: "policy_denied"})
 				}
 				cause := ErrMetadataUnavailable
 				if errors.Is(err, ErrSlackAuth) {
 					cause = ErrSlackAuth
 				}
-				return deliveryNotSent(d, WithSlackDiagnostics(cause, err))
+				return w.notSent(d, notice, WithSlackDiagnostics(cause, err))
 			}
 			if fresh {
 				w.verifiedJob, w.verifiedAt = d.JobID, time.Now()
 			}
 		}
 		if err := sendCtx.Err(); err != nil {
-			return deliveryNotSent(d, err)
+			return w.notSent(d, notice, err)
 		}
 		started := time.Now()
 		ts, sendErr := w.Sender.Send(sendCtx, d)
 		now := time.Now()
-		result := OutboundResult{NotBefore: now.Add(w.Interval)}
+		duration := now.Sub(started).Milliseconds()
+		result := DeliveryResult{Outcome: DeliveryOutcomeUnknown, DurationMS: &duration, FinishedAt: now, Category: "unknown", FailureNotice: notice}
 		if sendErr == nil && ts != "" {
-			result.commit = func(ctx context.Context, local Store) error {
-				if err := local.Delivered(ctx, d.ID, ts); err != nil {
-					return err
-				}
-				if w.OnDelivered != nil {
-					delivered := d
-					delivered.SlackTS = ts
-					w.OnDelivered(delivered)
-				}
-				return nil
-			}
-			return result
+			result.Outcome, result.SlackTS, result.Category = DeliveryOutcomeDelivered, ts, ""
+			return w.deliveryResult(d, result, nil)
 		}
-		issue := &DeliveryIssue{ID: d.ID, JobID: d.JobID, Category: "unknown", DurationMS: now.Sub(started).Milliseconds()}
 		var classified *SendError
 		if errors.As(sendErr, &classified) {
 			if classified.Category != "" {
-				issue.Category = classified.Category
+				result.Category = classified.Category
 			}
-			issue.Code, issue.HTTPStatus = classified.Code, classified.HTTPStatus
+			result.Code, result.HTTPStatus = classified.Code, classified.HTTPStatus
 			switch classified.Kind {
 			case SendRateLimited:
 				if classified.RetryAfter > 0 {
-					retry := now.Add(classified.RetryAfter)
-					if retry.After(result.NotBefore) {
-						result.NotBefore = retry
-					}
-					result.commit = func(ctx context.Context, local Store) error { return local.RetryDelivery(ctx, d.ID, retry) }
-					return result
+					result.Outcome, result.Category = DeliveryOutcomeRejected, "rate_limited"
+					result.RateLimitedUntil = now.Add(classified.RetryAfter)
+					return w.deliveryResult(d, result, nil)
 				}
 			case SendCredentials:
-				result.Err = classified
-				result.commit = func(ctx context.Context, local Store) error { return local.RetryDelivery(ctx, d.ID, now) }
-				return result
+				result.Outcome, result.Category = DeliveryOutcomeRejected, "slack_auth_rejected"
+				return w.deliveryResult(d, result, classified)
 			case SendRejected:
-				issue.State = "failed"
-				result.Err = issue
-				result.commit = func(ctx context.Context, local Store) error { return local.FailDelivery(ctx, d.ID) }
-				return result
+				result.Outcome = DeliveryOutcomeRejected
+				if d.Attempts < MaxDeliveryAttempts && (classified.Code == "msg_too_long" || classified.Code == "msg_blocks_too_long") {
+					if replacement, ok := ShortenDelivery(d, w.conversationURL(metadata), w.DisplayName); ok {
+						result.Replacement = replacement
+						result.Details = fmt.Sprintf("payload_shortened from_characters=%d to_characters=%d", utf8.RuneCountInString(d.Text), utf8.RuneCountInString(replacement.Text))
+					}
+				}
 			}
 		}
-		issue.State = "delivery_unknown"
-		result.Err = issue
-		result.commit = func(ctx context.Context, local Store) error { return local.DeliveryUnknown(ctx, d.ID) }
-		return result
-	}}, nil
+		state := "pending"
+		if d.Attempts >= MaxDeliveryAttempts || result.Outcome == DeliveryOutcomeRejected && result.Replacement == nil {
+			state = "abandoned"
+		}
+		issue := &DeliveryIssue{ID: d.ID, JobID: d.JobID, State: state, Reason: string(result.Outcome), Category: result.Category, Code: result.Code, HTTPStatus: result.HTTPStatus, DurationMS: duration}
+		return w.deliveryResult(d, result, issue)
+	}
+	return prepared, nil
 }
 
-func deliveryNotSent(d SlackOutgoingMessage, cause error) OutboundResult {
-	retry := time.Now()
-	// No Slack message request was sent. A temporary metadata lookup failure
-	// can safely retry the existing delivery without stopping the integration.
-	if d.Kind == DeliveryAuthenticationNotice && errors.Is(cause, ErrMetadataUnavailable) {
-		retry = retry.Add(5 * time.Second)
-		// Delay only this row. NotBefore is a physical-bot cooldown and would
-		// unnecessarily delay other users whose Slack metadata is available.
-		return OutboundResult{commit: func(ctx context.Context, local Store) error {
-			return local.RetryDelivery(ctx, d.ID, retry)
-		}}
+func (w *DeliveryWorker) conversationURL(metadata *DeliveryContext) string {
+	if w.ConversationURL == nil || metadata == nil || metadata.ConversationBinding == nil {
+		return ""
 	}
-	return OutboundResult{Err: cause, commit: func(ctx context.Context, local Store) error {
-		return local.RetryDelivery(ctx, d.ID, retry)
+	return w.ConversationURL(metadata.ConversationBinding.ConversationID)
+}
+
+func (w *DeliveryWorker) failureNotice(d SlackOutgoingMessage, metadata *DeliveryContext) *ReplyPart {
+	return DeliveryFailureNoticePart(d, w.conversationURL(metadata), w.DisplayName)
+}
+
+func (w *DeliveryWorker) notSent(d SlackOutgoingMessage, notice *ReplyPart, cause error) OutboundResult {
+	result := DeliveryResult{Outcome: DeliveryOutcomeNotSent, Code: "send_not_started", Category: "not_sent", FailureNotice: notice}
+	var diagnostic *SlackFailure
+	if errors.As(cause, &diagnostic) {
+		if diagnostic.Code != "" {
+			result.Code = diagnostic.Code
+		}
+		if diagnostic.Category != "" {
+			result.Category = diagnostic.Category
+		}
+		result.HTTPStatus = diagnostic.HTTPStatus
+	}
+	if errors.Is(cause, ErrMetadataUnavailable) {
+		result.Category = "metadata_unavailable"
+	} else if errors.Is(cause, ErrSlackAuth) {
+		result.Category = "slack_auth_rejected"
+	}
+	if d.Kind == DeliveryAuthenticationNotice && errors.Is(cause, ErrMetadataUnavailable) {
+		cause = nil // Existing temporary per-user metadata failure is nonfatal.
+	}
+	return w.deliveryResult(d, result, cause)
+}
+
+func (w *DeliveryWorker) deliveryResult(d SlackOutgoingMessage, result DeliveryResult, cause error) OutboundResult {
+	if result.FinishedAt.IsZero() {
+		result.FinishedAt = time.Now()
+	}
+	next := result.RateLimitedUntil
+	if result.DurationMS != nil && result.FinishedAt.Add(w.Interval).After(next) {
+		next = result.FinishedAt.Add(w.Interval)
+	}
+	return OutboundResult{Err: cause, NotBefore: next, commit: func(ctx context.Context, local Store) error {
+		if err := local.FinishDelivery(ctx, d, result); err != nil {
+			return err
+		}
+		if result.Outcome == DeliveryOutcomeDelivered && w.OnDelivered != nil {
+			delivered := d
+			delivered.SlackTS = result.SlackTS
+			w.OnDelivered(delivered)
+		}
+		return nil
 	}}
 }

@@ -41,6 +41,7 @@ type Input struct {
 	Key                  gateway.ThreadKey
 	Decision             gateway.Decision
 	SlackOutgoingMessage gateway.SlackOutgoingMessage
+	DeliveryResult       gateway.DeliveryResult
 	Status               gateway.GatewayJobProgress
 	StatusResult         gateway.StatusResult
 	At                   time.Time

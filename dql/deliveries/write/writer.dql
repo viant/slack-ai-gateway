@@ -10,6 +10,7 @@
 #define($_ = $Rows<[]*SlackOutgoingMessage>(body/data))
 #define($_ = $Data<[]*SlackOutgoingMessage>(output/body))
 
-SELECT slack_outgoing_messages.*, slack_delivery_resolutions.*, type(slack_outgoing_messages,'SlackOutgoingMessage'), type(slack_delivery_resolutions,'SlackDeliveryResolution')
+SELECT slack_outgoing_messages.*, slack_delivery_resolutions.*, delivery_attempts.*, CAST(delivery_attempts.duration_ms AS *int64), type(slack_outgoing_messages,'SlackOutgoingMessage'), type(slack_delivery_resolutions,'SlackDeliveryResolution'), type(delivery_attempts,'SlackDeliveryAttempt')
 FROM slack_outgoing_message slack_outgoing_messages
 LEFT JOIN slack_delivery_resolution slack_delivery_resolutions ON slack_delivery_resolutions.outgoing_message_id=slack_outgoing_messages.id
+LEFT JOIN slack_delivery_attempt delivery_attempts ON delivery_attempts.outgoing_message_id=slack_outgoing_messages.id

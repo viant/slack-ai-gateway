@@ -19,20 +19,16 @@ AND (j.integration_id=$IntegrationID OR (
  #end
  )
  AND (j.slack_progress_state='ready' OR (j.slack_progress_state='settled' AND j.slack_progress_phase='delivery_uncertain'
- AND NOT EXISTS (SELECT 1 FROM slack_outgoing_message o WHERE o.job_id=j.id AND o.slack_delivery_state IN ('failed','delivery_unknown'))))
+ AND NOT EXISTS (SELECT 1 FROM slack_outgoing_message o WHERE o.job_id=j.id AND o.slack_message_kind<>'delivery_failure_notice' AND o.slack_delivery_state IN ('failed','delivery_unknown','abandoned'))
+ AND NOT (${embed:delivery_blocked.sql})))
  AND (j.slack_progress_next_attempt_at IS NULL OR j.slack_progress_next_attempt_at <= $Now)
  #if($Mode != "backend_status")
  AND (j.slack_progress_message_id='' OR j.slack_progress_revision>j.slack_progress_sent_revision
   OR j.slack_progress_phase IN ('backend_recovering','backend_blocked')
   OR j.slack_progress_refresh_at IS NULL OR j.slack_progress_refresh_at <= $Now
   OR (j.slack_progress_phase='delivery_uncertain' AND NOT EXISTS (SELECT 1 FROM slack_outgoing_message settled_part
-   WHERE settled_part.job_id=j.id AND settled_part.slack_delivery_state IN ('failed','delivery_unknown'))))
+   WHERE settled_part.job_id=j.id AND settled_part.slack_message_kind<>'delivery_failure_notice' AND settled_part.slack_delivery_state IN ('failed','delivery_unknown','abandoned'))))
  #end
-AND NOT EXISTS (SELECT 1 FROM slack_outgoing_message o JOIN gateway_job cdj ON cdj.id=o.job_id
- JOIN integration cd_integration ON cd_integration.id=cdj.integration_id
- JOIN integration own_integration ON own_integration.id=j.integration_id
- WHERE cd_integration.slack_app_id=own_integration.slack_app_id AND cd_integration.slack_workspace_id=own_integration.slack_workspace_id
- AND o.slack_delivery_state='pending' AND o.slack_delivery_next_attempt_at>$Now)
 AND NOT EXISTS (SELECT 1 FROM gateway_job sj
  JOIN integration si ON si.id=sj.integration_id JOIN integration oi ON oi.id=j.integration_id
  WHERE si.slack_app_id=oi.slack_app_id AND si.slack_workspace_id=oi.slack_workspace_id AND sj.slack_progress_rate_limited_until>$Now)

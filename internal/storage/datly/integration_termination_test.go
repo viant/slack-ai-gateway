@@ -107,15 +107,29 @@ func TestConfigurationTerminationPreservesCompletedMultipartAuditAndSettlesOnce(
 					t.Fatal("configuration closure overwrote completed execution facts")
 				}
 				var firstState, firstID, secondState string
+				var secondAttempts, auditCount, interruptedCount int
 				storetest.Must(t, db.QueryRow("SELECT slack_delivery_state,slack_message_id FROM slack_outgoing_message WHERE id=?", first.ID).Scan(&firstState, &firstID))
-				storetest.Must(t, db.QueryRow("SELECT slack_delivery_state FROM slack_outgoing_message WHERE job_id=? AND slack_message_index=1", job.ID).Scan(&secondState))
-				wantSecond := "failed"
+				storetest.Must(t, db.QueryRow("SELECT slack_delivery_state,slack_delivery_attempts FROM slack_outgoing_message WHERE job_id=? AND slack_message_index=1", job.ID).Scan(&secondState, &secondAttempts))
+				// Startup recovery schedules an interrupted claim for retry before
+				// inactive-assignment cleanup stops its pending parent. The attempt
+				// history, rather than that parent state, preserves uncertainty.
+				wantAttempts := 0
 				if unfinished == "sending" {
-					wantSecond = "delivery_unknown"
+					wantAttempts = 1
 				}
-				if firstState != "delivered" || firstID != "confirmed-first-part" || secondState != wantSecond {
-					t.Fatalf("response audit changed: first=%s/%s second=%s", firstState, firstID, secondState)
+				assertAttemptAudit := func() {
+					t.Helper()
+					storetest.Must(t, db.QueryRow(`SELECT COUNT(*),COALESCE(SUM(CASE WHEN a.attempt_number=1 AND a.outcome='unknown' AND a.error_code='interrupted' AND a.error_category='unknown' AND a.finished_at IS NOT NULL THEN 1 ELSE 0 END),0)
+FROM slack_delivery_attempt a JOIN slack_outgoing_message d ON d.id=a.outgoing_message_id
+WHERE d.job_id=? AND d.slack_message_index=1`, job.ID).Scan(&auditCount, &interruptedCount))
+					if auditCount != wantAttempts || interruptedCount != wantAttempts {
+						t.Fatalf("interrupted delivery audit changed: attempts=%d interrupted=%d, want=%d", auditCount, interruptedCount, wantAttempts)
+					}
 				}
+				if firstState != "delivered" || firstID != "confirmed-first-part" || secondState != "abandoned" || secondAttempts != wantAttempts {
+					t.Fatalf("response audit changed: first=%s/%s second=%s attempts=%d", firstState, firstID, secondState, secondAttempts)
+				}
+				assertAttemptAudit()
 				if count := acknowledgeTerminationStatuses(t, current, "integration_terminal", now.Add(time.Second)); count != 2 {
 					t.Fatalf("hybrid cleanup publications=%d", count)
 				}
@@ -132,6 +146,7 @@ func TestConfigurationTerminationPreservesCompletedMultipartAuditAndSettlesOnce(
 					}
 					registerNativeIntegrations(t, root, &changed)
 					current = root.Scope(changed.ID)
+					assertAttemptAudit()
 					if after := readTerminationRevisions(t, db, job.ID); after != revisions {
 						t.Fatalf("restart/reassignment repeated acknowledged terminal status: before=%+v after=%+v", revisions, after)
 					}
@@ -213,40 +228,73 @@ func TestRemovingAllIntegrationsTerminatesWithoutSlackTransport(t *testing.T) {
 
 func TestFailCleanupOnlyTerminatesMatchingHistoricalBot(t *testing.T) {
 	for _, driver := range []string{"sqlite", "mysql"} {
-		t.Run(driver, func(t *testing.T) {
-			ctx := context.Background()
-			root, db := sharedFixture(t, driver)
-			a, b := testIdentity("a", "A"), testIdentity("b", "B")
-			registerNativeIntegrations(t, root, &a, &b)
-			now := time.Now()
-			for _, identity := range []storage.Integration{a, b} {
-				scope := root.Scope(identity.ID)
-				enqueueTerminationQuestion(t, scope, identity.AppID, "old-"+identity.AppID, "thread-"+identity.AppID, gateway.StatusHybrid)
-				acknowledgeTerminationStatuses(t, scope, "urgent", now)
-				startSharedSessionJob(t, scope)
-			}
-			a.BackendAgentID, b.BackendAgentID = "new-a", "new-b"
-			registerNativeIntegrations(t, root, &a, &b)
-			current := root.Scope(a.ID)
-			enqueueTerminationQuestion(t, current, "A", "current-A", "current-thread", gateway.StatusHybrid)
-			storetest.Must(t, current.FailCleanup(ctx, "slack_credentials_unavailable"))
-			var failedA, pendingB, failedCurrent, nativeA, nativeB int
-			storetest.Must(t, db.QueryRow("SELECT COUNT(*) FROM slack_outgoing_message d JOIN gateway_job j ON j.id=d.job_id JOIN integration i ON i.id=j.integration_id WHERE i.slack_app_id='A' AND i.active=0 AND d.slack_message_kind='integration_notice' AND d.slack_delivery_state='failed'").Scan(&failedA))
-			storetest.Must(t, db.QueryRow("SELECT COUNT(*) FROM slack_outgoing_message d JOIN gateway_job j ON j.id=d.job_id JOIN integration i ON i.id=j.integration_id WHERE i.slack_app_id='B' AND d.slack_message_kind='integration_notice' AND d.slack_delivery_state='pending'").Scan(&pendingB))
-			storetest.Must(t, db.QueryRow("SELECT COUNT(*) FROM gateway_job WHERE slack_event_id='current-A' AND slack_progress_state!='ready'").Scan(&failedCurrent))
-			storetest.Must(t, db.QueryRow("SELECT COUNT(*) FROM slack_agent_session_publication p JOIN integration i ON i.id=p.initial_integration_id WHERE i.slack_app_id='A' AND i.active=0 AND p.slack_publication_state='failed' AND p.slack_publication_reason='slack_credentials_unavailable'").Scan(&nativeA))
-			storetest.Must(t, db.QueryRow("SELECT COUNT(*) FROM slack_agent_session_publication p JOIN integration i ON i.id=p.initial_integration_id WHERE i.slack_app_id='B' AND p.slack_publication_state='ready'").Scan(&nativeB))
-			if failedA != 1 || pendingB != 1 || failedCurrent != 0 || nativeA != 1 || nativeB != 1 {
-				t.Fatalf("cleanup escaped historical bot scope: noticeA=%d noticeB=%d live=%d nativeA=%d nativeB=%d", failedA, pendingB, failedCurrent, nativeA, nativeB)
-			}
-			if status, err := current.ClaimStatus(ctx, now.Add(time.Second), "integration_terminal"); err != nil || status != nil {
-				t.Fatalf("failed credential cleanup remains claimable: %+v %v", status, err)
-			}
-			other, err := root.Scope(b.ID).ClaimDelivery(ctx)
-			storetest.Must(t, err)
-			if other == nil || other.Kind != gateway.DeliveryIntegrationNotice {
-				t.Fatal("another bot's cleanup was lost")
-			}
-		})
+		for _, prior := range []string{"pending", "failed", "delivery_unknown"} {
+			t.Run(driver+"/"+prior, func(t *testing.T) {
+				ctx := context.Background()
+				root, db := sharedFixture(t, driver)
+				a, b := testIdentity("a", "A"), testIdentity("b", "B")
+				registerNativeIntegrations(t, root, &a, &b)
+				now := time.Now()
+				for _, identity := range []storage.Integration{a, b} {
+					scope := root.Scope(identity.ID)
+					enqueueTerminationQuestion(t, scope, identity.AppID, "old-"+identity.AppID, "thread-"+identity.AppID, gateway.StatusHybrid)
+					acknowledgeTerminationStatuses(t, scope, "urgent", now)
+					startSharedSessionJob(t, scope)
+				}
+				a.BackendAgentID, b.BackendAgentID = "new-a", "new-b"
+				registerNativeIntegrations(t, root, &a, &b)
+				current := root.Scope(a.ID)
+				enqueueTerminationQuestion(t, current, "A", "current-A", "current-thread", gateway.StatusHybrid)
+				var noticeID int64
+				storetest.Must(t, db.QueryRow("SELECT d.id FROM slack_outgoing_message d JOIN gateway_job j ON j.id=d.job_id JOIN integration i ON i.id=j.integration_id WHERE i.slack_app_id='A' AND i.active=0 AND d.slack_message_kind='integration_notice'").Scan(&noticeID))
+				wantAttempts := 0
+				if prior != "pending" {
+					claimed, err := current.ClaimDelivery(ctx)
+					storetest.Must(t, err)
+					if claimed == nil || claimed.ID != noticeID {
+						t.Fatalf("missing historical notice for the legacy fixture: %+v", claimed)
+					}
+					wantAttempts = 1
+					if prior == "failed" {
+						storetest.Must(t, current.FailDelivery(ctx, noticeID))
+					} else {
+						storetest.Must(t, current.DeliveryUnknown(ctx, noticeID))
+					}
+				}
+				_, err := db.Exec("UPDATE slack_outgoing_message SET slack_delivery_next_attempt_at=? WHERE id=?", now.Add(time.Hour), noticeID)
+				storetest.Must(t, err)
+				before, err := root.Status(ctx, 20)
+				storetest.Must(t, err)
+				storetest.Must(t, current.FailCleanup(ctx, "slack_credentials_unavailable"))
+				after, err := root.Status(ctx, 20)
+				storetest.Must(t, err)
+				var attempts int
+				var retry sql.NullTime
+				storetest.Must(t, db.QueryRow("SELECT slack_delivery_attempts,slack_delivery_next_attempt_at FROM slack_outgoing_message WHERE id=?", noticeID).Scan(&attempts, &retry))
+				if attempts != wantAttempts || retry.Valid || !reflect.DeepEqual(before.SlackDeliveryAttempts, after.SlackDeliveryAttempts) {
+					t.Fatal("transport cleanup changed attempt history, budget or retained its retry deadline")
+				}
+				if next, err := current.ClaimDelivery(ctx); err != nil || next != nil {
+					t.Fatalf("transport cleanup left an outbox finalization dependent on a worker: %+v %v", next, err)
+				}
+				var failedA, pendingB, failedCurrent, nativeA, nativeB int
+				storetest.Must(t, db.QueryRow("SELECT COUNT(*) FROM slack_outgoing_message d JOIN gateway_job j ON j.id=d.job_id JOIN integration i ON i.id=j.integration_id WHERE i.slack_app_id='A' AND i.active=0 AND d.slack_message_kind='integration_notice' AND d.slack_delivery_state='abandoned'").Scan(&failedA))
+				storetest.Must(t, db.QueryRow("SELECT COUNT(*) FROM slack_outgoing_message d JOIN gateway_job j ON j.id=d.job_id JOIN integration i ON i.id=j.integration_id WHERE i.slack_app_id='B' AND d.slack_message_kind='integration_notice' AND d.slack_delivery_state='pending'").Scan(&pendingB))
+				storetest.Must(t, db.QueryRow("SELECT COUNT(*) FROM gateway_job WHERE slack_event_id='current-A' AND slack_progress_state!='ready'").Scan(&failedCurrent))
+				storetest.Must(t, db.QueryRow("SELECT COUNT(*) FROM slack_agent_session_publication p JOIN integration i ON i.id=p.initial_integration_id WHERE i.slack_app_id='A' AND i.active=0 AND p.slack_publication_state='failed' AND p.slack_publication_reason='slack_credentials_unavailable'").Scan(&nativeA))
+				storetest.Must(t, db.QueryRow("SELECT COUNT(*) FROM slack_agent_session_publication p JOIN integration i ON i.id=p.initial_integration_id WHERE i.slack_app_id='B' AND p.slack_publication_state='ready'").Scan(&nativeB))
+				if failedA != 1 || pendingB != 1 || failedCurrent != 0 || nativeA != 1 || nativeB != 1 {
+					t.Fatalf("cleanup escaped historical bot scope: noticeA=%d noticeB=%d live=%d nativeA=%d nativeB=%d", failedA, pendingB, failedCurrent, nativeA, nativeB)
+				}
+				if status, err := current.ClaimStatus(ctx, now.Add(time.Second), "integration_terminal"); err != nil || status != nil {
+					t.Fatalf("failed credential cleanup remains claimable: %+v %v", status, err)
+				}
+				other, err := root.Scope(b.ID).ClaimDelivery(ctx)
+				storetest.Must(t, err)
+				if other == nil || other.Kind != gateway.DeliveryIntegrationNotice {
+					t.Fatal("another bot's cleanup was lost")
+				}
+			})
+		}
 	}
 }

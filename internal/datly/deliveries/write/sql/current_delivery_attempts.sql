@@ -1,0 +1,1 @@
+SELECT r.id, r.outgoing_message_id, r.attempt_number, r.started_at, r.finished_at, r.outcome, r.error_code, r.error_category, r.http_status, r.duration_ms, r.details, r.slack_message_id FROM slack_delivery_attempt r WHERE $criteria.CompositeIn("r", $Unsafe.ProjectCurrentDeliveryAttemptsParentKeys($CurrentWriter))

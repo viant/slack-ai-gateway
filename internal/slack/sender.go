@@ -164,7 +164,7 @@ func classifySendError(err error) *gateway.SendError {
 		switch response.Err {
 		case "invalid_auth", "not_authed", "token_revoked", "account_inactive", "token_expired":
 			classified.Kind = gateway.SendCredentials
-		case "channel_not_found", "not_in_channel", "is_archived", "missing_scope", "no_permission", "restricted_action", "ekm_access_denied", "msg_too_long", "no_text", "invalid_arguments", "invalid_blocks", "message_not_found", "cant_update_message", "edit_window_closed", "feature_disabled":
+		case "channel_not_found", "not_in_channel", "is_archived", "missing_scope", "no_permission", "restricted_action", "ekm_access_denied", "msg_too_long", "msg_blocks_too_long", "no_text", "invalid_arguments", "invalid_blocks", "invalid_blocks_format", "message_not_found", "cant_update_message", "edit_window_closed", "feature_disabled":
 			classified.Kind = gateway.SendRejected
 		}
 		return classified

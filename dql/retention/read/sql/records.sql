@@ -31,7 +31,7 @@ LIMIT $Limit
 #elseif($Mode == "content")
 SELECT j.id,j.integration_id,i.name AS integration_name,i.slack_app_id,i.slack_workspace_id,j.slack_channel_id,j.slack_thread_root_message_id,j.gateway_execution_finished_at AS recorded_at,b.retention_delete_started_at AS started_at,b.retention_deleted_at AS deleted_at,COALESCE(j.conversation_binding_id,0) AS binding_id,(j.id+0) AS job_id,j.gateway_execution_state AS state
 FROM gateway_job j JOIN integration i ON i.id=j.integration_id LEFT JOIN conversation_binding b ON b.id=j.conversation_binding_id
-WHERE ($JobID=0 OR j.id=$JobID) AND i.name=$Name AND j.content_purged_at IS NULL AND j.gateway_execution_state IN ('completed','rejected') AND j.gateway_execution_finished_at<$Cutoff AND (j.gateway_execution_finished_at>$AfterAt OR (j.gateway_execution_finished_at=$AfterAt AND j.id>$AfterID)) AND j.slack_progress_state NOT IN ('ready','sending','delivery_unknown') AND NOT EXISTS (SELECT 1 FROM slack_outgoing_message o WHERE o.job_id=j.id AND (o.slack_delivery_state NOT IN ('delivered','failed') OR o.updated_at>=$Cutoff)) AND (b.id IS NULL OR b.gateway_binding_state<>'needs_review') AND NOT EXISTS (
+WHERE ($JobID=0 OR j.id=$JobID) AND i.name=$Name AND j.content_purged_at IS NULL AND j.gateway_execution_state IN ('completed','rejected') AND j.gateway_execution_finished_at<$Cutoff AND (j.gateway_execution_finished_at>$AfterAt OR (j.gateway_execution_finished_at=$AfterAt AND j.id>$AfterID)) AND j.slack_progress_state NOT IN ('ready','sending','delivery_unknown') AND NOT EXISTS (SELECT 1 FROM slack_outgoing_message o WHERE o.job_id=j.id AND (o.slack_delivery_state NOT IN ('delivered','abandoned','skipped') OR o.updated_at>=$Cutoff)) AND (b.id IS NULL OR b.gateway_binding_state<>'needs_review') AND NOT EXISTS (
  SELECT 1 FROM slack_agent_session_publication p
  WHERE p.latest_status_job_id=j.id
  AND (p.slack_publication_state IN ('ready','sending')
@@ -70,10 +70,16 @@ FROM gateway_job j JOIN integration i ON i.id=j.integration_id LEFT JOIN convers
 WHERE i.slack_app_id=$AppID AND i.slack_workspace_id=$WorkspaceID AND j.slack_channel_id=$ChannelID AND j.slack_thread_root_message_id=$RootID AND (($JobID<>0 AND j.id=$JobID) OR ($JobID=0 AND j.conversation_binding_id IS NOT NULL))
 ORDER BY r.id
 LIMIT $Limit
+#elseif($Mode == "delivery_attempts")
+SELECT a.id,j.integration_id,i.name AS integration_name,i.slack_app_id,i.slack_workspace_id,j.slack_channel_id,j.slack_thread_root_message_id,j.gateway_execution_finished_at AS recorded_at,b.retention_delete_started_at AS started_at,b.retention_deleted_at AS deleted_at,COALESCE(j.conversation_binding_id,0) AS binding_id,(j.id+0) AS job_id,j.gateway_execution_state AS state
+FROM gateway_job j JOIN integration i ON i.id=j.integration_id LEFT JOIN conversation_binding b ON b.id=j.conversation_binding_id JOIN slack_outgoing_message o ON o.job_id=j.id JOIN slack_delivery_attempt a ON a.outgoing_message_id=o.id
+WHERE i.slack_app_id=$AppID AND i.slack_workspace_id=$WorkspaceID AND j.slack_channel_id=$ChannelID AND j.slack_thread_root_message_id=$RootID AND (($JobID<>0 AND j.id=$JobID) OR ($JobID=0 AND j.conversation_binding_id IS NOT NULL))
+ORDER BY a.id
+LIMIT $Limit
 #elseif($Mode == "outgoing")
 SELECT o.id,j.integration_id,i.name AS integration_name,i.slack_app_id,i.slack_workspace_id,j.slack_channel_id,j.slack_thread_root_message_id,j.gateway_execution_finished_at AS recorded_at,b.retention_delete_started_at AS started_at,b.retention_deleted_at AS deleted_at,COALESCE(j.conversation_binding_id,0) AS binding_id,(j.id+0) AS job_id,j.gateway_execution_state AS state
 FROM gateway_job j JOIN integration i ON i.id=j.integration_id LEFT JOIN conversation_binding b ON b.id=j.conversation_binding_id JOIN slack_outgoing_message o ON o.job_id=j.id
-WHERE i.slack_app_id=$AppID AND i.slack_workspace_id=$WorkspaceID AND j.slack_channel_id=$ChannelID AND j.slack_thread_root_message_id=$RootID AND (($JobID<>0 AND j.id=$JobID) OR ($JobID=0 AND j.conversation_binding_id IS NOT NULL)) AND NOT EXISTS (SELECT 1 FROM slack_delivery_resolution r WHERE r.outgoing_message_id=o.id)
+WHERE i.slack_app_id=$AppID AND i.slack_workspace_id=$WorkspaceID AND j.slack_channel_id=$ChannelID AND j.slack_thread_root_message_id=$RootID AND (($JobID<>0 AND j.id=$JobID) OR ($JobID=0 AND j.conversation_binding_id IS NOT NULL)) AND NOT EXISTS (SELECT 1 FROM slack_delivery_resolution r WHERE r.outgoing_message_id=o.id) AND NOT EXISTS (SELECT 1 FROM slack_delivery_attempt a WHERE a.outgoing_message_id=o.id)
 ORDER BY o.id
 LIMIT $Limit
 #elseif($Mode == "attempts")

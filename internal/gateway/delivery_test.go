@@ -38,10 +38,24 @@ func TestDeliveryClassification(t *testing.T) {
 				}
 			}
 			s = reopen()
-			d, err := s.ClaimDelivery(context.Background())
+			view, err := s.Status(context.Background(), 100)
 			storetest.Must(t, err)
-			if (d != nil) != (kind == gateway.SendCredentials) {
-				t.Fatal("incorrect restart retry policy")
+			found := false
+			for _, row := range view.SlackOutgoingMessages {
+				if row.Kind != gateway.DeliveryResponse {
+					continue // A permanent rejection may add its separate notice.
+				}
+				found = true
+				want := "pending"
+				if kind == gateway.SendRejected {
+					want = "abandoned"
+				}
+				if row.State != want || row.Attempts != 1 || want == "pending" && row.NextAttemptAt < row.UpdatedAt+int64(gateway.DeliveryRetryDelay(row.Attempts)/time.Millisecond) {
+					t.Fatalf("incorrect durable disposition after restart: %+v", row)
+				}
+			}
+			if !found {
+				t.Fatal("original response disappeared")
 			}
 		})
 	}

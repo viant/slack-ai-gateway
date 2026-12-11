@@ -168,7 +168,7 @@ func TestStatusUnknownUpdateRetriesLatestSnapshotWithoutNewPost(t *testing.T) {
 	}
 	storetest.Must(t, s.Complete(ctx, j.ID, j.GatewayRequestID, "latest", []gateway.ReplyPart{{Text: "latest", Format: gateway.ReplyPlain}}))
 	statusStep(t, w, "urgent", false)
-	// A terminal update with an uncertain result must also be retried.
+	// A final delivery edit consumes one attempt even if its result is unknown.
 	d, err := s.ClaimDelivery(ctx)
 	storetest.Must(t, err)
 	storetest.Must(t, s.Delivered(ctx, d.ID, "4.000001"))
@@ -180,9 +180,12 @@ func TestStatusUnknownUpdateRetriesLatestSnapshotWithoutNewPost(t *testing.T) {
 	}
 	statusStep(t, w, "urgent", true)
 	now = now.Add(31 * time.Second)
-	statusStep(t, w, "urgent", true)
-	if sender.calls[4].Status.Phase != "completed" {
-		t.Fatal("terminal update was lost")
+	statusStep(t, w, "urgent", false)
+	state, err = s.Status(ctx, 10)
+	storetest.Must(t, err)
+	if len(sender.calls) != 4 || sender.calls[3].Status.Phase != "completed" || state.GatewayJobs[0].ProgressState != "failed" ||
+		!strings.HasPrefix(state.GatewayJobs[0].ProgressReason, gateway.DeliveryStatusFinalPrefix) {
+		t.Fatal("final delivery edit retained an unbounded retry")
 	}
 }
 

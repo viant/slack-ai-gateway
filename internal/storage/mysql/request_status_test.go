@@ -281,7 +281,7 @@ func TestStatusRateLimitGatesFinalRepliesAndSurvivesRestart(t *testing.T) {
 	storetest.Must(t, err)
 	d, err := s.ClaimDelivery(ctx)
 	storetest.Must(t, err)
-	storetest.Must(t, s.RetryDelivery(ctx, d.ID, until))
+	storetest.Must(t, s.FinishDelivery(ctx, *d, gateway.DeliveryResult{Outcome: gateway.DeliveryOutcomeRejected, Code: "ratelimited", Category: "rate_limited", HTTPStatus: 429, FinishedAt: time.Now(), RateLimitedUntil: until}))
 	_, err = s.Enqueue(ctx, storetest.Message("b", "two", "bob"))
 	storetest.Must(t, err)
 	claimStatus(t, s, now, "urgent", "")

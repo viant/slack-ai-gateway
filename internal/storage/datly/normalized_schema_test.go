@@ -65,7 +65,7 @@ func TestNormalizedSchemaKeepsNativeSingleColumnReferences(t *testing.T) {
 			for table, want := range map[string]int{
 				"integration": 0, "conversation_binding": 1, "gateway_job": 2,
 				"gateway_job_attachment": 1,
-				"slack_outgoing_message": 1, "slack_delivery_resolution": 1,
+				"slack_outgoing_message": 1, "slack_delivery_resolution": 1, "slack_delivery_attempt": 1,
 				"slack_agent_session_publication": 3,
 			} {
 				if got := singleColumnReferences(t, db, driver, table); got != want {

@@ -15,22 +15,24 @@ type Snapshot struct {
 	SlackOutgoingMessages         []*SlackOutgoingMessageMetadata         `json:"slackOutgoingMessages" on:"SnapshotId:snapshot.snapshot_id=SnapshotId:slack_outgoing_messages.snapshot_id" sql:"uri=datly_operations_status_reader:sql/slack_outgoing_messages.sql" view:"slack_outgoing_messages,type=SlackOutgoingMessageMetadata,limit=1000,selectorLimit=true"`
 	SlackAgentSessionPublications []*SlackAgentSessionPublicationMetadata `json:"slackAgentSessionPublications" on:"SnapshotId:snapshot.snapshot_id=SnapshotId:slack_agent_session_publications.snapshot_id" sql:"uri=datly_operations_status_reader:sql/slack_agent_session_publications.sql" view:"slack_agent_session_publications,type=SlackAgentSessionPublicationMetadata,limit=1000,selectorLimit=true"`
 	Counts                        []*StateCount                           `json:"counts" on:"SnapshotId:snapshot.snapshot_id=SnapshotId:counts.snapshot_id" sql:"uri=datly_operations_status_reader:sql/counts.sql" view:"counts,type=StateCount,limit=1000"`
+	DeliveryAttempts              []*SlackDeliveryAttemptMetadata         `json:"deliveryAttempts" on:"SnapshotId:snapshot.snapshot_id=SnapshotId:delivery_attempts.snapshot_id" sql:"uri=datly_operations_status_reader:sql/delivery_attempts.sql" view:"delivery_attempts,type=SlackDeliveryAttemptMetadata,limit=1000,selectorLimit=true"`
 }
 
 // Integration is generated canonical view metadata for reader.
 type Integration struct {
-	SnapshotId         int       `json:"snapshotId" sqlx:"snapshot_id"`
-	Id                 int       `json:"id" sqlx:"id,required=true,primaryKey=true,autoincrement=true"`
-	Name               string    `json:"name" sqlx:"name,required=true"`
-	Active             int       `json:"active" sqlx:"active,required=true"`
-	SlackAppId         string    `json:"slackAppId" sqlx:"slack_app_id,required=true"`
-	SlackWorkspaceId   string    `json:"slackWorkspaceId" sqlx:"slack_workspace_id,required=true"`
-	BackendType        string    `json:"backendType" sqlx:"backend_type,required=true"`
-	BackendEndpoint    string    `json:"backendEndpoint" sqlx:"backend_endpoint,required=true"`
-	BackendAgentId     string    `json:"backendAgentId" sqlx:"backend_agent_id,required=true"`
-	BackendPrincipalId string    `json:"backendPrincipalId" sqlx:"backend_principal_id,required=true"`
-	CreatedAt          time.Time `json:"createdAt" sqlx:"created_at,required=true"`
-	UpdatedAt          time.Time `json:"updatedAt" sqlx:"updated_at,required=true"`
+	SnapshotId          int       `json:"snapshotId" sqlx:"snapshot_id"`
+	Id                  int       `json:"id" sqlx:"id,required=true,primaryKey=true,autoincrement=true"`
+	Name                string    `json:"name" sqlx:"name,required=true"`
+	Active              int       `json:"active" sqlx:"active,required=true"`
+	SlackAppId          string    `json:"slackAppId" sqlx:"slack_app_id,required=true"`
+	SlackWorkspaceId    string    `json:"slackWorkspaceId" sqlx:"slack_workspace_id,required=true"`
+	BackendType         string    `json:"backendType" sqlx:"backend_type,required=true"`
+	BackendEndpoint     string    `json:"backendEndpoint" sqlx:"backend_endpoint,required=true"`
+	BackendAgentId      string    `json:"backendAgentId" sqlx:"backend_agent_id,required=true"`
+	BackendPrincipalId  string    `json:"backendPrincipalId" sqlx:"backend_principal_id,required=true"`
+	BackendIdentityMode string    `json:"backendIdentityMode" sqlx:"backend_identity_mode,required=true"`
+	CreatedAt           time.Time `json:"createdAt" sqlx:"created_at,required=true"`
+	UpdatedAt           time.Time `json:"updatedAt" sqlx:"updated_at,required=true"`
 }
 
 // GatewayJobMetadata is generated canonical view metadata for reader.
@@ -153,4 +155,27 @@ type StateCount struct {
 	TableName  string `json:"tableName" sqlx:"table_name"`
 	State      string `json:"state" sqlx:"state"`
 	RowCount   int    `json:"rowCount" sqlx:"row_count"`
+}
+
+// SlackDeliveryAttemptMetadata is generated canonical view metadata for reader.
+type SlackDeliveryAttemptMetadata struct {
+	SnapshotId               int        `json:"snapshotId" sqlx:"snapshot_id"`
+	Id                       int        `json:"id" sqlx:"id,required=true,primaryKey=true,autoincrement=true"`
+	OutgoingMessageId        int        `json:"outgoingMessageId" sqlx:"outgoing_message_id,refTable=slack_outgoing_message,refColumn=id,required=true"`
+	JobId                    int        `json:"jobId" sqlx:"job_id"`
+	IntegrationId            int        `json:"integrationId" sqlx:"integration_id"`
+	IntegrationName          string     `json:"integrationName" sqlx:"integration_name"`
+	SlackWorkspaceId         string     `json:"slackWorkspaceId" sqlx:"slack_workspace_id"`
+	SlackChannelId           string     `json:"slackChannelId" sqlx:"slack_channel_id"`
+	SlackThreadRootMessageId string     `json:"slackThreadRootMessageId" sqlx:"slack_thread_root_message_id"`
+	AttemptNumber            int        `json:"attemptNumber" sqlx:"attempt_number,required=true"`
+	StartedAt                time.Time  `json:"startedAt" sqlx:"started_at,required=true"`
+	FinishedAt               *time.Time `json:"finishedAt" sqlx:"finished_at"`
+	Outcome                  string     `json:"outcome" sqlx:"outcome,required=true"`
+	ErrorCode                string     `json:"errorCode" sqlx:"error_code,required=true"`
+	ErrorCategory            string     `json:"errorCategory" sqlx:"error_category,required=true"`
+	HttpStatus               *int       `json:"httpStatus" sqlx:"http_status"`
+	DurationMs               *int64     `json:"durationMs" sqlx:"duration_ms"`
+	Details                  *string    `json:"details" sqlx:"details"`
+	SlackMessageId           string     `json:"slackMessageId" sqlx:"slack_message_id,required=true"`
 }

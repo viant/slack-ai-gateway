@@ -207,7 +207,9 @@ func Run(t *testing.T, open func(*testing.T) Fixture) {
 		d, err := s.ClaimDelivery(ctx)
 		Must(t, err)
 		until := time.Now().Add(time.Hour).Truncate(time.Millisecond)
-		Must(t, s.RetryDelivery(ctx, d.ID, until))
+		Must(t, s.FinishDelivery(ctx, *d, gateway.DeliveryResult{Outcome: gateway.DeliveryOutcomeRejected,
+			Code: "ratelimited", Category: "rate_limited", HTTPStatus: 429,
+			FinishedAt: time.Now(), RateLimitedUntil: until}))
 		if err := s.FailDelivery(ctx, d.ID); !errors.Is(err, gateway.ErrConflict) {
 			t.Fatal("pending delivery marked failed")
 		}
@@ -235,7 +237,7 @@ func Run(t *testing.T, open func(*testing.T) Fixture) {
 			t.Fatal("unrelated workspace blocked")
 		}
 	})
-	t.Run("retry_preserves_part_and_failed_blocks_only_its_thread", func(t *testing.T) {
+	t.Run("retry_preserves_part_and_legacy_failure_finishes_without_replay", func(t *testing.T) {
 		s := open(t).Store
 		for _, m := range []gateway.Message{Message("a", "one", "alice"), Message("b", "two", "bob")} {
 			enqueue(t, s, m)
@@ -251,6 +253,15 @@ func Run(t *testing.T, open func(*testing.T) Fixture) {
 			t.Fatal("retry did not preserve persisted part")
 		}
 		Must(t, s.FailDelivery(ctx, d.ID))
+		// A legacy permanent failure consumes no new attempt and is closed
+		// locally before later work. It must not replay or publish part two.
+		legacy, err := s.ClaimDelivery(ctx)
+		Must(t, err)
+		if legacy == nil || legacy.ID != d.ID || !legacy.FinalizeOnly || legacy.Attempts != 2 {
+			t.Fatal("legacy failure was not selected for local finalization")
+		}
+		Must(t, s.FinishDelivery(ctx, *legacy, gateway.DeliveryResult{Outcome: gateway.DeliveryOutcomeNotSent,
+			Code: "budget_exhausted", Category: "budget_exhausted", FinishedAt: time.Now()}))
 		next, err := s.ClaimDelivery(ctx)
 		Must(t, err)
 		if next == nil || next.RootTS != "two" {

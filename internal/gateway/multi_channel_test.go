@@ -225,10 +225,10 @@ func TestOutboundRechecksOriginalAuthorAndChannelBeforePost(t *testing.T) {
 		state                 string
 		fatal                 error
 	}{
-		{"author_revoked", []string{"C"}, []string{"alice"}, multiDirectory{}, "failed", nil},
-		{"channel_revoked", []string{}, nil, multiDirectory{}, "failed", nil},
-		{"private", []string{"C"}, nil, multiDirectory{private: true}, "failed", nil},
-		{"external", []string{"C"}, nil, multiDirectory{external: true}, "failed", nil},
+		{"author_revoked", []string{"C"}, []string{"alice"}, multiDirectory{}, "abandoned", nil},
+		{"channel_revoked", []string{}, nil, multiDirectory{}, "abandoned", nil},
+		{"private", []string{"C"}, nil, multiDirectory{private: true}, "abandoned", nil},
+		{"external", []string{"C"}, nil, multiDirectory{external: true}, "abandoned", nil},
 		{"metadata", []string{"C"}, nil, multiDirectory{channelErr: gateway.ErrMetadataUnavailable}, "pending", gateway.ErrMetadataUnavailable},
 		{"credentials", []string{"C"}, nil, multiDirectory{channelErr: gateway.ErrSlackAuth}, "pending", gateway.ErrSlackAuth},
 	} {
@@ -261,21 +261,28 @@ func TestOutboundRechecksOriginalAuthorAndChannelBeforePost(t *testing.T) {
 			}
 			status, statusErr := s.Status(ctx, 10)
 			storetest.Must(t, statusErr)
-			if status.SlackOutgoingMessages[0].State != tc.state {
-				t.Fatalf("state %s", status.SlackOutgoingMessages[0].State)
+			responseIndex := -1
+			for i, row := range status.SlackOutgoingMessages {
+				if row.Kind == gateway.DeliveryResponse {
+					responseIndex = i
+				}
+			}
+			if responseIndex < 0 || status.SlackOutgoingMessages[responseIndex].State != tc.state {
+				t.Fatalf("incorrect original response disposition: %+v", status.SlackOutgoingMessages)
 			}
 			if len(tc.directory.fresh) > 0 && !tc.directory.fresh[0] {
 				t.Fatal("post used stale channel info")
 			}
 			if tc.state == "pending" {
-				// Repair metadata and restart: retry the exact part, not the query.
+				// Repairing metadata/restarting must preserve the per-part delay;
+				// the native retry path publishes it when that deadline becomes due.
 				s = reopen()
 				p.Directory = &multiDirectory{}
 				w = gateway.DeliveryWorker{Store: s, Sender: sender, Policy: p}
 				worked, err = w.Step(ctx)
 				storetest.Must(t, err)
-				if !worked || len(sender.snapshot()) != 1 {
-					t.Fatal("safe retry lost")
+				if worked || len(sender.snapshot()) != 0 || status.SlackOutgoingMessages[responseIndex].NextAttemptAt <= time.Now().UnixMilli() {
+					t.Fatal("safe retry bypassed its durable backoff after restart")
 				}
 			}
 		})

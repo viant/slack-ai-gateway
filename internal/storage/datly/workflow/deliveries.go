@@ -34,6 +34,9 @@ func (x *execution) deliveries(ctx context.Context, in *Input, out *Output) erro
 		return gateway.ErrConflict
 	}
 	d := rows[0]
+	if in.Action == "finish_delivery" {
+		return x.finishDelivery(ctx, d, in, out)
+	}
 	if in.Action == "delivery_context" {
 		asserted := in.SlackOutgoingMessage
 		k := gateway.ThreadKey{WorkspaceID: d.SlackWorkspaceId, ChannelID: d.SlackChannelId, RootTS: d.SlackThreadRootMessageId}
@@ -56,15 +59,44 @@ func (x *execution) deliveries(ctx context.Context, in *Input, out *Output) erro
 	row.SetUpdatedAt(now)
 	switch in.Action {
 	case "claim_delivery":
-		if d.SlackDeliveryState != "pending" {
+		if d.SlackDeliveryState != "pending" && d.SlackDeliveryState != "delivery_unknown" && d.SlackDeliveryState != "failed" {
 			return nil
 		}
 		if d.GatewayJob == nil {
 			return gateway.ErrConflict
 		}
-		row.SetSlackDeliveryState("sending")
-		row.SetSlackDeliveryAttempts(d.SlackDeliveryAttempts + 1)
-		out.SlackOutgoingMessage = &gateway.SlackOutgoingMessage{ID: int64(d.Id), JobID: int64(d.JobId), ContextOwned: d.GatewayJob.ConversationBindingId != nil, ConversationBindingID: int64(deref(d.GatewayJob.ConversationBindingId)), ThreadKey: gateway.ThreadKey{WorkspaceID: d.SlackWorkspaceId, ChannelID: d.SlackChannelId, RootTS: d.SlackThreadRootMessageId}, Surface: gateway.MessageSurface(d.GatewayJob.SlackConversationType), Part: d.SlackMessageIndex, Kind: d.SlackMessageKind, Text: deref(d.SlackMessageText), Format: gateway.ReplyFormat(d.SlackMessageFormat), State: "sending", SlackTS: d.SlackMessageId, Attempts: d.SlackDeliveryAttempts + 1}
+		finalize := d.SlackDeliveryState == "failed" || d.SlackDeliveryAttempts >= gateway.MaxDeliveryAttempts
+		if d.SlackDeliveryState == "delivery_unknown" && !finalize {
+			retry := d.UpdatedAt.Add(gateway.DeliveryRetryDelay(d.SlackDeliveryAttempts))
+			if d.SlackDeliveryNextAttemptAt != nil && d.SlackDeliveryNextAttemptAt.After(retry) {
+				retry = *d.SlackDeliveryNextAttemptAt
+			}
+			if retry.After(now) {
+				row.SetSlackDeliveryState("pending")
+				row.SetSlackDeliveryNextAttemptAt(timePointer(retry))
+				if err := x.writeDeliveries(ctx, []*dw.SlackOutgoingMessage{row}); err != nil {
+					return err
+				}
+				x.affectProgress(deliveryThread(d))
+				return nil
+			}
+		}
+		attempts := d.SlackDeliveryAttempts
+		state := d.SlackDeliveryState
+		if !finalize {
+			state = "sending"
+			row.SetSlackDeliveryState(state)
+			row.SetSlackDeliveryNextAttemptAt(nil)
+			attempts++
+			row.SetSlackDeliveryAttempts(attempts)
+			row.SetDeliveryAttempts([]*dw.SlackDeliveryAttempt{{OutgoingMessageId: d.Id, AttemptNumber: attempts, StartedAt: now, Outcome: string(gateway.DeliveryOutcomeStarted)}})
+		}
+		out.SlackOutgoingMessage = &gateway.SlackOutgoingMessage{ID: int64(d.Id), JobID: int64(d.JobId), ContextOwned: d.GatewayJob.ConversationBindingId != nil, ConversationBindingID: int64(deref(d.GatewayJob.ConversationBindingId)), ThreadKey: gateway.ThreadKey{WorkspaceID: d.SlackWorkspaceId, ChannelID: d.SlackChannelId, RootTS: d.SlackThreadRootMessageId}, Surface: gateway.MessageSurface(d.GatewayJob.SlackConversationType), Part: d.SlackMessageIndex, Kind: d.SlackMessageKind, Text: deref(d.SlackMessageText), Format: gateway.ReplyFormat(d.SlackMessageFormat), State: state, SlackTS: d.SlackMessageId, Attempts: attempts, FinalizeOnly: finalize}
+		if finalize {
+			// A local finalization is not an interrupted Slack POST. Preserve
+			// the durable legacy failure if the process stops before its receipt.
+			return nil
+		}
 	case "delivered":
 		if d.SlackDeliveryState != "sending" || in.Text == "" {
 			return gateway.ErrConflict
@@ -114,12 +146,17 @@ func (x *execution) deliveries(ctx context.Context, in *Input, out *Output) erro
 	default:
 		return gateway.ErrConflict
 	}
+	if in.Action != "claim_delivery" && in.Action != "resolve_delivery" {
+		if attempt := legacyDeliveryReceipt(d, in, now); attempt != nil {
+			row.SetDeliveryAttempts([]*dw.SlackDeliveryAttempt{attempt})
+		}
+	}
 	if err = x.writeDeliveries(ctx, []*dw.SlackOutgoingMessage{row}); err != nil {
 		return err
 	}
 	account := d.GatewayJob != nil && gateway.JobKind(d.GatewayJob.GatewayJobKind).IsAccount()
 	out.AccountWork = account
-	if !account && in.Action != "claim_delivery" && in.Action != "retry_delivery" {
+	if !account {
 		x.affectProgress(gateway.PhysicalThreadKey{AppID: d.SlackAppId, WorkspaceID: d.SlackWorkspaceId, ChannelID: d.SlackChannelId, RootTS: d.SlackThreadRootMessageId})
 	}
 	if !account && (in.Action == "delivered" || in.Action == "resolve_delivery" && in.Kind == "delivered") {

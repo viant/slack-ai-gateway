@@ -435,4 +435,94 @@ BEGIN
 END $$
 CALL schema_upgrade_3() $$
 DROP PROCEDURE schema_upgrade_3 $$
+
+DROP PROCEDURE IF EXISTS schema_upgrade_4 $$
+CREATE PROCEDURE schema_upgrade_4()
+BEGIN
+    IF get_schema_version() = 3 THEN
+        CREATE TABLE IF NOT EXISTS slack_delivery_attempt (
+            id BIGINT NOT NULL PRIMARY KEY AUTO_INCREMENT,
+            outgoing_message_id BIGINT NOT NULL,
+            attempt_number INT NOT NULL,
+            started_at DATETIME(3) NOT NULL,
+            finished_at DATETIME(3) NULL,
+            outcome VARCHAR(128) NOT NULL DEFAULT 'started',
+            error_code VARCHAR(255) NOT NULL DEFAULT '',
+            error_category VARCHAR(128) NOT NULL DEFAULT '',
+            http_status INT NULL,
+            duration_ms BIGINT NULL,
+            details TEXT NULL,
+            slack_message_id VARCHAR(255) NOT NULL DEFAULT '',
+            UNIQUE KEY slack_delivery_attempt_outgoing_attempt (outgoing_message_id, attempt_number),
+            CONSTRAINT slack_delivery_attempt_ibfk_1 FOREIGN KEY (outgoing_message_id) REFERENCES slack_outgoing_message(id) ON DELETE CASCADE
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin COMMENT='Delivery publication attempt history';
+
+        IF (SELECT COUNT(*) FROM information_schema.tables
+            WHERE table_schema=DATABASE() AND table_name='slack_delivery_attempt'
+              AND engine='InnoDB' AND table_collation='utf8mb4_0900_bin') <> 1
+           OR (SELECT COUNT(*) FROM information_schema.columns
+               WHERE table_schema=DATABASE() AND table_name='slack_delivery_attempt') <> 12
+           OR (SELECT COUNT(*) FROM information_schema.columns
+               WHERE table_schema=DATABASE() AND table_name='slack_delivery_attempt' AND (
+                 (column_name='id' AND data_type='bigint' AND column_type NOT LIKE '%unsigned%'
+                  AND is_nullable='NO' AND extra='auto_increment' AND column_default IS NULL)
+                 OR (column_name='outgoing_message_id' AND data_type='bigint' AND column_type NOT LIKE '%unsigned%'
+                     AND is_nullable='NO' AND column_default IS NULL)
+                 OR (column_name='attempt_number' AND data_type='int' AND column_type NOT LIKE '%unsigned%'
+                     AND is_nullable='NO' AND column_default IS NULL)
+                 OR (column_name='started_at' AND data_type='datetime' AND datetime_precision=3
+                     AND is_nullable='NO' AND column_default IS NULL)
+                 OR (column_name='finished_at' AND data_type='datetime' AND datetime_precision=3
+                     AND is_nullable='YES' AND column_default IS NULL)
+                 OR (column_name='outcome' AND data_type='varchar' AND character_maximum_length=128
+                     AND is_nullable='NO' AND BINARY column_default=BINARY 'started')
+                 OR (column_name IN ('error_code','slack_message_id') AND data_type='varchar'
+                     AND character_maximum_length=255 AND is_nullable='NO' AND BINARY column_default=BINARY '')
+                 OR (column_name='error_category' AND data_type='varchar' AND character_maximum_length=128
+                     AND is_nullable='NO' AND BINARY column_default=BINARY '')
+                 OR (column_name='http_status' AND data_type='int' AND column_type NOT LIKE '%unsigned%'
+                     AND is_nullable='YES' AND column_default IS NULL)
+                 OR (column_name='duration_ms' AND data_type='bigint' AND column_type NOT LIKE '%unsigned%'
+                     AND is_nullable='YES' AND column_default IS NULL)
+                 OR (column_name='details' AND data_type='text' AND is_nullable='YES' AND column_default IS NULL))) <> 12
+           OR (SELECT COUNT(*) FROM information_schema.columns
+               WHERE table_schema=DATABASE() AND table_name='slack_delivery_attempt'
+                 AND column_name<>'id' AND extra='') <> 11
+           OR (SELECT COUNT(*) FROM information_schema.columns
+               WHERE table_schema=DATABASE() AND table_name='slack_delivery_attempt'
+                 AND character_set_name='utf8mb4' AND collation_name='utf8mb4_0900_bin') <> 5 THEN
+            SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Incompatible delivery attempt columns';
+        END IF;
+        IF COALESCE((SELECT GROUP_CONCAT(column_name ORDER BY seq_in_index)
+                     FROM information_schema.statistics WHERE table_schema=DATABASE()
+                       AND table_name='slack_delivery_attempt' AND index_name='PRIMARY'),'') <> 'id'
+           OR COALESCE((SELECT GROUP_CONCAT(column_name ORDER BY seq_in_index)
+                        FROM information_schema.statistics WHERE table_schema=DATABASE()
+                          AND table_name='slack_delivery_attempt' AND index_name='slack_delivery_attempt_outgoing_attempt'),'') <> 'outgoing_message_id,attempt_number'
+           OR (SELECT COUNT(*) FROM information_schema.statistics
+               WHERE table_schema=DATABASE() AND table_name='slack_delivery_attempt') <> 3
+           OR (SELECT COUNT(*) FROM information_schema.statistics
+               WHERE table_schema=DATABASE() AND table_name='slack_delivery_attempt'
+                 AND non_unique=0 AND sub_part IS NULL AND index_type='BTREE' AND collation='A'
+                 AND is_visible='YES') <> 3 THEN
+            SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Incompatible delivery attempt indexes';
+        END IF;
+        IF (SELECT COUNT(*) FROM information_schema.key_column_usage
+            WHERE constraint_schema=DATABASE() AND table_name='slack_delivery_attempt'
+              AND referenced_table_name IS NOT NULL) <> 1
+           OR (SELECT COUNT(*) FROM information_schema.key_column_usage k
+               JOIN information_schema.referential_constraints r
+                 ON r.constraint_schema=k.constraint_schema AND r.table_name=k.table_name
+                AND r.constraint_name=k.constraint_name
+               WHERE k.constraint_schema=DATABASE() AND k.table_name='slack_delivery_attempt'
+                 AND k.column_name='outgoing_message_id' AND k.referenced_table_schema=DATABASE()
+                 AND k.referenced_table_name='slack_outgoing_message' AND k.referenced_column_name='id'
+                 AND r.delete_rule='CASCADE' AND r.update_rule IN ('RESTRICT','NO ACTION')) <> 1 THEN
+            SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Incompatible delivery attempt foreign key';
+        END IF;
+        CALL set_schema_version(4);
+    END IF;
+END $$
+CALL schema_upgrade_4() $$
+DROP PROCEDURE schema_upgrade_4 $$
 DELIMITER ;

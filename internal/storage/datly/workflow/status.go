@@ -14,7 +14,7 @@ import (
 type statusProjection struct {
 	gateway.GatewayJobProgress
 	jobState, outcome, previousPhase, reason string
-	uncertain, hasFiles                      bool
+	uncertain, hasFiles, shortened           bool
 	refreshAt                                time.Time
 	sentRevision                             int64
 	pending, delivered, bad                  int
@@ -43,7 +43,7 @@ func (p statusProjection) phase(now time.Time) (string, bool) {
 		if gateway.AttachmentNotice(p.reason) != "" && p.outcome == "not_submitted" {
 			return "attachment_failed", true
 		}
-		if p.bad > 0 {
+		if p.bad > 0 || p.pending > 0 && p.DeliveryBlocked {
 			return "delivery_uncertain", true
 		}
 		if localBackendFailure(p.reason) {
@@ -56,6 +56,9 @@ func (p statusProjection) phase(now time.Time) (string, bool) {
 			return p.outcome, true
 		}
 		if p.delivered > 0 && p.outcome == "completed" {
+			if p.shortened {
+				return "completed_shortened", true
+			}
 			return "completed", true
 		}
 		return "delivered", true
@@ -188,7 +191,8 @@ func projectMessageStatus(j *graphread.GatewayJob, now time.Time) statusProjecti
 			ThreadKey: gateway.ThreadKey{WorkspaceID: j.SlackWorkspaceId, ChannelID: j.SlackChannelId, RootTS: j.SlackThreadRootMessageId},
 			MessageTS: j.SlackPromptMessageId, Mode: gateway.StatusMode(s.SlackProgressMode), Target: gateway.StatusTargetMessage, Submitted: j.BackendSubmissionStartedAt != nil,
 			Surface: gateway.MessageSurface(j.SlackConversationType), SlackTS: s.SlackProgressMessageId,
-			Revision: int64(s.SlackProgressRevision), CreatedAt: j.CreatedAt, ObservedState: s.BackendObservedState,
+			DeliveryBlocked: j.DeliveryBlocked != 0,
+			Revision:        int64(s.SlackProgressRevision), CreatedAt: j.CreatedAt, ObservedState: s.BackendObservedState,
 		},
 		jobState: j.GatewayExecutionState, outcome: s.GatewayExecutionOutcome, previousPhase: s.SlackProgressPhase, reason: j.GatewayExecutionReason,
 		uncertain: s.BackendObservationUncertainSince != nil, refreshAt: deref(s.SlackProgressRefreshAt), sentRevision: int64(s.SlackProgressSentRevision),
@@ -201,7 +205,7 @@ func projectMessageStatus(j *graphread.GatewayJob, now time.Time) statusProjecti
 		p.ObservedAt = *s.BackendObservedAt
 	}
 	for _, d := range j.SlackOutgoingMessages {
-		if d.SlackMessageKind == gateway.DeliveryAuthenticationNotice {
+		if d.SlackMessageKind == gateway.DeliveryAuthenticationNotice || d.SlackMessageKind == gateway.DeliveryFailureNotice {
 			continue
 		}
 		switch d.SlackDeliveryState {
@@ -209,7 +213,8 @@ func projectMessageStatus(j *graphread.GatewayJob, now time.Time) statusProjecti
 			p.pending++
 		case "delivered":
 			p.delivered++
-		case "failed", "delivery_unknown":
+			p.shortened = p.shortened || d.SlackMessageKind == gateway.DeliveryResponseTruncated
+		case "failed", "delivery_unknown", "abandoned":
 			p.bad++
 		}
 	}
@@ -381,6 +386,8 @@ func (e *execution) finishStatus(ctx context.Context, in *Input, out *Output) er
 	}
 	if !r.NextRefreshAt.IsZero() {
 		status.SetSlackProgressRefreshAt(timePointer(r.NextRefreshAt))
+	} else if s.FinalDeliveryStatus() {
+		status.SetSlackProgressRefreshAt(nil)
 	}
 	status.SetSlackProgressNextAttemptAt(timePointer(r.RetryAt))
 	status.SetSlackProgressRateLimitedUntil(timePointer(r.RateLimitedUntil))
@@ -390,7 +397,7 @@ func (e *execution) finishStatus(ctx context.Context, in *Input, out *Output) er
 	if backendStatusKind(s.Phase) && !p.Terminal && p.jobState != "completed" && p.Phase != "delivering" && j.SlackProgressPhase == s.Phase {
 		p.Phase = s.Phase
 	}
-	if p.Phase != s.Phase && (r.SlackTS != "" || r.State == "ready") {
+	if p.Phase != s.Phase && (r.SlackTS != "" || r.State == "ready" || s.FinalDeliveryStatus()) {
 		status.SetSlackProgressPhase(p.Phase)
 		status.SetSlackProgressRevision(j.SlackProgressRevision + 1)
 		status.SetSlackProgressState("ready")

@@ -85,8 +85,8 @@ func authenticationUpgradeCurrent(t *testing.T, db *sql.DB) {
 	t.Helper()
 	var version, tables int
 	storetest.Must(t, db.QueryRowContext(t.Context(), "SELECT get_schema_version()").Scan(&version))
-	storetest.Must(t, db.QueryRowContext(t.Context(), "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=DATABASE() AND table_name IN ('integration','conversation_binding','gateway_job','gateway_job_attachment','slack_outgoing_message','slack_delivery_resolution','slack_agent_session_publication','backend_user_session','backend_login_attempt')").Scan(&tables))
-	if version != 3 || tables != 9 {
+	storetest.Must(t, db.QueryRowContext(t.Context(), "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=DATABASE() AND table_name IN ('integration','conversation_binding','gateway_job','gateway_job_attachment','slack_outgoing_message','slack_delivery_resolution','slack_delivery_attempt','slack_agent_session_publication','backend_user_session','backend_login_attempt')").Scan(&tables))
+	if version != 4 || tables != 10 {
 		t.Fatalf("incomplete baseline: version=%d tables=%d", version, tables)
 	}
 	var defaultMode, nullable string
@@ -163,7 +163,7 @@ func TestSchemaBaselineRetriesCompatibleIntegrationPrefix(t *testing.T) {
 	authenticationUpgradeExec(t, db,
 		"DROP TABLE gateway_job_attachment",
 		"DROP TABLE backend_login_attempt", "DROP TABLE backend_user_session",
-		"DROP TABLE slack_agent_session_publication", "DROP TABLE slack_delivery_resolution",
+		"DROP TABLE slack_agent_session_publication", "DROP TABLE slack_delivery_attempt", "DROP TABLE slack_delivery_resolution",
 		"DROP TABLE slack_outgoing_message", "DROP TABLE gateway_job", "DROP TABLE conversation_binding",
 		"DELETE FROM schema_version")
 	before := authenticationUpgradeDigest(t, db, "SELECT * FROM integration ORDER BY id")

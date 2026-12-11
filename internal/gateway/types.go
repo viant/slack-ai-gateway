@@ -166,6 +166,9 @@ type SlackOutgoingMessage struct {
 	State    string
 	SlackTS  string
 	Attempts int
+	// FinalizeOnly consumes no new attempt and must never submit a Slack POST.
+	// It closes legacy failures or publications whose durable budget is exhausted.
+	FinalizeOnly bool
 }
 
 // DeliveryContext is reconstructed from the original durable job and binding,
@@ -186,6 +189,8 @@ const (
 	DeliveryResponse             = "response"
 	DeliveryIntegrationNotice    = "integration_notice"
 	DeliveryAuthenticationNotice = "authentication_notice"
+	DeliveryResponseTruncated    = "response_truncated"
+	DeliveryFailureNotice        = "delivery_failure_notice"
 )
 
 func IntegrationTermination(reason string) bool {
@@ -363,6 +368,9 @@ type Store interface {
 	RejectUnsubmittedQuery(context.Context, QueryNotSentProof, string) error
 	ClaimDelivery(context.Context) (*SlackOutgoingMessage, error)
 	GetDeliveryContext(context.Context, SlackOutgoingMessage) (*DeliveryContext, error)
+	// FinishDelivery fences the receipt by its immutable claim and atomically
+	// records history, retry/finalization, and any replacement or final notice.
+	FinishDelivery(context.Context, SlackOutgoingMessage, DeliveryResult) error
 	Delivered(context.Context, int64, string) error
 	DeliveryUnknown(context.Context, int64) error
 	RetryDelivery(context.Context, int64, time.Time) error

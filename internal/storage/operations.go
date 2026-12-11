@@ -43,7 +43,31 @@ type Status struct {
 	GatewayJobs                   []GatewayJobMetadata                   `json:"gateway_jobs"`
 	ConversationBindings          []ConversationBindingMetadata          `json:"conversation_bindings"`
 	SlackOutgoingMessages         []SlackOutgoingMessageMetadata         `json:"slack_outgoing_messages"`
+	SlackDeliveryAttempts         []SlackDeliveryAttemptMetadata         `json:"slack_delivery_attempts"`
 	SlackAgentSessionPublications []SlackAgentSessionPublicationMetadata `json:"slack_agent_session_publications"`
+}
+
+// SlackDeliveryAttemptMetadata contains safe observed publication diagnostics.
+// Optional values preserve SQL NULL rather than inventing a status or duration.
+type SlackDeliveryAttemptMetadata struct {
+	ID                int64   `json:"id"`
+	OutgoingMessageID int64   `json:"outgoing_message_id"`
+	JobID             int64   `json:"job_id"`
+	IntegrationID     int64   `json:"integration_id"`
+	IntegrationName   string  `json:"integration_name"`
+	WorkspaceID       string  `json:"slack_workspace_id"`
+	ChannelID         string  `json:"slack_channel_id"`
+	ThreadTS          string  `json:"slack_thread_root_message_id"`
+	AttemptNumber     int     `json:"attempt_number"`
+	StartedAt         int64   `json:"started_at_ms"`
+	FinishedAt        *int64  `json:"finished_at_ms"`
+	Outcome           string  `json:"outcome"`
+	ErrorCode         string  `json:"error_code"`
+	ErrorCategory     string  `json:"error_category"`
+	HTTPStatus        *int    `json:"http_status"`
+	DurationMS        *int64  `json:"duration_ms"`
+	Details           *string `json:"details"`
+	SlackTS           string  `json:"slack_message_id"`
 }
 
 type IntegrationMetadata struct {

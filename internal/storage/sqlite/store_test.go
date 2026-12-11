@@ -106,12 +106,12 @@ func TestMigrations(t *testing.T) {
 		storetest.Must(t, fixtureDB(t, s).QueryRow("SELECT COUNT(*) FROM schema_migrations").Scan(&n))
 		list, err := migrationList()
 		storetest.Must(t, err)
-		if len(list) != 1 || list[0].version != 1 || n != len(list) {
+		if len(list) != 2 || list[0].version != 1 || list[1].version != 2 || n != len(list) {
 			t.Fatalf("expected each migration once: got %d, want %d", n, len(list))
 		}
 		storetest.Must(t, fixtureDB(t, s).QueryRow("SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'").Scan(&n))
-		if n != 10 {
-			t.Fatalf("expected 10 tables including attachments, authentication and migration metadata, got %d", n)
+		if n != 11 {
+			t.Fatalf("expected 11 tables including delivery history, attachments, authentication and migration metadata, got %d", n)
 		}
 		info, err := os.Stat(path)
 		storetest.Must(t, err)

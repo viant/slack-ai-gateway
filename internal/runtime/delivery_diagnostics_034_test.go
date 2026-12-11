@@ -17,15 +17,15 @@ import (
 
 func TestDelivery034DiagnosticsReachRuntimeWithoutChangingDeliveryPolicy(t *testing.T) {
 	for _, tc := range []struct {
-		name, category, code, state string
-		status                      int
-		err                         error
+		name, category, code, state, outcome string
+		status                               int
+		err                                  error
 	}{
-		{"http", "http_error", "", "delivery_unknown", 503, &gateway.SendError{Kind: gateway.SendUnknown, Category: "http_error", HTTPStatus: 503}},
-		{"slack", "slack_api_error", "internal_error", "delivery_unknown", 0, &gateway.SendError{Kind: gateway.SendUnknown, Category: "slack_api_error", Code: "internal_error"}},
-		{"rejected", "slack_api_error", "invalid_blocks", "failed", 0, &gateway.SendError{Kind: gateway.SendRejected, Category: "slack_api_error", Code: "invalid_blocks"}},
-		{"timeout", "timeout", "", "delivery_unknown", 0, &gateway.SendError{Kind: gateway.SendUnknown, Category: "timeout"}},
-		{"unclassified", "unknown", "", "delivery_unknown", 0, errors.New("private-raw-error-marker")},
+		{"http", "http_error", "", "pending", "unknown", 503, &gateway.SendError{Kind: gateway.SendUnknown, Category: "http_error", HTTPStatus: 503}},
+		{"slack", "slack_api_error", "internal_error", "pending", "unknown", 0, &gateway.SendError{Kind: gateway.SendUnknown, Category: "slack_api_error", Code: "internal_error"}},
+		{"rejected", "slack_api_error", "invalid_blocks", "abandoned", "rejected", 0, &gateway.SendError{Kind: gateway.SendRejected, Category: "slack_api_error", Code: "invalid_blocks"}},
+		{"timeout", "timeout", "", "pending", "unknown", 0, &gateway.SendError{Kind: gateway.SendUnknown, Category: "timeout"}},
+		{"unclassified", "unknown", "", "pending", "unknown", 0, errors.New("private-raw-error-marker")},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			r, store, backend := setup(t)
@@ -65,12 +65,59 @@ func TestDelivery034DiagnosticsReachRuntimeWithoutChangingDeliveryPolicy(t *test
 			}
 			status, err := store.Status(context.Background(), 10)
 			storetest.Must(t, err)
-			if len(status.SlackOutgoingMessages) != 1 {
-				t.Fatal("diagnostics changed the outbox")
+			responseIndex, notices := -1, 0
+			for i, part := range status.SlackOutgoingMessages {
+				if part.JobID != job.ID {
+					t.Fatal("diagnostics included an unrelated delivery")
+				}
+				switch part.Kind {
+				case gateway.DeliveryResponse:
+					if responseIndex >= 0 {
+						t.Fatal("diagnostics duplicated the original response")
+					}
+					responseIndex = i
+				case gateway.DeliveryFailureNotice:
+					notices++
+					if part.State != "pending" || part.Attempts != 0 {
+						t.Fatal("runtime did not preserve the unstarted failure notice")
+					}
+				default:
+					t.Fatalf("unexpected outgoing kind %q", part.Kind)
+				}
 			}
-			delivery := status.SlackOutgoingMessages[0]
+			wantNotices := 0
+			if tc.state == "abandoned" {
+				wantNotices = 1
+			}
+			if responseIndex < 0 || notices != wantNotices || len(status.SlackOutgoingMessages) != 1+wantNotices {
+				t.Fatal("diagnostics lost the response or queued an unexpected notice")
+			}
+			delivery := status.SlackOutgoingMessages[responseIndex]
 			if delivery.State != tc.state || delivery.Attempts != 1 {
 				t.Fatalf("delivery state=%s attempts=%d", delivery.State, delivery.Attempts)
+			}
+			if len(status.SlackDeliveryAttempts) != 1 {
+				t.Fatal("publication history did not retain the single observed attempt")
+			}
+			attempt := status.SlackDeliveryAttempts[0]
+			if attempt.OutgoingMessageID != delivery.ID || attempt.JobID != job.ID || attempt.AttemptNumber != 1 ||
+				attempt.Outcome != tc.outcome || attempt.ErrorCode != tc.code || attempt.ErrorCategory != tc.category ||
+				attempt.FinishedAt == nil || attempt.DurationMS == nil || *attempt.DurationMS < 1 || attempt.SlackTS != "" {
+				t.Fatalf("unexpected publication history: %+v", attempt)
+			}
+			if tc.status == 0 {
+				if attempt.HTTPStatus != nil {
+					t.Fatal("history invented an HTTP status")
+				}
+			} else if attempt.HTTPStatus == nil || *attempt.HTTPStatus != tc.status {
+				t.Fatal("history lost the known HTTP status")
+			}
+			if tc.state == "pending" {
+				if delivery.NextAttemptAt != *attempt.FinishedAt+gateway.DeliveryRetryDelay(1).Milliseconds() {
+					t.Fatal("uncertain publication lost its per-part backoff")
+				}
+			} else if delivery.NextAttemptAt != 0 {
+				t.Fatal("permanently rejected response retained a retry deadline")
 			}
 			var records []map[string]any
 			for _, line := range bytes.Split(bytes.TrimSpace(logs.Bytes()), []byte("\n")) {
@@ -107,8 +154,10 @@ func TestDelivery034DiagnosticsReachRuntimeWithoutChangingDeliveryPolicy(t *test
 			if strings.Contains(logs.String(), "private-") {
 				t.Fatal("diagnostics exposed a question, answer or raw error")
 			}
-			if next, err := fixtureThread(store, "one").ClaimDelivery(context.Background()); err != nil || next != nil {
-				t.Fatalf("terminal delivery was automatically retried: delivery=%+v error=%v", next, err)
+			metadata, err := json.Marshal(status)
+			storetest.Must(t, err)
+			if bytes.Contains(metadata, []byte("private-")) {
+				t.Fatal("durable history exposed a question, answer or raw error")
 			}
 		})
 	}

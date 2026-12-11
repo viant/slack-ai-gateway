@@ -111,7 +111,11 @@ func TestPortableCooldownMaximum(t *testing.T) {
 				want                      int64
 			}{
 				{"zero", 0, 0, 0, 0},
-				{"delivery", 300, 200, 100, 300},
+				// A row's retry deadline is local to that publication. Actual
+				// delivery 429s persist their shared deadline in the existing
+				// job progress field, alongside message-status cooldowns.
+				{"delivery_retry_only", 300, 0, 0, 0},
+				{"delivery_retry_later_than_shared_cooldown", 300, 200, 100, 200},
 				{"message_status", 100, 300, 200, 300},
 				{"session", 100, 200, 300, 300},
 				{"negative", -3, -1, -2, -1},

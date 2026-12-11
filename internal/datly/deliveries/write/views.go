@@ -21,6 +21,7 @@ type SlackOutgoingMessage struct {
 	UpdatedAt                  time.Time                  `sqlx:"updated_at,required=true"`
 	SlackMessageFormat         string                     `sqlx:"slack_message_format,required=true"`
 	SlackDeliveryResolutions   []*SlackDeliveryResolution `on:"Id:slack_outgoing_messages.id=OutgoingMessageId:slack_delivery_resolutions.outgoing_message_id" view:"slack_delivery_resolutions,type=SlackDeliveryResolution,table=slack_delivery_resolution"`
+	DeliveryAttempts           []*SlackDeliveryAttempt    `on:"Id:slack_outgoing_messages.id=OutgoingMessageId:delivery_attempts.outgoing_message_id" view:"delivery_attempts,type=SlackDeliveryAttempt,table=slack_delivery_attempt"`
 	Has                        *SlackOutgoingMessageHas   `diff:"-" format:"-" json:"-" setMarker:"true" sqlx:"-" typeName:"SlackOutgoingMessageHas"`
 }
 
@@ -38,6 +39,7 @@ type SlackOutgoingMessageHas struct {
 	UpdatedAt                  bool
 	SlackMessageFormat         bool
 	SlackDeliveryResolutions   bool
+	DeliveryAttempts           bool
 }
 
 // SlackDeliveryResolution is generated canonical view metadata for writer.
@@ -58,6 +60,38 @@ type SlackDeliveryResolutionHas struct {
 	SlackMessageId                bool
 	DuplicateDeliveryRiskAccepted bool
 	CreatedAt                     bool
+}
+
+// SlackDeliveryAttempt is generated canonical view metadata for writer.
+type SlackDeliveryAttempt struct {
+	Id                int                      `sqlx:"id,required=true,primaryKey=true,autoincrement=true"`
+	OutgoingMessageId int                      `sqlx:"outgoing_message_id,refTable=slack_outgoing_message,refColumn=id,required=true"`
+	AttemptNumber     int                      `sqlx:"attempt_number,required=true"`
+	StartedAt         time.Time                `sqlx:"started_at,required=true"`
+	FinishedAt        *time.Time               `json:",omitempty" sqlx:"finished_at"`
+	Outcome           string                   `sqlx:"outcome,required=true"`
+	ErrorCode         string                   `sqlx:"error_code,required=true"`
+	ErrorCategory     string                   `sqlx:"error_category,required=true"`
+	HttpStatus        *int                     `json:",omitempty" sqlx:"http_status"`
+	DurationMs        *int64                   `json:",omitempty" sqlx:"duration_ms"`
+	Details           *string                  `json:",omitempty" sqlx:"details"`
+	SlackMessageId    string                   `sqlx:"slack_message_id,required=true"`
+	Has               *SlackDeliveryAttemptHas `diff:"-" format:"-" json:"-" setMarker:"true" sqlx:"-" typeName:"SlackDeliveryAttemptHas"`
+}
+
+type SlackDeliveryAttemptHas struct {
+	Id                bool
+	OutgoingMessageId bool
+	AttemptNumber     bool
+	StartedAt         bool
+	FinishedAt        bool
+	Outcome           bool
+	ErrorCode         bool
+	ErrorCategory     bool
+	HttpStatus        bool
+	DurationMs        bool
+	Details           bool
+	SlackMessageId    bool
 }
 
 // CurrentWriterView is generated canonical view metadata for writer.
@@ -84,6 +118,22 @@ type CurrentSlackDeliveryResolutionsView struct {
 	SlackMessageId                string    `json:"slackMessageId" sqlx:"slack_message_id,required=true"`
 	DuplicateDeliveryRiskAccepted int       `json:"duplicateDeliveryRiskAccepted" sqlx:"duplicate_delivery_risk_accepted,required=true"`
 	CreatedAt                     time.Time `json:"createdAt" sqlx:"created_at,required=true"`
+}
+
+// CurrentDeliveryAttemptsView is generated canonical view metadata for writer.
+type CurrentDeliveryAttemptsView struct {
+	Id                int        `json:"id" sqlx:"id,required=true,primaryKey=true,autoincrement=true"`
+	OutgoingMessageId int        `json:"outgoingMessageId" sqlx:"outgoing_message_id,refTable=slack_outgoing_message,refColumn=id,required=true"`
+	AttemptNumber     int        `json:"attemptNumber" sqlx:"attempt_number,required=true"`
+	StartedAt         time.Time  `json:"startedAt" sqlx:"started_at,required=true"`
+	FinishedAt        *time.Time `json:"finishedAt,omitempty" sqlx:"finished_at"`
+	Outcome           string     `json:"outcome" sqlx:"outcome,required=true"`
+	ErrorCode         string     `json:"errorCode" sqlx:"error_code,required=true"`
+	ErrorCategory     string     `json:"errorCategory" sqlx:"error_category,required=true"`
+	HttpStatus        *int       `json:"httpStatus,omitempty" sqlx:"http_status"`
+	DurationMs        *int64     `json:"durationMs,omitempty" sqlx:"duration_ms"`
+	Details           *string    `json:"details,omitempty" sqlx:"details"`
+	SlackMessageId    string     `json:"slackMessageId" sqlx:"slack_message_id,required=true"`
 }
 
 type WriterKeysRow struct {

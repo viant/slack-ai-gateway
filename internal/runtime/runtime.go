@@ -333,10 +333,13 @@ func (r *Runtime) runPrepared(ctx context.Context, scheduler *workScheduler) err
 			OnThreadClosed: func(jobID int64, requestID, reason string) {
 				log.Warn("thread_closed", "job_id", jobID, "gateway_request_id", requestID, "reason", reason)
 			}}
-		delivery := gateway.DeliveryWorker{Store: r.Store, Sender: r.Sender, Policy: deliveryPolicy, OnDelivered: func(d gateway.SlackOutgoingMessage) {
+		delivery := gateway.DeliveryWorker{Store: r.Store, Sender: r.Sender, Policy: deliveryPolicy, DisplayName: r.DisplayName, OnDelivered: func(d gateway.SlackOutgoingMessage) {
 			r.delivered.Add(1)
 			log.Info("reply_delivered", "delivery_id", d.ID, "job_id", d.JobID, "kind", d.Kind, "workspace_id", d.WorkspaceID, "channel_id", d.ChannelID, "slack_thread_root_message_id", d.RootTS, "slack_message_id", d.SlackTS)
 		}}
+		if provider, ok := r.Clients.(gateway.ConversationURLProvider); ok {
+			delivery.ConversationURL = provider.ConversationURL
+		}
 		statuses := &gateway.StatusWorker{Store: r.Store, Sender: statusSender, Policy: deliveryPolicy, Backend: r.Backend, RefreshInterval: r.StatusRefreshInterval, DisplayName: r.DisplayName,
 			OnStatus: func(s gateway.GatewayJobProgress, result gateway.StatusResult, now time.Time) {
 				attrs := []any{"job_id", s.JobID, "job_integration_id", s.IntegrationID, "workspace_id", s.WorkspaceID, "channel_id", s.ChannelID, "mode", s.Mode, "target", s.Target, "slack_thread_root_message_id", s.RootTS, "phase", s.Phase, "acknowledged", result.Acknowledged || result.SlackTS != "", "agent_status", result.AgentStatus, "session_status", result.SessionStatus, "warning", result.Warning, "revision", s.Revision, "state", result.State, "reason", result.Reason}

@@ -181,7 +181,7 @@ func (x *execution) retentionContext(ctx context.Context, c gateway.RetentionCan
 		return gateway.ErrConflict
 	}
 	for _, phase := range []struct{ mode, table string }{
-		{"resolutions", "slack_delivery_resolution"}, {"outgoing", "slack_outgoing_message"}, {"attempts", "backend_login_attempt"}, {"attachments", "gateway_job_attachment"}, {"publications", "slack_agent_session_publication"}, {"jobs", "gateway_job"}, {"other_bindings", "conversation_binding"},
+		{"delivery_attempts", "slack_delivery_attempt"}, {"resolutions", "slack_delivery_resolution"}, {"outgoing", "slack_outgoing_message"}, {"attempts", "backend_login_attempt"}, {"attachments", "gateway_job_attachment"}, {"publications", "slack_agent_session_publication"}, {"jobs", "gateway_job"}, {"other_bindings", "conversation_binding"},
 	} {
 		q := retentionInput(phase.mode, c)
 		q.SetLimit(limit)
@@ -283,7 +283,7 @@ func (x *execution) retentionTechnical(ctx context.Context, c gateway.RetentionC
 		return nil
 	}
 	for _, phase := range []struct{ mode, table string }{
-		{"resolutions", "slack_delivery_resolution"}, {"outgoing", "slack_outgoing_message"}, {"attempts", "backend_login_attempt"}, {"attachments", "gateway_job_attachment"}, {"technical_publications", "slack_agent_session_publication"}, {"jobs", "gateway_job"},
+		{"delivery_attempts", "slack_delivery_attempt"}, {"resolutions", "slack_delivery_resolution"}, {"outgoing", "slack_outgoing_message"}, {"attempts", "backend_login_attempt"}, {"attachments", "gateway_job_attachment"}, {"technical_publications", "slack_agent_session_publication"}, {"jobs", "gateway_job"},
 	} {
 		q = retentionInput(phase.mode, c)
 		q.SetJobID(c.JobID)

@@ -271,7 +271,7 @@ func retentionNativePhysicalRowBudget(t *testing.T, driver string) {
 	c.Kind = gateway.RetentionResume
 	total := func() int {
 		sum := 0
-		for _, table := range []string{"gateway_job", "gateway_job_attachment", "slack_outgoing_message", "slack_delivery_resolution", "backend_login_attempt", "slack_agent_session_publication", "conversation_binding"} {
+		for _, table := range []string{"gateway_job", "gateway_job_attachment", "slack_outgoing_message", "slack_delivery_resolution", "slack_delivery_attempt", "backend_login_attempt", "slack_agent_session_publication", "conversation_binding"} {
 			var n int
 			storetest.Must(t, f.db.QueryRow("SELECT COUNT(*) FROM "+table).Scan(&n))
 			sum += n

@@ -45,3 +45,14 @@ func (input *Input) SetCurrentSlackDeliveryResolutions(value []*CurrentSlackDeli
 	}
 	input.Has.CurrentSlackDeliveryResolutions = true
 }
+
+func (input *Input) SetCurrentDeliveryAttempts(value []*CurrentDeliveryAttemptsView) {
+	if input == nil {
+		return
+	}
+	input.CurrentDeliveryAttempts = value
+	if input.Has == nil {
+		input.Has = &InputHas{}
+	}
+	input.Has.CurrentDeliveryAttempts = true
+}

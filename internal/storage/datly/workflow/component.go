@@ -136,7 +136,7 @@ func (x *execution) execute(ctx context.Context, in *Input, out *Output) error {
 		return x.jobs(ctx, in, out)
 	case "get_binding", "begin_create", "set_conversation":
 		return x.bindings(ctx, in, out)
-	case "claim_delivery", "delivery_context", "delivered", "delivery_unknown", "retry_delivery", "fail_delivery", "resolve_delivery":
+	case "claim_delivery", "delivery_context", "finish_delivery", "delivered", "delivery_unknown", "retry_delivery", "fail_delivery", "resolve_delivery":
 		return x.deliveries(ctx, in, out)
 	case "claim_status":
 		return x.claimStatus(ctx, in, out)

@@ -1,6 +1,6 @@
 # Storage schema
 
-The gateway has nine business tables shared by SQLite and MySQL. One request
+The gateway has ten business tables shared by SQLite and MySQL. One request
 represents one accepted Slack prompt, including local execution, backend
 observation and Slack progress. One binding maps an integration's Slack thread to
 its backend conversation. Neither a request nor a progress publication replaces
@@ -9,14 +9,16 @@ that conversation mapping.
 The authoritative definitions are the ordered migrations in `migrations/sqlite/`
 and the versioned MySQL script in `script/mysql/schema_versioned.ddl`. Generated
 Datly readers/writers use the same physical names on both engines. Version
-metadata is separate from these nine tables. SQLite starts with one complete
-version-1 baseline in `001_initial.sql`; unused earlier development histories
-are not migrated. Use a new SQLite file for that baseline. The current MySQL
-version is 3: an empty database receives the version-1 baseline followed by
-the additive `1 -> 2` retention and `2 -> 3` attachment-table transitions.
-Upgrading a canonical version-2 MySQL database adds only the attachment table,
-without backfilling files or changing existing business rows.
-Reapplication at version 3 skips completed business-table DDL;
+metadata is separate from these ten tables. SQLite uses the immutable
+`001_initial.sql` baseline followed by `002_delivery_attempt.sql`. Explicit
+offline migration upgrades an existing version-1 database transactionally,
+preserving outbox/resolution rows and both affected `sqlite_sequence` high-water
+values; it does not reset the database. The current MySQL version is 4: an empty
+database receives the version-1 baseline followed by exact `1 -> 2` retention,
+`2 -> 3` attachment and `3 -> 4` delivery-history transitions. The final transition
+adds only the attempt table, accepts a matching table prepared through Skeema,
+and records version 4 after validating its definition.
+Reapplication at version 4 skips completed business-table DDL;
 it does not repair arbitrary schema drift. Compatible unversioned gateway tables
 are retained when completing the baseline through native `CREATE TABLE IF NOT EXISTS`.
 Recognizably incompatible unversioned definitions are rejected. Unknown newer
@@ -24,10 +26,11 @@ MySQL versions are left unchanged; SQLite rejects an unknown migration history.
 Each future MySQL change adds one exact-version transition and records the next
 version only after its changes succeed. Provision the schema through explicit
 [SQLite initialization](operations.md#initialize-a-database-offline) or
-[MySQL upgrade](mysql.md#upgrade-an-existing-database-for-retention) before running
+[MySQL upgrade](mysql.md#prepare-an-existing-database-for-delivery-recovery) before running
 this version against an existing database; startup does not upgrade it. The
-attachment preparation step can precede application deployment on MySQL; see
-[its rollout boundary](mysql.md#prepare-an-existing-database-for-attachments).
+empty delivery-history table can precede application deployment on MySQL; the
+current versioned DDL must then adopt it and advance to version 4 before the new
+runtime starts. See [the rollout boundary](mysql.md#prepare-an-existing-database-for-delivery-recovery).
 
 ## Relationships
 
@@ -39,6 +42,7 @@ erDiagram
     gateway_job ||--o{ gateway_job_attachment : job_id
     gateway_job ||--o{ slack_outgoing_message : job_id
     slack_outgoing_message ||--o{ slack_delivery_resolution : outgoing_message_id
+    slack_outgoing_message ||--o{ slack_delivery_attempt : outgoing_message_id
     integration ||--o{ slack_agent_session_publication : initial_integration_id
     gateway_job ||--o{ slack_agent_session_publication : latest_status_job_id
     gateway_job ||--o{ slack_agent_session_publication : status_source_job_id
@@ -47,13 +51,13 @@ erDiagram
     gateway_job ||--o{ backend_login_attempt : job_id
 ```
 
-All twelve foreign keys refer to a single numeric parent ID. A request may not yet
+All thirteen foreign keys refer to a single numeric parent ID. A request may not yet
 have a binding, and can also finish locally without creating one. Slack addresses
 on requests remain available before binding creation and during local rejection.
 The workflow checks assignment, thread and author agreement across records;
-foreign keys establish parent existence. Three owned leaf relationships use
-`ON DELETE CASCADE`: `gateway_job` → `slack_outgoing_message` →
-`slack_delivery_resolution`, and `gateway_job` → `gateway_job_attachment`.
+foreign keys establish parent existence. Four owned leaf relationships use
+`ON DELETE CASCADE`: jobs own outgoing messages and attachments; outgoing messages
+own resolution audit and delivery-attempt history.
 Other foreign keys remain restrictive; deleting a
 binding, integration or user session does not implicitly remove its graph.
 
@@ -86,12 +90,12 @@ submission; it is not a receipt from the backend and does not authorize a retry.
 
 Physical table names are singular. Their Go entities use the same roles:
 `Integration`, `ConversationBinding`, `GatewayJob`, `SlackOutgoingMessage`,
-`SlackDeliveryResolution`, `SlackAgentSessionPublication`, `BackendUserSession`
-and `BackendLoginAttempt`. Operator execution metadata
+`SlackDeliveryResolution`, `SlackDeliveryAttempt`, `SlackAgentSessionPublication`,
+`BackendUserSession` and `BackendLoginAttempt`. Operator execution metadata
 uses the corresponding `...Metadata` types. JSON collections stay plural:
-`integrations`, `gateway_jobs`, `conversation_bindings`, `slack_outgoing_messages`
-and `slack_agent_session_publications`. State-count keys use the physical table
-name, such as `gateway_job.gateway_execution_state`.
+`integrations`, `gateway_jobs`, `conversation_bindings`, `slack_outgoing_messages`,
+`slack_delivery_attempts` and `slack_agent_session_publications`. State-count keys
+use the physical table name, such as `gateway_job.gateway_execution_state`.
 
 MySQL stores bounded external IDs, Slack message/thread IDs and
 `gateway_request_id` in `VARCHAR(255)`. Fixed state, mode, outcome, kind,
@@ -229,10 +233,43 @@ submission date, observation date or first-publication date is SQL `NULL`.
 
 Answer-part `slack_message_index` values start at zero within a request;
 `authentication_notice` uses negative indices. `(job_id, slack_message_index)` is
-unique. Message kinds distinguish answer parts, authentication notices and
-integration-closure notices. Authentication notices do not count as answer parts
-or block final-answer delivery. A Slack message ID confirms a known send or an
+unique. Message kinds distinguish answer parts, length-repaired
+`response_truncated` parts, authentication notices, integration-closure notices
+and bounded `delivery_failure_notice` messages. Authentication and failure
+notices do not count as answer parts or block subsequent final-answer delivery.
+A Slack message ID confirms a known send or an
 operator's explicit delivered assertion; it is separate from the prompt ID.
+
+Each part permits three total claims, including failures before HTTP. Ordinary
+retry dates are local to that row; actual Slack 429 responses retain a shared bot
+cooldown. Permanent rejection or exhaustion marks the part `abandoned` and skips
+remaining unsent parts of that answer. These terminal states release later
+answers. Legacy `failed` records are finalized locally without another send.
+See [automatic delivery](operations.md#automatic-delivery-and-attempt-history).
+
+### `slack_delivery_attempt`
+
+One child records one claimed outbox publication attempt. Unique
+`(outgoing_message_id, attempt_number)` preserves durable numbering; history is
+not fabricated for claims made by older versions. A claim can fail before the
+Slack POST, so `started` does not mean that Slack received a request.
+
+| Group | Columns |
+|---|---|
+| Identity and parent | `id`, `outgoing_message_id`, `attempt_number` |
+| Observed dates | `started_at`, `finished_at` |
+| Result | `outcome`, `error_code`, `error_category`, `http_status`, `duration_ms`, `details`, `slack_message_id` |
+
+Outcomes are `started`, `delivered`, `rejected`, `unknown` and `not_sent`.
+Successes have history too. Claim creation and parent counter advancement commit
+together; the receipt and parent delivery transition also commit together.
+An interrupted open attempt becomes `unknown` during recovery. Missing finish,
+HTTP and duration observations remain SQL `NULL` and JSON `null`; an observed
+zero duration is valid. Code, category and optional details are controlled safe
+diagnostics, never raw errors, bodies, headers, tokens or message content.
+The existing operator `--limit` independently bounds history to 100 rows by
+default and 1000 maximum. The table covers outbox publications, not progress
+edits or native session calls.
 
 ### `slack_delivery_resolution`
 
@@ -304,7 +341,8 @@ Retention lifecycle timestamps are monotonic; resuming a started purge does not
 restart its age clock or make a retired physical thread active again.
 
 Operator JSON dates retain Unix-millisecond numbers with `_ms` suffixes; missing
-moments are represented as `0`. A measured acknowledgment latency is a duration:
+moments are represented as `0` except nullable delivery-history observations,
+which remain `null`. A measured acknowledgment latency is a duration:
 unknown is `null`, while a known measurement can validly be zero. See
 [operator diagnostics](operations.md).
 
@@ -357,8 +395,8 @@ older than `content_days`. Redaction preserves their activity and delivery times
 clearing an early batch does not restart the retention clock for the remaining parts.
 
 Rows, identifiers, deduplication, original author/access data, states, counters,
-resolution audit and binding remain. New questions in the old thread continue
-through the same backend conversation. Work with pending/sending messages,
+resolution audit, attempt history and binding remain. New questions in the old
+thread continue through the same backend conversation. Work with pending/sending messages,
 uncertain delivery or unresolved intervention must not be treated as redundant
 simply because its creation or execution-completion date is old.
 This cleanup uses `UPDATE`; delete cascades do not affect body redaction.
@@ -394,7 +432,7 @@ deletion then follows this dependency order:
 ```text
 backend_login_attempt / slack_agent_session_publication
                          ↓
-slack_delivery_resolution
+slack_delivery_resolution / slack_delivery_attempt
                          ↓
 slack_outgoing_message
                          ↓

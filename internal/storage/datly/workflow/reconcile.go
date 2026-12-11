@@ -25,7 +25,7 @@ func botKey(app, workspace string) string { return app + "\x00" + workspace }
 
 func finalProgressPhase(phase string) bool {
 	switch phase {
-	case "completed", "delivered", "failed", "canceled", "not_submitted", "attachment_failed", "authentication_completed", "needs_review", "delivery_uncertain", "conversation_closed", "integration_changed", "integration_removed":
+	case "completed", "completed_shortened", "delivered", "failed", "canceled", "not_submitted", "attachment_failed", "authentication_completed", "needs_review", "delivery_uncertain", "conversation_closed", "integration_changed", "integration_removed":
 		return true
 	}
 	return false
@@ -83,7 +83,7 @@ func (x *execution) closeInactive(ctx context.Context, previous, current []stora
 			unfinished := j.GatewayExecutionState != "completed" && j.GatewayExecutionState != "rejected"
 			responseUnfinished := false
 			for _, d := range j.SlackOutgoingMessages {
-				if d.SlackMessageKind == gateway.DeliveryResponse && d.SlackDeliveryState != "delivered" {
+				if gateway.ResponseDelivery(d.SlackMessageKind) && d.SlackDeliveryState != "delivered" && d.SlackDeliveryState != "abandoned" && d.SlackDeliveryState != "skipped" {
 					responseUnfinished = true
 				}
 			}
@@ -108,13 +108,17 @@ func (x *execution) closeInactive(ctx context.Context, previous, current []stora
 			}
 			parts := []*jw.SlackOutgoingMessage{}
 			for _, d := range j.SlackOutgoingMessages {
-				if d.SlackDeliveryState != "pending" {
+				if d.SlackDeliveryState != "pending" && d.SlackDeliveryState != "failed" && d.SlackDeliveryState != "delivery_unknown" {
 					continue
 				}
-				if d.SlackMessageKind == gateway.DeliveryResponse || d.SlackMessageKind == gateway.DeliveryAuthenticationNotice || !available {
+				// Only the terminal notice can use a replacement assignment's
+				// transport. Other stopped publications are terminal locally;
+				// leaving failed/pending would strand their content in retention.
+				if d.SlackMessageKind != gateway.DeliveryIntegrationNotice || !available {
 					p := &jw.SlackOutgoingMessage{}
 					p.SetId(d.Id)
-					p.SetSlackDeliveryState("failed")
+					p.SetSlackDeliveryState("abandoned")
+					p.SetSlackDeliveryNextAttemptAt(nil)
 					p.SetUpdatedAt(now)
 					parts = append(parts, p)
 				}
@@ -238,7 +242,7 @@ func (x *execution) closeInactive(ctx context.Context, previous, current []stora
 		}
 		state := "pending"
 		if !source.available {
-			state = "failed"
+			state = "abandoned"
 		}
 		r := jobUpdate(source.job)
 		notice := gateway.IntegrationNotice(source.reason)
@@ -278,10 +282,11 @@ func (x *execution) failCleanup(ctx context.Context, reason string) error {
 		changed := false
 		parts := []*jw.SlackOutgoingMessage{}
 		for _, d := range j.SlackOutgoingMessages {
-			if d.SlackMessageKind == gateway.DeliveryIntegrationNotice && d.SlackDeliveryState == "pending" {
+			if d.SlackMessageKind == gateway.DeliveryIntegrationNotice && (d.SlackDeliveryState == "pending" || d.SlackDeliveryState == "failed" || d.SlackDeliveryState == "delivery_unknown") {
 				p := &jw.SlackOutgoingMessage{}
 				p.SetId(d.Id)
-				p.SetSlackDeliveryState("failed")
+				p.SetSlackDeliveryState("abandoned")
+				p.SetSlackDeliveryNextAttemptAt(nil)
 				p.SetUpdatedAt(now)
 				parts = append(parts, p)
 			}

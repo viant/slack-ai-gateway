@@ -30,25 +30,25 @@ AND (owner_job.integration_id=$IntegrationID OR (m.slack_message_kind='integrati
 AND EXISTS (SELECT 1 FROM integration integration WHERE integration.id=owner_job.integration_id AND integration.name=$IntegrationName)
 #end
 #if($Mode == "claim")
- AND m.slack_delivery_state='pending' AND (m.slack_delivery_next_attempt_at IS NULL OR m.slack_delivery_next_attempt_at <= $Now)
+ AND m.slack_delivery_state IN ('pending','delivery_unknown','failed')
+ AND (m.slack_delivery_next_attempt_at IS NULL OR m.slack_delivery_next_attempt_at <= $Now
+  OR m.slack_delivery_state='failed' OR m.slack_delivery_attempts>=3)
  AND (m.slack_message_kind='integration_notice' OR EXISTS (SELECT 1 FROM integration integration WHERE integration.id=owner_job.integration_id AND integration.active=1))
-AND NOT EXISTS (SELECT 1 FROM (SELECT job_id FROM slack_outgoing_message WHERE slack_delivery_state='pending' AND slack_delivery_next_attempt_at>$Now GROUP BY job_id) cd JOIN gateway_job cdj ON cdj.id=cd.job_id
- JOIN integration ci ON ci.id=cdj.integration_id JOIN integration oi ON oi.id=owner_job.integration_id
- WHERE ci.slack_app_id=oi.slack_app_id AND ci.slack_workspace_id=oi.slack_workspace_id)
 AND NOT EXISTS (SELECT 1 FROM gateway_job j
  JOIN integration ri ON ri.id=j.integration_id JOIN integration oi ON oi.id=owner_job.integration_id
  WHERE ri.slack_app_id=oi.slack_app_id AND ri.slack_workspace_id=oi.slack_workspace_id AND j.slack_progress_rate_limited_until>$Now)
 AND NOT EXISTS (SELECT 1 FROM slack_agent_session_publication a JOIN integration ai ON ai.id=a.initial_integration_id
  JOIN integration oi ON oi.id=owner_job.integration_id WHERE ai.slack_app_id=oi.slack_app_id AND ai.slack_workspace_id=oi.slack_workspace_id AND a.slack_publication_rate_limited_until>$Now)
 AND NOT EXISTS (SELECT 1 FROM slack_outgoing_message earlier JOIN gateway_job earlier_job ON earlier_job.id=earlier.job_id
- WHERE earlier_job.integration_id=owner_job.integration_id AND earlier_job.slack_channel_id=owner_job.slack_channel_id
+ WHERE m.slack_message_kind<>'delivery_failure_notice' AND earlier.slack_message_kind<>'delivery_failure_notice'
+ AND earlier_job.integration_id=owner_job.integration_id AND earlier_job.slack_channel_id=owner_job.slack_channel_id
  AND earlier_job.slack_thread_root_message_id=owner_job.slack_thread_root_message_id AND earlier.id<m.id
  AND (earlier.slack_delivery_state IN ('pending','sending') OR (earlier.slack_delivery_state IN ('failed','delivery_unknown')
- AND earlier.slack_message_kind='response' AND m.slack_message_kind='response' AND owner_job.gateway_execution_reason<>'conversation_closed'
+ AND earlier.slack_message_kind IN ('response','response_truncated') AND m.slack_message_kind IN ('response','response_truncated') AND owner_job.gateway_execution_reason<>'conversation_closed'
  AND SUBSTR(owner_job.gateway_execution_reason,1,20)<>'conversation_closed:')))
 ORDER BY m.id LIMIT 1
 #elseif($Mode == "recover")
- AND m.slack_delivery_state='sending'
+ AND m.slack_delivery_state IN ('sending','delivery_unknown')
 ORDER BY m.id
 #elseif(($Mode == "all") || ($Mode == "termination"))
 ORDER BY m.id

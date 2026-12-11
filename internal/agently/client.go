@@ -42,6 +42,23 @@ type Factory struct {
 }
 
 var _ gateway.AgentlyClientFactory = (*Factory)(nil)
+var _ gateway.ConversationURLProvider = (*Factory)(nil)
+
+// ConversationURL shares the canonical browser route without authenticating
+// or consulting a session. Empty conversation identities have no browser link.
+func (f *Factory) ConversationURL(conversationID string) string {
+	if f == nil {
+		return ""
+	}
+	return conversationURL(f.base, conversationID)
+}
+
+func conversationURL(base, conversationID string) string {
+	if base == "" || conversationID == "" {
+		return ""
+	}
+	return strings.TrimRight(base, "/") + "/conversation/" + url.PathEscape(conversationID)
+}
 
 func NewFactory(baseURL string, client *http.Client, tokens TokenProvider) (*Factory, error) {
 	u, err := url.Parse(baseURL)
@@ -372,7 +389,7 @@ func (c *Client) readNativeTurn(ctx context.Context, conversationID, requestID, 
 	// Keep the worker's durable logical request identity at the adapter boundary;
 	// startedByMessageId and runId are not native turn identities.
 	result := gateway.Turn{ID: requestID, State: string(selected.Status),
-		ConversationURL: strings.TrimRight(c.factory.base, "/") + "/conversation/" + url.PathEscape(conversationID),
+		ConversationURL: c.factory.ConversationURL(conversationID),
 		ResourceBaseURL: c.factory.base}
 	if selected.Elicitation != nil {
 		switch selected.Elicitation.Status {

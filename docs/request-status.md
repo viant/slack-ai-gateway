@@ -30,10 +30,11 @@ saved status mode. Native `agent_session` status sends state values only; Slack
 controls that UI's wording. In `hybrid`, the textual message uses the configured
 name.
 
-The interval does not change update retries (30 seconds), the first-confirmation
+The interval does not change ordinary update retries (30 seconds), the first-confirmation
 budget (120 seconds), or the continuous observation-uncertainty budget (20 minutes).
 Confirmed queued/running executions have no gateway lifetime cap. There is no
-status-disable or answer-streaming switch.
+status-disable or answer-streaming switch. Terminal delivery message edits consume
+one attempt; outbox delivery has its own three-attempt budget, described below.
 
 ## Message mode
 
@@ -58,11 +59,12 @@ Final conversation-closure messages omit elapsed time and are not refreshed.
 | `authentication_completed` | Sign-in finished while an unsubmitted question was preparing its invitation; resend the question. This is terminal and does not claim that an agent response was produced |
 | `not_submitted` | Question finished locally during an outage; it will never execute automatically |
 | `delivering` | A completed backend response is being prepared, or final response parts still await delivery confirmation |
-| `completed` | The backend succeeded and every final part is delivered |
+| `completed` | The backend succeeded and every planned response part is confirmed delivered |
+| `completed_shortened` | Slack confirmed the shortened final part; its omitted tail was not published |
 | `failed`, `canceled` | The backend confirmed failure or cancellation |
 | `delivered` | Local help was delivered without a backend execution |
 | `needs_review` | Legacy state finalized by startup recovery; no automatic query replay |
-| `delivery_uncertain` | A final part is uncertain or permanently failed |
+| `delivery_uncertain` | Delivery ended without full confirmation, or an earlier uncertain response still blocks publication |
 | `conversation_closed` | Local handling ended; queued questions were not submitted; start a new thread |
 
 Retention does not use Slack status updates, polling or elapsed time as conversation
@@ -83,12 +85,34 @@ progress text are emitted. A gateway deadline does not cancel remote execution.
 
 A confirmed completion enters `delivering` before response preparation and outbox
 persistence finish. It does not return to `contacting`; final `completed` still
-requires confirmation of every response part. Backend connection recovery cannot
+requires confirmation of every planned response part. Backend connection recovery cannot
 replace an already prepared or confirmed-complete response with an outage status.
 Once the completed job and response are persisted, textual status updates pause
 while delivery remains pending. The existing message keeps its last text and
 elapsed time, including after restart; a real delivery receipt can reactivate the
-final status. Pausing the status does not retry or unblock response delivery.
+final status. Outbox retries continue independently of that pause: up to three
+claims per part, with 15- and 60-second backoffs after the preceding failure.
+Claims include failures before HTTP; they are not all Slack POSTs. A real `429`
+retains the shared bot cooldown, while an ordinary retry delays only its part.
+Retrying an unconfirmed POST can create duplicates, up to three copies of a part.
+No backend query or tool is rerun.
+
+An earlier failed or unconfirmed response that still blocks publication produces
+terminal `delivery_uncertain` text explaining the pause. Exhausted or permanently
+rejected responses become `abandoned`, their remaining parts become `skipped`,
+and later answers in the same thread can continue. A separate bounded notice
+links to the existing web conversation when a browser URL is available.
+Confirmed shortening produces `completed_shortened`, not a claim that the full
+answer was posted. See [response shortening](response-presentation.md#slack-delivery-limits-and-shortened-responses).
+
+The message phases `completed`, `completed_shortened`, `delivered` and
+`delivery_uncertain` each get one final edit attempt on the existing progress
+message. Success settles it; an error, missing confirmation or pre-send failure
+ends that edit without a timer or restart loop. No replacement progress message
+is created. Real changes to delivery facts can reactivate a newer final phase;
+manually `skipped` publications remain muted. Diagnostics use the controlled
+`delivery_status_final:` reason prefix. Slack `Retry-After` still gates other
+traffic even when this final edit itself will not be retried.
 
 ## Automatic conversation closure
 
@@ -194,22 +218,29 @@ acknowledged update. A change to the effective visible phase remains urgent,
 subject to the same pacing and cooldowns. The existing backend-state
 notification wakes publication after recovery without waiting for that interval.
 
-Cancellation before Slack HTTP restores the claimed work to `pending`/`ready`;
-it does not invent an uncertain send. Once HTTP starts, the existing uncertain
-delivery rules apply. No native store borrowed during preparation is retained
-by a network operation or receipt callback.
+Cancellation before Slack HTTP records outbox outcome `not_sent` and consumes
+that claim's attempt budget; retryable work returns to `pending` while budget
+remains. It does not invent an uncertain POST. Ordinary progress updates retain
+their existing `ready` behavior; final delivery edits consume their one attempt.
+Once HTTP starts, unconfirmed outbox sends use the same bounded delivery retry.
+No native store borrowed during preparation is retained by a network operation
+or receipt callback.
 
 Every publication rechecks the original persisted author's policy and binding,
 with fresh channel metadata. Denial stops publication. Unavailable metadata or
-rejected Slack credentials preserve unsent work and stop the runtime. Status
+rejected Slack credentials preserve the remaining delivery budget and stop the runtime. Status
 never bypasses authorization. See [access policy](access-policy.md).
 
 ## Failure and restart
 
 | Operation/result | Action |
 | --- | --- |
-| First message POST ambiguous or interrupted before result persistence | `delivery_unknown`; no automatic retry |
-| Update of known timestamp ambiguous | Retry the latest snapshot after 30 seconds |
+| First progress-message POST ambiguous or interrupted before result persistence | `delivery_unknown`; no automatic replacement progress POST |
+| Ordinary update of a known progress timestamp ambiguous | Retry the latest snapshot after 30 seconds |
+| Final delivery message edit ambiguous, rejected or interrupted | Consume the single final edit; real delivery phase changes can wake a newer final state |
+| Answer outbox POST ambiguous or interrupted | Record `unknown`, preserve the counter and retry within its three-claim budget |
+| Outbox message explicitly rejected for length | Persist a smaller same-format part and skip its tail when another attempt remains |
+| Outbox budget exhausted or permanent rejection | `abandoned` plus `skipped` remainder; one independently bounded notice; later responses remain usable |
 | Native setter ambiguous/interrupted | Retry the current thread projection after 30 seconds |
 | Native setter permanently rejected | `failed`; final delivery continues |
 | Deleted/uneditable message or permanent rejection | `failed`; no replacement message |
@@ -226,5 +257,10 @@ current facts instead of replaying missed progress messages. Backend recovery
 retains each submitted request's identifiers and current uncertainty deadline;
 it does not cancel remote execution or send the prompt again. Outage notices use
 the same policy checks, sender pacing and durable delivery rules as other replies.
+New outbox attempt history is available through `status` as
+`slack_delivery_attempts`; it includes successful retries and distinguishes
+`started`, `delivered`, `rejected`, `unknown` and `not_sent`. A `started` record
+means a durable claim, not proof of a Slack request. Old history is not invented
+during recovery. See [delivery operation](operations.md#automatic-delivery-and-attempt-history).
 For final delivery ambiguity and automatic closure metadata, see [operations](operations.md).
 Final answer formatting is described separately in [response presentation](response-presentation.md).

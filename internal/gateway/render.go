@@ -8,6 +8,13 @@ const MaxReplyCharacters = 4000
 // disable markdown and automatic parsing and must NOT escape these parts again.
 // Each source rune is one indivisible unit, including its escaped representation.
 func RenderText(text string) []ReplyPart {
+	return renderText(text, MaxReplyCharacters)
+}
+
+func renderText(text string, limit int) []ReplyPart {
+	if limit <= 0 {
+		return nil
+	}
 	if strings.TrimSpace(text) == "" {
 		text = "The query completed without a text response."
 	}
@@ -24,7 +31,10 @@ func RenderText(text string) []ReplyPart {
 		case '>':
 			s, size = "&gt;", 4
 		}
-		if count+size > MaxReplyCharacters {
+		if size > limit {
+			break
+		}
+		if count+size > limit {
 			parts = append(parts, ReplyPart{Text: part.String(), Format: ReplyPlain})
 			part.Reset()
 			count = 0

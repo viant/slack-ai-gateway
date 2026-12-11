@@ -231,8 +231,10 @@ func TestRetentionContentSelectionBoundaries(t *testing.T) {
 			before.At = f.cutoff.Add(-time.Millisecond)
 			f.update(t, "UPDATE gateway_job SET gateway_execution_finished_at=? WHERE id=?", before.At, before.JobID)
 			expected = append(expected, before)
-			for _, state := range []string{"pending", "sending", "delivery_unknown", "delivered", "failed"} {
-				j := add("outgoing-"+state, state == "delivered" || state == "failed", "")
+			// Legacy failed rows still need local finalization; only the new
+			// abandoned/skipped states and confirmed deliveries permit purging.
+			for _, state := range []string{"pending", "sending", "delivery_unknown", "delivered", "failed", "abandoned", "skipped"} {
+				j := add("outgoing-"+state, state == "delivered" || state == "abandoned" || state == "skipped", "")
 				f.outgoing(t, j.JobID, 0, state, f.old)
 			}
 			for _, tc := range []struct {

@@ -30,6 +30,7 @@ SELECT gateway_jobs.*, conversation_binding.*, gateway_job_attachments.*, slack_
        required(gateway_jobs.integration_name), required(gateway_jobs.integration_active), required(gateway_jobs.integration_principal_id), required(gateway_jobs.integration_identity_mode),
        CAST(gateway_jobs.integration_active AS int), type(conversation_binding,'ConversationBinding'),
        CAST(gateway_jobs.retention_context_closed AS int), CAST(gateway_jobs.earlier AS int), CAST(gateway_jobs.blocked AS int),
+       CAST(gateway_jobs.delivery_blocked AS int), required(gateway_jobs.delivery_blocked),
        type(gateway_job_attachments,'GatewayJobAttachment'), CAST(gateway_job_attachments.size_bytes AS *int64),
        CAST(gateway_job_attachments.id AS int), CAST(gateway_job_attachments.job_id AS int), CAST(gateway_job_attachments.attachment_index AS int), CAST(gateway_job_attachments.slack_file_id AS string), CAST(gateway_job_attachments.file_name AS string), CAST(gateway_job_attachments.mime_type AS string), CAST(gateway_job_attachments.upload_state AS string), CAST(gateway_job_attachments.upload_reason AS string), CAST(gateway_job_attachments.created_at AS time.Time), CAST(gateway_job_attachments.updated_at AS time.Time),
        type(slack_outgoing_messages,'SlackOutgoingMessage'), type(slack_delivery_resolutions,'SlackDeliveryResolution'),

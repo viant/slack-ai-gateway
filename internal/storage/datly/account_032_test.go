@@ -51,10 +51,10 @@ func TestAccount032ExplicitLoginReplacesAllUnfinishedPhases(t *testing.T) {
 					_, err = db.Exec("UPDATE backend_login_attempt SET expires_at=? WHERE id=?", time.Now().UTC().Add(-time.Minute), old.ID)
 					auth028Must(t, err)
 				}
-				// The old message may already have an unknown delivery outcome. It must
-				// not prevent a genuinely new invitation from being persisted/delivered.
+				// A legacy invitation may lack an acknowledgement. A new invitation
+				// persists immediately, while delivery observes the old bounded budget.
 				if phase == "pending" {
-					_, err = db.Exec("UPDATE slack_outgoing_message SET slack_delivery_state='delivery_unknown' WHERE job_id=?", old.JobID)
+					_, err = db.Exec("UPDATE slack_outgoing_message SET slack_delivery_state='delivery_unknown',slack_delivery_attempts=1 WHERE job_id=?", old.JobID)
 					auth028Must(t, err)
 				}
 				event := "replace-" + phase
@@ -99,6 +99,51 @@ func TestAccount032ExplicitLoginReplacesAllUnfinishedPhases(t *testing.T) {
 					t.Fatalf("replacement left %d live attempts", live)
 				}
 				if phase == "pending" {
+					var text string
+					auth028Must(t, db.QueryRow("SELECT slack_message_text FROM slack_outgoing_message WHERE job_id=?", job.ID).Scan(&text))
+					if !strings.Contains(text, request.TicketHash) {
+						t.Fatal("replacement did not immediately persist the new invitation")
+					}
+					var legacyID int64
+					var retryAt, updatedAt time.Time
+					auth028Must(t, db.QueryRow("SELECT id,updated_at FROM slack_outgoing_message WHERE job_id=?", old.JobID).Scan(&legacyID, &updatedAt))
+					legacy, err := s.ClaimDelivery(ctx)
+					auth028Must(t, err)
+					if legacy != nil {
+						t.Fatalf("legacy invitation skipped its initial retry delay: %+v", legacy)
+					}
+					var state string
+					var attempts, history, observed int
+					auth028Must(t, db.QueryRow("SELECT slack_delivery_state,slack_delivery_attempts,slack_delivery_next_attempt_at FROM slack_outgoing_message WHERE id=?", legacyID).Scan(&state, &attempts, &retryAt))
+					if state != "pending" || attempts != 1 || retryAt.Sub(updatedAt) != gateway.DeliveryRetryDelay(1) {
+						t.Fatal("legacy invitation did not retain its first 15-second backoff")
+					}
+					for attempt := 2; attempt <= gateway.MaxDeliveryAttempts; attempt++ {
+						// Advance only this durable row; do not sleep or bypass ClaimDelivery.
+						_, err = db.Exec("UPDATE slack_outgoing_message SET slack_delivery_next_attempt_at=? WHERE id=?", time.Now().UTC().Add(-time.Minute), legacyID)
+						auth028Must(t, err)
+						legacy, err = s.ClaimDelivery(ctx)
+						auth028Must(t, err)
+						if legacy == nil || legacy.ID != legacyID || legacy.FinalizeOnly || legacy.Attempts != attempt || !strings.Contains(legacy.Text, old.TicketHash) {
+							t.Fatalf("legacy invitation did not continue its bounded budget: %+v", legacy)
+						}
+						finished := time.Now().UTC().Truncate(time.Millisecond)
+						auth028Must(t, s.FinishDelivery(ctx, *legacy, gateway.DeliveryResult{Outcome: gateway.DeliveryOutcomeUnknown, FinishedAt: finished}))
+						if attempt < gateway.MaxDeliveryAttempts {
+							auth028Must(t, db.QueryRow("SELECT slack_delivery_next_attempt_at FROM slack_outgoing_message WHERE id=?", legacyID).Scan(&retryAt))
+							if retryAt.Sub(finished) != gateway.DeliveryRetryDelay(attempt) {
+								t.Fatal("legacy invitation lost its second 60-second backoff")
+							}
+							if early, err := s.ClaimDelivery(ctx); err != nil || early != nil {
+								t.Fatalf("new invitation bypassed the earlier retry: %+v %v", early, err)
+							}
+						}
+					}
+					auth028Must(t, db.QueryRow("SELECT slack_delivery_state,slack_delivery_attempts FROM slack_outgoing_message WHERE id=?", legacyID).Scan(&state, &attempts))
+					auth028Must(t, db.QueryRow("SELECT COUNT(*),COALESCE(SUM(CASE WHEN attempt_number IN (2,3) AND outcome='unknown' THEN 1 ELSE 0 END),0) FROM slack_delivery_attempt WHERE outgoing_message_id=?", legacyID).Scan(&history, &observed))
+					if state != "abandoned" || attempts != gateway.MaxDeliveryAttempts || history != 2 || observed != 2 {
+						t.Fatal("legacy invitation did not exhaust its existing budget with new attempt evidence")
+					}
 					delivery, err := s.ClaimDelivery(ctx)
 					auth028Must(t, err)
 					if delivery == nil || delivery.JobID != job.ID || !strings.Contains(delivery.Text, request.TicketHash) {

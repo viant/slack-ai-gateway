@@ -88,7 +88,7 @@ func delivery038AssertPaused(t *testing.T, root storage.Store, before storage.Ga
 	return paused
 }
 
-func TestDeliveryStatus038PausesExistingBlockedPublicationAcrossRecovery(t *testing.T) {
+func TestDeliveryStatus038PausesCompletedPublicationAcrossRecovery(t *testing.T) {
 	for _, driver := range []string{"sqlite", "mysql"} {
 		t.Run(driver, func(t *testing.T) {
 			for _, tc := range []struct {
@@ -105,22 +105,9 @@ func TestDeliveryStatus038PausesExistingBlockedPublicationAcrossRecovery(t *test
 					root, db := sharedFixture(t, driver)
 					integration := storetest.RegisterDefault(t, root)
 					now := time.Now().UTC().Truncate(time.Millisecond)
-					first := storetest.Message("status038-first", "380.000001", "alice")
-					store, earlier := delivery038Complete(t, root, integration, first, true,
-						gateway.ReplyPart{Text: "earlier first part", Format: gateway.ReplyPlain},
-						gateway.ReplyPart{Text: "earlier second part", Format: gateway.ReplyPlain})
-					part, err := store.ClaimDelivery(ctx)
-					storetest.Must(t, err)
-					if part == nil {
-						t.Fatal("missing first outgoing part")
-					}
-					storetest.Must(t, store.DeliveryUnknown(ctx, part.ID))
-					_, err = db.Exec("UPDATE gateway_job SET slack_progress_state='settled',slack_progress_phase='delivery_uncertain',slack_progress_message_id='380.000047' WHERE id=?", earlier.ID)
-					storetest.Must(t, err)
-					second := first
-					second.EventID, second.MessageTS = "status038-second", "380.000002"
-					store, job := delivery038Complete(t, root, integration, second, false,
-						gateway.ReplyPart{Text: "second answer", Format: gateway.ReplyPlain})
+					message := storetest.Message("status038-completed", "380.000001", "alice")
+					store, job := delivery038Complete(t, root, integration, message, true,
+						gateway.ReplyPart{Text: "completed answer", Format: gateway.ReplyPlain})
 					delivery038SeedStatus(t, db, job.ID, tc.state, tc.dirty, now)
 					if tc.recover {
 						storetest.Must(t, root.Recover(ctx))
@@ -129,9 +116,6 @@ func TestDeliveryStatus038PausesExistingBlockedPublicationAcrossRecovery(t *test
 					view, err := root.Status(ctx, 100)
 					storetest.Must(t, err)
 					outgoing := view.SlackOutgoingMessages
-					if !discoveryFor(t, root, integration, now).Outbound.ProbeNow {
-						t.Fatal("fixture did not expose the old delivery heartbeat")
-					}
 					sender := &delivery038Sender{}
 					worker := delivery038Worker(store, sender, &now)
 					delivery038Step(t, worker, "urgent", false)
@@ -142,10 +126,8 @@ func TestDeliveryStatus038PausesExistingBlockedPublicationAcrossRecovery(t *test
 						now = now.Add(advance)
 						delivery038Step(t, worker, "urgent", false)
 						delivery038Step(t, worker, "heartbeat", false)
-						work := discoveryFor(t, root, integration, now)
-						if work.Outbound.ProbeNow || !work.Outbound.NextAt.IsZero() {
-							t.Fatalf("paused status remained scheduled: %+v", work.Outbound)
-						}
+						// The pending answer remains discoverable as delivery work;
+						// the paused status itself must not wake or change its owner.
 						if got := closure024Job(t, root, job.ID); !reflect.DeepEqual(got, paused) {
 							t.Fatalf("unchanged delivery kept mutating status: before=%+v after=%+v", paused, got)
 						}

@@ -143,7 +143,7 @@ func TestAttachmentSchemaCurrentVersionDoesNotRepairDrift(t *testing.T) {
 	var version, tables int
 	storetest.Must(t, db.QueryRowContext(t.Context(), "SELECT get_schema_version()").Scan(&version))
 	storetest.Must(t, db.QueryRowContext(t.Context(), "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=DATABASE() AND table_name='gateway_job_attachment'").Scan(&tables))
-	if version != 3 || tables != 0 || baselineSchemaSnapshot(t, db) != before {
+	if version != 4 || tables != 0 || baselineSchemaSnapshot(t, db) != before {
 		t.Fatal("current-version reapplication silently repaired schema drift")
 	}
 }

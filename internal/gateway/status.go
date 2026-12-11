@@ -9,9 +9,10 @@ import (
 )
 
 const (
-	DefaultStatusRefresh = 30 * time.Second
-	StatusRetry          = 30 * time.Second
-	AgentSessionRefresh  = 10 * time.Minute
+	DefaultStatusRefresh      = 30 * time.Second
+	StatusRetry               = 30 * time.Second
+	AgentSessionRefresh       = 10 * time.Minute
+	DeliveryStatusFinalPrefix = "delivery_status_final:"
 )
 
 type StatusMode string
@@ -52,15 +53,29 @@ type GatewayJobProgress struct {
 	InitiatorUserID       string
 	SessionState          string
 	ThreadKey
-	MessageTS     string
-	SlackTS       string
-	Phase         string
-	Revision      int64
-	CreatedAt     time.Time
-	ObservedState string
-	ObservedAt    time.Time
-	Terminal      bool
-	Submitted     bool
+	MessageTS       string
+	SlackTS         string
+	Phase           string
+	Revision        int64
+	CreatedAt       time.Time
+	ObservedState   string
+	ObservedAt      time.Time
+	Terminal        bool
+	Submitted       bool
+	DeliveryBlocked bool
+}
+
+// FinalDeliveryStatus consumes one terminal message edit; its failure must not
+// keep a completed response in an endless status-update retry cycle.
+func (s GatewayJobProgress) FinalDeliveryStatus() bool {
+	if s.Target != StatusTargetMessage || !s.Terminal {
+		return false
+	}
+	switch s.Phase {
+	case "delivery_uncertain", "completed", "completed_shortened", "delivered":
+		return true
+	}
+	return false
 }
 
 type StatusSender interface {
@@ -121,15 +136,19 @@ func StatusText(s GatewayJobProgress, now time.Time, displayName string) string 
 		"delivering":                 "The response is ready. Delivering it to this thread…",
 		"delivered":                  "The response has been posted below.",
 		"completed":                  "Completed. The response has been posted below.",
+		"completed_shortened":        "Completed. A shortened response has been posted below.",
 		"failed":                     failed,
 		"canceled":                   canceled,
 		"needs_review":               "This request needs operator attention. It will not be retried automatically.",
-		"delivery_uncertain":         "The response could not be fully confirmed as delivered. Operator attention is required.",
+		"delivery_uncertain":         "The full response could not be confirmed as delivered to Slack.",
 		"integration_changed":        IntegrationNotice("integration_changed"),
 		"integration_removed":        IntegrationNotice("integration_removed"),
 	}[s.Phase]
 	if text == "" {
 		text = "Checking the request status."
+	}
+	if s.Phase == "delivery_uncertain" && s.DeliveryBlocked {
+		text = "Delivery of this response is paused because an earlier response in this thread could not be confirmed as delivered."
 	}
 	if !s.Submitted {
 		switch s.Phase {
@@ -194,14 +213,19 @@ func (w *StatusWorker) Prepare(ctx context.Context, local Store, kind string) (*
 		return nil, err
 	}
 	s := *claimed
+	prepared := &PreparedOutbound{ContextOwned: s.ContextOwned}
+	if s.FinalDeliveryStatus() {
+		prepared.notSent = func(cause error) OutboundResult { return w.statusNotSent(s, cause) }
+	}
 	metadata, err := local.GetStatusContext(ctx, s)
 	if err != nil {
 		prepareErr := err
-		return &PreparedOutbound{ContextOwned: s.ContextOwned, send: func(context.Context) OutboundResult {
+		prepared.send = func(context.Context) OutboundResult {
 			return w.statusNotSent(s, prepareErr)
-		}}, nil
+		}
+		return prepared, nil
 	}
-	return &PreparedOutbound{ContextOwned: s.ContextOwned, send: func(sendCtx context.Context) OutboundResult {
+	prepared.send = func(sendCtx context.Context) OutboundResult {
 		if err := sendCtx.Err(); err != nil {
 			return w.statusNotSent(s, err)
 		}
@@ -282,7 +306,8 @@ func (w *StatusWorker) Prepare(ctx context.Context, local Store, kind string) (*
 			}
 		}
 		return w.statusResult(s, result, fatal)
-	}}, nil
+	}
+	return prepared, nil
 }
 
 func (w *StatusWorker) statusNotSent(s GatewayJobProgress, cause error) OutboundResult {
@@ -290,9 +315,20 @@ func (w *StatusWorker) statusNotSent(s GatewayJobProgress, cause error) Outbound
 }
 
 func (w *StatusWorker) statusResult(s GatewayJobProgress, result StatusResult, cause error) OutboundResult {
+	if s.FinalDeliveryStatus() {
+		reason := result.Reason
+		result.State = "failed"
+		if result.SlackTS != "" {
+			result.State, reason = "settled", "confirmed"
+		} else if reason == "" {
+			reason = "unconfirmed"
+		}
+		result.Reason = DeliveryStatusFinalPrefix + reason
+		result.RetryAt, result.NextRefreshAt = time.Time{}, time.Time{}
+	}
 	return OutboundResult{Err: cause, NotBefore: result.RateLimitedUntil, commit: func(ctx context.Context, local Store) error {
 		now := w.now()
-		if result.SlackTS != "" || result.Acknowledged {
+		if (result.SlackTS != "" || result.Acknowledged) && !s.FinalDeliveryStatus() {
 			interval := w.RefreshInterval
 			if interval <= 0 {
 				interval = DefaultStatusRefresh

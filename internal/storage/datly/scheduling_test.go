@@ -324,8 +324,8 @@ func TestWorkDiscoveryPreservesDeliveryRetriesAndManualReviewOrdering(t *testing
 			_, err = db.Exec("UPDATE gateway_job SET slack_progress_state='settled',slack_progress_phase='delivery_uncertain'")
 			storetest.Must(t, err)
 			candidate = discoveryFor(t, root, id, now)
-			if candidate.Outbound.ProbeNow || !candidate.Outbound.NextAt.IsZero() {
-				t.Fatal("unresolved manual-review delivery advertised later parts or settled status")
+			if !candidate.Outbound.ProbeNow || !candidate.Outbound.NextAt.IsZero() {
+				t.Fatal("legacy uncertain delivery was not advertised for bounded recovery")
 			}
 			storetest.Must(t, s.ResolveDelivery(ctx, first.ID, "delivered", "200.000001", false))
 			candidate = discoveryFor(t, root, id, now)

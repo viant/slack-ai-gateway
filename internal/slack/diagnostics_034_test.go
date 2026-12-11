@@ -46,6 +46,9 @@ func TestSenderSafeDiagnostics034(t *testing.T) {
 		{name: "rate_limited", status: 429, retry: "12", category: "rate_limited", diagnosticStatus: 429, kind: gateway.SendRateLimited, retryAfter: 12 * time.Second},
 		{name: "credentials", body: `{"ok":false,"error":"invalid_auth"}`, status: 200, category: "slack_api_error", code: "invalid_auth", kind: gateway.SendCredentials},
 		{name: "rejected", body: `{"ok":false,"error":"missing_scope"}`, status: 200, category: "slack_api_error", code: "missing_scope", kind: gateway.SendRejected},
+		{name: "blocks_format", body: `{"ok":false,"error":"invalid_blocks_format"}`, status: 200, category: "slack_api_error", code: "invalid_blocks_format", kind: gateway.SendRejected},
+		{name: "blocks_length", body: `{"ok":false,"error":"msg_blocks_too_long"}`, status: 200, category: "slack_api_error", code: "msg_blocks_too_long", kind: gateway.SendRejected},
+		{name: "text_length", body: `{"ok":false,"error":"msg_too_long"}`, status: 200, category: "slack_api_error", code: "msg_too_long", kind: gateway.SendRejected},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var calls atomic.Int32

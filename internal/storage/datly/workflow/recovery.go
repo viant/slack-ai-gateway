@@ -6,7 +6,6 @@ import (
 
 	br "github.com/viant/slack-ai-gateway/internal/datly/bindings/read"
 	dr "github.com/viant/slack-ai-gateway/internal/datly/deliveries/read"
-	dw "github.com/viant/slack-ai-gateway/internal/datly/deliveries/write"
 	jr "github.com/viant/slack-ai-gateway/internal/datly/read"
 	sr "github.com/viant/slack-ai-gateway/internal/datly/sessions/read"
 	sw "github.com/viant/slack-ai-gateway/internal/datly/sessions/write"
@@ -131,24 +130,8 @@ func (x *execution) recover(ctx context.Context, _ *Input, out *Output) error {
 	if err != nil {
 		return err
 	}
-	dchanges := make([]*dw.SlackOutgoingMessage, 0, len(deliveries))
-	for _, d := range deliveries {
-		r := &dw.SlackOutgoingMessage{}
-		r.SetId(d.Id)
-		r.SetSlackDeliveryState("delivery_unknown")
-		r.SetUpdatedAt(now)
-		dchanges = append(dchanges, r)
-	}
-	if len(dchanges) > 0 {
-		if err = x.writeDeliveries(ctx, dchanges); err != nil {
-			return err
-		}
-		for _, d := range deliveries {
-			if d.GatewayJob != nil && gateway.JobKind(d.GatewayJob.GatewayJobKind).IsAccount() {
-				continue
-			}
-			x.affectProgress(gateway.PhysicalThreadKey{AppID: d.SlackAppId, WorkspaceID: d.SlackWorkspaceId, ChannelID: d.SlackChannelId, RootTS: d.SlackThreadRootMessageId})
-		}
+	if err := x.recoverDeliveries(ctx, deliveries, now); err != nil {
+		return err
 	}
 	jq = &jr.Input{}
 	jq.SetMode("recover_status")
@@ -158,13 +141,36 @@ func (x *execution) recover(ctx context.Context, _ *Input, out *Output) error {
 	}
 	updates = nil
 	for _, j := range jobs {
-		r := jobUpdate(j)
+		p := projectMessageStatus(j, now)
+		if j.SlackProgressState == "settled" {
+			// Upgrade the exact pause left by plan 038 only when the native
+			// delivery predicate now confirms a real earlier-response blocker.
+			if !p.DeliveryBlocked || p.Phase != "delivery_uncertain" {
+				continue
+			}
+			r := statusPatch(j.Id)
+			r.SetSlackProgressState("ready")
+			r.SetSlackProgressPhase(p.Phase)
+			r.SetSlackProgressRevision(j.SlackProgressRevision + 1)
+			r.SetSlackProgressReason("delivery_status_blocked")
+			r.SetSlackProgressNextAttemptAt(nil)
+			r.SetSlackProgressRefreshAt(nil)
+			r.SetGatewayStatusUpdatedAt(now)
+			updates = append(updates, r)
+			continue
+		}
+		r := statusPatch(j.Id)
 		state := "ready"
+		reason := "interrupted_status_operation"
 		if j.SlackProgressMessageId == "" {
 			state = "delivery_unknown"
 		}
+		if p.FinalDeliveryStatus() && j.SlackProgressPhase == p.Phase {
+			state, reason = "failed", gateway.DeliveryStatusFinalPrefix+"interrupted"
+			r.SetSlackProgressRefreshAt(nil)
+		}
 		r.SetSlackProgressState(state)
-		r.SetSlackProgressReason("interrupted_status_operation")
+		r.SetSlackProgressReason(reason)
 		r.SetSlackProgressNextAttemptAt(nil)
 		r.SetGatewayStatusUpdatedAt(now)
 		updates = append(updates, r)

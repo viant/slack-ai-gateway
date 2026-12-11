@@ -76,11 +76,6 @@ WITH bot_deadlines AS (
  WHERE j.slack_progress_rate_limited_until>$Now
  GROUP BY i.slack_app_id,i.slack_workspace_id
  UNION ALL
- SELECT i.slack_app_id,i.slack_workspace_id,MAX(m.slack_delivery_next_attempt_at)
- FROM integration i JOIN gateway_job j ON j.integration_id=i.id JOIN slack_outgoing_message m ON m.job_id=j.id
- WHERE m.slack_delivery_state='pending' AND m.slack_delivery_next_attempt_at>$Now
- GROUP BY i.slack_app_id,i.slack_workspace_id
- UNION ALL
  SELECT i.slack_app_id,i.slack_workspace_id,MAX(a.slack_publication_rate_limited_until)
  FROM integration i JOIN slack_agent_session_publication a ON a.initial_integration_id=i.id
  WHERE a.slack_publication_rate_limited_until>$Now
@@ -171,7 +166,7 @@ AND (candidate.gateway_job_kind NOT IN ('account_login','account_logout')
 
  UNION ALL
  SELECT i.id,i.slack_app_id,i.slack_workspace_id,candidate.slack_channel_id,candidate.slack_thread_root_message_id,
-  'outbound',m.slack_delivery_next_attempt_at,NULL
+  'outbound',CASE WHEN m.slack_delivery_state='failed' OR m.slack_delivery_attempts>=3 THEN NULL ELSE m.slack_delivery_next_attempt_at END,NULL
  FROM integration i JOIN integration owner ON owner.id=i.id OR (owner.active=0 AND owner.slack_app_id=i.slack_app_id AND owner.slack_workspace_id=i.slack_workspace_id)
  JOIN gateway_job candidate ON candidate.integration_id=owner.id JOIN slack_outgoing_message m ON m.job_id=candidate.id
  WHERE i.active=1
@@ -180,7 +175,7 @@ AND (candidate.conversation_binding_id IS NULL OR NOT EXISTS (
  JOIN integration source_owner ON source_owner.id=candidate.integration_id
  WHERE retired_owner.slack_app_id=source_owner.slack_app_id AND retired_owner.slack_workspace_id=source_owner.slack_workspace_id
  AND retired.slack_channel_id=candidate.slack_channel_id AND retired.slack_thread_root_message_id=candidate.slack_thread_root_message_id
- AND retired.retention_delete_started_at IS NOT NULL)) AND m.slack_delivery_state='pending'
+ AND retired.retention_delete_started_at IS NOT NULL)) AND m.slack_delivery_state IN ('pending','delivery_unknown','failed')
   AND (owner.id=i.id OR m.slack_message_kind='integration_notice')
  #if(($Mode == "page") || ($Mode == "cleanup_keys") || ($Mode == "backend_keys"))
  AND candidate.created_at <= $Cutoff
@@ -193,10 +188,11 @@ AND (candidate.conversation_binding_id IS NULL OR NOT EXISTS (
 #end
 
  AND NOT EXISTS (SELECT 1 FROM slack_outgoing_message earlier JOIN gateway_job earlier_job ON earlier_job.id=earlier.job_id
-  WHERE earlier_job.integration_id=candidate.integration_id AND earlier_job.slack_channel_id=candidate.slack_channel_id
+  WHERE m.slack_message_kind<>'delivery_failure_notice' AND earlier.slack_message_kind<>'delivery_failure_notice'
+  AND earlier_job.integration_id=candidate.integration_id AND earlier_job.slack_channel_id=candidate.slack_channel_id
   AND earlier_job.slack_thread_root_message_id=candidate.slack_thread_root_message_id AND earlier.id<m.id
   AND (earlier.slack_delivery_state IN ('pending','sending') OR (earlier.slack_delivery_state IN ('failed','delivery_unknown')
-  AND m.slack_message_kind='response' AND candidate.gateway_execution_reason<>'conversation_closed'
+  AND earlier.slack_message_kind IN ('response','response_truncated') AND m.slack_message_kind IN ('response','response_truncated') AND candidate.gateway_execution_reason<>'conversation_closed'
   AND SUBSTR(candidate.gateway_execution_reason,1,20)<>'conversation_closed:')))
  UNION ALL
  SELECT i.id,i.slack_app_id,i.slack_workspace_id,candidate.slack_channel_id,candidate.slack_thread_root_message_id,

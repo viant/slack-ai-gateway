@@ -1,10 +1,10 @@
 # Gateway operator commands
 
-The first release has one complete initial schema for inbox/outbox storage,
-execution observation and progress publications. SQLite schema history and checksums
-are validated; additive changes use the existing explicit migration runner.
-MySQL uses an explicitly provisioned versioned DDL; startup performs no DDL or
-schema-version checks. See [MySQL setup](mysql.md).
+The current storage schema includes inbox/outbox, execution observation,
+progress publications and delivery-attempt history. SQLite validates ordered
+migrations and checksums through version 2; MySQL uses explicitly provisioned
+version-4 DDL. MySQL startup performs no DDL or schema-version checks.
+See [MySQL setup](mysql.md).
 See [request status](request-status.md) and [DM setup](direct-messages.md).
 
 SQLite and MySQL use the same Datly storage components and operator behavior.
@@ -54,9 +54,10 @@ database ready for the next run.
 Existing files must have a current, compatible gateway schema. `run` does not
 initialize an existing empty file or upgrade an older schema. Use `migrate` for
 offline initialization, including an existing empty file. The current SQLite source
-starts from one complete version-1 baseline, including retention and attachment
-storage. Earlier unused development histories are incompatible and require a
-new database path; they are neither migrated nor automatically deleted.
+uses the unchanged version-1 baseline plus `002_delivery_attempt.sql`.
+Explicit offline migration upgrades a canonical version-1 file without dropping
+its outbox or resolution audit. Unsupported earlier development histories remain
+incompatible; they are neither silently rebaselined nor automatically deleted.
 `migrate` can also create a database offline using only storage configuration. `status` and
 `resolve-delivery` require an existing current database and never initialize one.
 
@@ -77,10 +78,13 @@ or network access, or to initialize an existing empty file:
 go run ./cmd/slack-ai-gateway migrate --config "$HOME/.slack-ai-gateway/config/gateway.local.yaml"
 ```
 
-The current initial schema replaces the unpublished development migration history.
-It does not upgrade those development databases: use a new configured database
-path if conversation continuity is unnecessary, retaining any old files as backups.
-Incompatible or unrelated databases are rejected, not erased or reset.
+For a canonical version-1 database, `migrate` validates the original
+`001_initial.sql` checksum and applies `002_delivery_attempt.sql` transactionally.
+Migration 002 expands outgoing-message state/kind checks and creates attempt
+history. Its table rebuild preserves existing outbox payloads, counters,
+resolution rows, foreign keys and identity-sequence high-water marks.
+A fresh database receives both migrations. Unsupported development histories
+or unrelated databases are rejected, not erased or reset.
 
 Take consistent backups with no process using the database, using SQLite backup
 facilities or preserving the complete database/WAL family. Do not copy only the
@@ -98,9 +102,9 @@ opening the database and never create a schema.
 go run ./cmd/slack-ai-gateway status --config "$HOME/.slack-ai-gateway/config/gateway.local.yaml" --limit 100
 ```
 
-Output is a consistent JSON metadata snapshot with five collections:
-`integrations`, `gateway_jobs`, `conversation_bindings`, `slack_outgoing_messages`
-and `slack_agent_session_publications`. Each job combines execution, backend
+Output is a consistent JSON metadata snapshot with six collections:
+`integrations`, `gateway_jobs`, `conversation_bindings`, `slack_outgoing_messages`,
+`slack_delivery_attempts` and `slack_agent_session_publications`. Each job combines execution, backend
 observation and Slack progress metadata. Execution and progress states/reasons
 remain distinct; completing backend work is not proof of Slack delivery.
 
@@ -109,11 +113,12 @@ outgoing messages include the Slack address for multi-channel diagnosis.
 Prompt text, result text, protocol history, rendered replies and credentials are
 excluded. IDs and principal/owner names can still be sensitive operational metadata.
 
-Counts cover five independent state dimensions:
+Counts cover six independent state dimensions:
 `gateway_job.gateway_execution_state`, `gateway_job.slack_progress_state`,
 `conversation_binding.gateway_binding_state`,
 `slack_outgoing_message.slack_delivery_state` and
-`slack_agent_session_publication.slack_publication_state`.
+`slack_agent_session_publication.slack_publication_state` and
+`slack_delivery_attempt.outcome`.
 
 Progress metadata includes desired/sent revisions, first/last confirmation,
 retry/refresh/cooldown dates and `slack_progress_ack_latency_ms`. Unknown latency
@@ -126,7 +131,9 @@ job whose author supplies the publication access context.
 `limit` is 1–1000, default 100, **per table**, newest rows first. `counts` covers
 all rows, not only those displayed. This is not a full audit export/search tool;
 older blocked rows may not be in the displayed window. Diagnostic timestamp
-fields retain Unix-millisecond numbers with `_ms` suffixes; absent dates are `0`.
+fields retain Unix-millisecond numbers with `_ms` suffixes; absent ordinary dates
+are `0`. Attempt-history `finished_at_ms`, `http_status`, `duration_ms` and
+`details` are nullable so missing observations are not reported as measurements.
 `status` neither changes work state nor runs recovery.
 
 | State | Meaning / action |
@@ -137,11 +144,13 @@ fields retain Unix-millisecond numbers with `_ms` suffixes; absent dates are `0`
 | Job `completed` | Result or local not-submitted notice persisted; not proof of Slack delivery or backend execution |
 | Job `needs_review` | Historical execution state; startup closes its local thread handling automatically |
 | Job `rejected` | Policy denied execution, an assignment changed, or local thread handling closed; inspect `gateway_execution_reason` |
-| Delivery `pending` | Stored reply awaiting sending or a known-safe retry |
-| Delivery `sending` | Attempt started; crash recovery makes this `delivery_unknown` |
-| Delivery `delivery_unknown` | Slack may have received it; manual resolution required |
-| Delivery `failed` | Known permanent rejection; no automatic retry |
+| Delivery `pending` | Stored reply awaiting a claim or a bounded per-part retry deadline |
+| Delivery `sending` | A durable claim exists; HTTP may not have started; recovery records uncertainty and preserves the budget |
+| Delivery `delivery_unknown` | Legacy/interrupted unconfirmed send; automatic recovery schedules remaining attempts |
+| Delivery `failed` | Legacy permanent failure; local finalization abandons it without another POST |
 | Delivery `delivered` | Confirmed send, or operator assertion with a Slack timestamp |
+| Delivery `abandoned` | Attempts ended without confirmed delivery; no more sends of this part |
+| Delivery `skipped` | Remaining response part deliberately omitted after shortening or abandonment |
 
 ## Automatic closure of unresolved conversations
 
@@ -183,8 +192,8 @@ indicator. A new top-level DM message or a new channel thread remains independen
 Existing progress messages receive final updates without `Elapsed`; an existing
 native indicator is cleared through terminal `active` cleanup. The original
 author's current policy still governs every publication. Slack failure cannot
-prevent local closure, and an ambiguous first message delivery remains unknown
-without automatic retry.
+prevent local closure. Its durable reply uses the same bounded outbox delivery
+and accepted duplicate-risk policy as other replies.
 
 After a newly committed runtime closure, the gateway emits `WARN` `thread_closed`
 with `job_id`, `gateway_request_id` and the fixed cause. The storage confirmation
@@ -444,25 +453,127 @@ rereads its resource, but this is not general configuration hot reload.
 a bounded one-shot diagnostic and exits on a failed check; it does not start the
 runtime's recovery loop. It is optional before `run`.
 
+## Automatic delivery and attempt history
+
+Completed answers stay in the gateway outbox. Delivery retries publish those
+saved parts; they never resubmit a backend Query, rerun a tool or recreate the
+conversation. Each part has at most **three total claims**, including a failure
+before Slack HTTP begins. The two ordinary backoffs are 15 and 60 seconds from
+the preceding result's `finished_at`. The existing Slack POST timeout is 10
+seconds. There is no additional global deadline for a healthy backend task.
+
+An ordinary backoff delays only its part and preserves response ordering in that
+thread. Other threads can send. A real `429 Retry-After` retains the shared bot
+cooldown across threads and restart. Sender pacing remains one second per bot.
+An unconfirmed POST may already have been accepted: automatic retries can produce
+up to three copies of a part. This duplicate risk is accepted; delivery is not
+exactly once.
+
+A permanent rejection ends the response immediately unless a supported length
+repair fits within the remaining budget. Budget exhaustion also ends it. The
+affected part becomes `abandoned`, remaining unsent parts of the same answer
+become `skipped`, and subsequent answers in the thread are released. Already
+confirmed prefixes and the complete backend result remain. Length-only
+shortening retains the original format and marks `response_truncated`; see
+[response presentation](response-presentation.md#slack-delivery-limits-and-shortened-responses).
+
+One `delivery_failure_notice` is stored per ended answer, with the existing web
+conversation link when available. It has its own three-claim budget and attempt
+history. It does not block later answers, and its own failure cannot create
+another failure notice. Successful notice delivery is not proof that the answer
+was delivered. Neither Slack availability nor delivery of the fallback link is
+guaranteed during an outage.
+
+Every real claim atomically records a `slack_delivery_attempt` child with outcome
+`started` and its attempt number. A claim is not proof of a POST: metadata,
+policy, cancellation or context acquisition can fail first. Parent state and the
+attempt result commit together. Outcomes are `started`, `delivered`, `rejected`,
+`unknown` and `not_sent`, including successful first sends and retries. Exact
+duplicate receipts are idempotent; an older attempt cannot overwrite a newer
+claim. The table records controlled code/category, optional HTTP status and
+measured duration, confirmed Slack ID and controlled diagnostic summaries.
+Missing HTTP/duration/finish observations remain SQL `NULL` and JSON `null`;
+observed zero duration remains a valid measurement. Raw dependency errors,
+response bodies, headers, tokens and message content are not saved in this history.
+The table covers outbox publications, not progress-message edits or native session
+status calls. `status --limit` bounds its `slack_delivery_attempts` collection
+independently, default 100 and maximum 1000 rows.
+
+Startup closes an interrupted new `started` attempt as `unknown` and schedules
+any remaining budget. Legacy `sending`/`delivery_unknown` records retain their
+existing counters; missing historical rows are not invented. A legacy counter
+of 1 permits at most attempts 2 and 3. Old `failed` or already exhausted records
+use local finalization without a POST, new counter or fake history. A
+`FinalizeOnly` selection does not write `sending`: if the process stops before
+local completion, a permanent legacy failure remains permanent. Finalization
+and the single notice are committed under the existing physical thread owner
+before its local preparation returns.
+
+Outbox recovery is independent of progress state, including old `settled` or
+`failed` messages. Completed pending delivery does not repeatedly edit
+`Delivering...`. Terminal message phases `completed`, `completed_shortened`,
+`delivered` and `delivery_uncertain` each get one final edit attempt. Errors and
+restarts do not repeat an unchanged final edit; actual phase changes can wake a
+new final state. Manually `skipped` progress stays muted. Authentication and
+native Slack session status retain their separate contracts. See
+[request status](request-status.md).
+
+Removing or replacing an integration assignment does not authorize a new
+assignment to publish its old answers, shortened parts, authentication notices
+or failure notices. Configuration reconciliation locally marks such inactive
+assignment records `abandoned`, including pending retries, legacy `failed` and
+`delivery_unknown` rows. It clears their retry date while preserving counters,
+attempt history and already delivered parts, so stopped publications do not pin
+content retention. Only an integration-closure notice can use an available
+replacement transport for the same physical bot; without that transport the
+notice is also abandoned. A confirmed `completed_shortened` response and its
+deliberately skipped tail are already terminal and do not produce a false
+integration-closure notice.
+
+For database diagnosis, use bounded metadata joins rather than loading prompts,
+reply bodies or credentials:
+
+```sql
+SELECT a.id, a.outgoing_message_id, a.attempt_number,
+       a.started_at, a.finished_at, a.outcome,
+       a.error_code, a.error_category, a.http_status, a.duration_ms,
+       a.slack_message_id,
+       m.job_id, m.slack_message_index, m.slack_message_kind,
+       m.slack_delivery_state, m.slack_delivery_attempts,
+       m.slack_delivery_next_attempt_at,
+       j.integration_id, j.slack_channel_id, j.slack_thread_root_message_id,
+       j.gateway_request_id, j.gateway_execution_state,
+       j.slack_progress_state, j.slack_progress_phase, j.slack_progress_reason,
+       b.backend_conversation_id
+FROM slack_delivery_attempt a
+JOIN slack_outgoing_message m ON m.id = a.outgoing_message_id
+JOIN gateway_job j ON j.id = m.job_id
+LEFT JOIN conversation_binding b ON b.id = j.conversation_binding_id
+ORDER BY a.id DESC
+LIMIT 100;
+```
+
+A legacy delivery with no history has no invented error details. Inspect it from
+`slack_outgoing_message`/`gateway_job` as well as this history view. Operational IDs
+and account names still require appropriate access. Retention explicitly removes
+attempt children in bounded batches before deleting their outgoing parent, so
+ended failures do not pin history indefinitely.
+
 ## Resolve one uncertain delivery
 
-First inspect its `delivery-id`, `job_id` and binding to identify the exact channel,
-thread and reply part. Check the message in Slack manually. The command below
-does **not** look up Slack or verify that a timestamp really belongs to that part.
-Use the reply's timestamp, not the root thread timestamp.
+This offline command remains available for a legacy `delivery_unknown` part
+before automatic recovery changes it to `pending`. Stop the gateway first,
+inspect the exact `delivery-id`, job, binding, channel and thread, then verify the
+message in Slack manually. Normal delivery recovery does not require this action.
+The command does not query Slack or verify a supplied timestamp.
 
-If the reply is visibly present and verified:
+If the reply is visibly present and verified, use its timestamp, not the root:
 
 ```sh
 go run ./cmd/slack-ai-gateway resolve-delivery \
   --config "$HOME/.slack-ai-gateway/config/gateway.local.yaml" \
   --delivery-id 123 --action delivered --slack-ts '1790882981.053349'
 ```
-
-The ID and timestamp above are illustrative; replace them with verified values.
-This marks only that `delivery_unknown` part delivered and records an audit row.
-It does not post a message. Subsequent parts become eligible for normal delivery
-when the runtime resumes, subject to other ordering/rate-limit constraints.
 
 If a retry is explicitly chosen after investigation, accept the duplicate risk:
 
@@ -472,55 +583,36 @@ go run ./cmd/slack-ai-gateway resolve-delivery \
   --delivery-id 123 --action retry --confirm-duplicate-risk
 ```
 
-Slack might already contain the original message: **this can produce a duplicate**.
-The command queues exactly the existing stored part and records the decision in
-`slack_delivery_resolution`. It does not resend immediately, re-render the content,
-re-run Agently or affect another part. Actual retry happens in a subsequent runtime
-session. Repeated resolution of a part no longer in `delivery_unknown` is rejected.
-The state update and audit row commit together. Audit records contain the delivery,
-action, timestamp, time and risk confirmation, not an authenticated operator ID;
-filesystem access for SQLite, or database credentials and grants for MySQL,
-remain the administrative boundary for these operator commands.
+These IDs are examples. The first command marks that part delivered without a
+POST; the second queues the exact saved part. Both append an atomic decision to
+`slack_delivery_resolution`. They do not reset its attempt counter, grant an
+extra budget, re-render the answer or rerun backend work. A record already moved
+to `pending`, `abandoned` or another state is not eligible for this legacy
+resolution. An exhausted counter still causes local finalization after restart.
+Resolution history records the decision and risk acknowledgement, not an
+authenticated operator identity. Database/filesystem access is the administrative
+boundary. Eligible full retention can remove this audit with its parent graph.
 
-Resolution audit rows are append-only during normal operation. Eligible full
-conversation retention can remove them with their outgoing messages; body cleanup
-uses `UPDATE` and preserves the audit. See
-[retention dependencies](schema.md#retention).
+The original author's current policy and binding are checked before actual
+publication; channel metadata is refreshed per reply job and roles may be cached
+for 60 seconds. Policy denial records `not_sent` and ends that response.
+Unavailable metadata or rejected Slack credentials consume the current claim and
+preserve any remaining budget while the runtime stops safely. Fix the cause
+before restart. Global storage/connection failures remain fatal; they are not
+hidden by retry. Routing changes still require a normal stop, backup, offline
+validation and restart; closed backend execution states are not reopened.
 
-The gateway rechecks the original author's current policy before sending or retrying a part.
-Policy denial produces `failed` with no POST. Unavailable metadata or rejected
-Slack credentials before sending leave the exact part `pending` and stop the
-runtime, not `delivery_unknown`. Resolve the configuration/scope issue before
-restarting; no uncertain-delivery resolution is needed when no send happened.
-Channel facts are refreshed per reply job; roles may be cached for 60 seconds.
-Changing policy does not rewrite old bindings, un-fail denied deliveries, or
-reopen a closed conversation. There is no CLI to reopen those execution states.
-
-To change routing, stop normally, preserve/backup the database, edit YAML and
-validate offline, then restart. Removed-channel
-history is retained and no longer blocks startup; pending work is checked against
-the new policy. Wrong app/workspace/principal/owner and smoke data remain fatal.
-The one-second sender pacing and durable 429 cooldown apply across all channels.
-
-The existing `delivery_requires_attention` warning includes `delivery_id`,
-`job_id`, delivery `state` and `reason`. For attempted sends it also records a
-fixed diagnostic `category` and `duration_ms`; `slack_code` and `http_status`
-are present only when available. Categories distinguish timeouts, cancellation,
-network and HTTP failures, Slack API errors, malformed JSON or Retry-After,
-missing message IDs, destination mismatches and remaining unknown errors.
-Slack codes contain only lowercase ASCII letters, digits and underscores, with
-at most 64 characters. Raw errors, response bodies, URLs, credentials and
-message content are not retained in these diagnostics; SDK debug stays disabled.
-These fields do not change delivery state or retry decisions. In particular,
-an ambiguous POST still remains `delivery_unknown` without automatic replay.
-They cannot reconstruct details lost by an older gateway version.
+`delivery_requires_attention` retains fixed state/reason, code/category and
+observed HTTP/duration diagnostics without SDK debug or raw payloads. The durable
+attempt table makes new results available even when logs cannot be accessed;
+it cannot reconstruct errors from an older runtime.
 
 ## Retention
 
-Earlier SQLite development files need a fresh baseline; existing MySQL databases
-need the explicit
-[MySQL upgrade](mysql.md#upgrade-an-existing-database-for-retention) before running
-this version. Runtime startup does not upgrade an existing schema.
+Canonical SQLite version-1 files need explicit offline migration 002; deployed
+MySQL databases need [version 4](mysql.md#prepare-an-existing-database-for-delivery-recovery)
+before this runtime starts. Unsupported SQLite development histories are rejected.
+Runtime startup does not upgrade an existing schema.
 
 Retention is opt-in inside each `integrations[]` entry. There is no root-level
 `retention` setting and no separate cleanup CLI. Start from the complete
@@ -633,10 +725,9 @@ disk reclamation are separate operations. See [the storage contract](schema.md#r
 ### Upgrade for retention
 
 1. Stop all gateway and operator processes using the SQLite database.
-2. The current SQLite baseline already includes retention. For an unused earlier
-   development database, retain the old file and configure a new SQLite path.
-   No historical SQLite data migration is supplied.
-3. From the repository root, initialize that new path explicitly:
+2. Take a consistent backup of the configured database/WAL family. Keep the same
+   path for a canonical version-1 database; no reset is needed.
+3. From the repository root, initialize or upgrade that path explicitly:
 
    ```sh
    go run ./cmd/slack-ai-gateway migrate --config "$HOME/.slack-ai-gateway/config/gateway.local.yaml"
@@ -645,12 +736,13 @@ disk reclamation are separate operations. See [the storage contract](schema.md#r
 4. Start the new gateway version. Enable retention per integration only when its
    ages and cleanup policy are suitable for that deployment.
 
-The single `001_initial.sql` initializes SQLite at version 1. Reapplying it
-through `migrate` validates its checksum and preserves current rows.
-`migrate` can use storage-only
+`001_initial.sql` remains unchanged. `002_delivery_attempt.sql` upgrades it to
+version 2 while preserving outbox, resolution audit and identity sequences.
+Reapplying through `migrate` validates checksums and preserves rows.
+Unsupported earlier histories are not silently rebaselined. `migrate` can use storage-only
 configuration and does not contact Slack or the backend. `run` initializes a
 missing SQLite file but does not upgrade an existing database. MySQL uses the
-separate [versioned DDL upgrade](mysql.md#upgrade-an-existing-database-for-retention);
+separate [versioned DDL upgrade](mysql.md#prepare-an-existing-database-for-delivery-recovery);
 the SQLite command does not migrate MySQL.
 
 ## Current execution boundary
@@ -712,12 +804,23 @@ progress message urgent again. Unchanged outage messages follow the configured
 refresh interval; actual phase changes can be published earlier, subject to
 pacing and cooldowns. Once Agently confirms completion, progress moves to
 `delivering` while the response is prepared and sent, and reaches `completed`
-only after all response parts are confirmed delivered. Once the completed job
+only after all planned response parts are confirmed delivered. Confirmed
+shortening ends with `completed_shortened`. Once the completed job
 and its response are persisted, message-status publication pauses while delivery
 remains pending. The existing Slack message keeps its last text and elapsed time;
 real delivery receipts can reactivate the final status. This also stops repeated
-`Delivering` edits for existing blocked deliveries after restart. It does not
-retry or unblock their response parts.
+`Delivering` edits for existing deliveries after restart. The outbox independently
+uses its three-claim budget and row-local backoff to deliver or end the response.
+
+If an earlier response in the same thread has failed or has unconfirmed delivery,
+the gateway explains the confirmed blocker with terminal `delivery_uncertain`
+text, including for an existing paused status after upgrade. Each terminal
+delivery message phase consumes one final edit attempt; success, an unconfirmed
+result or a pre-send failure ends it. Restart does not repeat it while facts are
+unchanged. Real delivery phase changes can wake a newer final state, and actual
+`Retry-After` still applies to other traffic. Abandonment releases subsequent
+responses without reopening or replaying backend execution. See
+[automatic delivery](#automatic-delivery-and-attempt-history).
 
 Unlike the storage operator commands, `check-agently` for `oob_session` contacts
 the IdP and Agently to create and validate an authentication session. For
@@ -742,14 +845,13 @@ the former uncertainty flag; its presence means the current state is uncertain.
 The diagnostic JSON boolean `backend_observation_uncertain` is derived from that
 date, and `backend_observation_uncertain_since_ms` exposes its UTC epoch time.
 
-This developer change updates the existing baseline definitions only. There is
-no automatic schema upgrade on startup and no new migration command/file. Deploy
-the matching schema before the new binary; the former binary requires its former
-column. Production schema is managed separately through Skeema. The local MySQL
-cutover preserves rows and assigns one cutover timestamp to former nonzero flags
-because the original outage start was not recorded. Closed work stays closed.
-Unused SQLite archives retain their original schema history and are not silently
-rebaselined.
+These observation fields are part of the supported baseline and remain separate
+from delivery-attempt diagnostics. Existing SQLite migration 001 is unchanged;
+explicit migration 002 adds delivery history and the expanded outgoing checks.
+MySQL uses exact versioned transitions through version 4. Deploy the matching
+schema before the binary; runtime startup does not migrate an existing database.
+Skeema maintains table definitions, while the gateway script owns MySQL version
+metadata. Unsupported SQLite histories are not silently rebaselined.
 
 An authoritative completed work-discovery round retires idle thread scheduling
 entries. If an empty claim or outbound preparation finishes after that round,

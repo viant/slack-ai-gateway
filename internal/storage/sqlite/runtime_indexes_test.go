@@ -33,7 +33,9 @@ func TestBaselineRuntimeIndexesPreserveRowsOnReapply(t *testing.T) {
 	s, err := Open(ctx, path, false)
 	storetest.Must(t, err)
 	defer s.Close()
-	storetest.Must(t, s.CheckSchema(ctx))
+	if err = s.CheckSchema(ctx); err == nil {
+		t.Fatal("version-one database accepted before explicit migration")
+	}
 	storetest.Must(t, s.Migrate(ctx))
 	inspection := fixtureDB(t, s)
 	var id int64

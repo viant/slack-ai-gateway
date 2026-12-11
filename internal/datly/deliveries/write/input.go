@@ -8,6 +8,7 @@ type Input struct {
 	WriterKeys                      []WriterKeysRow                        `codec:"structql,'uri=datly_deliveries_write_writer:sql/writer_keys.sql'" parameter:"WriterKeys,kind=param,in=Rows,cardinality=Many"`
 	CurrentWriter                   []*CurrentWriterView                   `parameter:"CurrentWriter,kind=view,in=CurrentWriter,cardinality=Many" sql:"uri=datly_deliveries_write_writer:sql/current_writer.sql" view:"CurrentWriter,table=slack_outgoing_message"`
 	CurrentSlackDeliveryResolutions []*CurrentSlackDeliveryResolutionsView `parameter:"CurrentSlackDeliveryResolutions,kind=view,in=CurrentSlackDeliveryResolutions,cardinality=Many" sql:"uri=datly_deliveries_write_writer:sql/current_slack_delivery_resolutions.sql" view:"CurrentSlackDeliveryResolutions,table=slack_delivery_resolution"`
+	CurrentDeliveryAttempts         []*CurrentDeliveryAttemptsView         `parameter:"CurrentDeliveryAttempts,kind=view,in=CurrentDeliveryAttempts,cardinality=Many" sql:"uri=datly_deliveries_write_writer:sql/current_delivery_attempts.sql" view:"CurrentDeliveryAttempts,table=slack_delivery_attempt"`
 	_writerHandlerReadIndexes       *WriterHandlerReadIndexes              `json:"-" sqlx:"-"`
 	Has                             *InputHas                              `json:"-" setMarker:"true" sqlx:"-" typeName:"InputHas"`
 }
@@ -17,4 +18,5 @@ type InputHas struct {
 	WriterKeys                      bool
 	CurrentWriter                   bool
 	CurrentSlackDeliveryResolutions bool
+	CurrentDeliveryAttempts         bool
 }

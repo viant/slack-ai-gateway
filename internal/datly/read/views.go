@@ -60,6 +60,7 @@ type GatewayJob struct {
 	IntegrationIdentityMode          string                  `json:"integrationIdentityMode" sqlx:"integration_identity_mode"`
 	Earlier                          int                     `json:"earlier" sqlx:"earlier"`
 	Blocked                          int                     `json:"blocked" sqlx:"blocked"`
+	DeliveryBlocked                  int                     `json:"deliveryBlocked" sqlx:"delivery_blocked"`
 	ConversationBinding              *ConversationBinding    `json:"conversationBinding" on:"IntegrationId:gateway_jobs.integration_id=IntegrationId:conversation_binding.integration_id,ConversationBindingId:gateway_jobs.conversation_binding_id=Id:conversation_binding.id" sql:"uri=internal_datly_read_reader:sql/conversation_binding.sql" view:"conversation_binding,type=ConversationBinding,table=conversation_binding"`
 	SlackOutgoingMessages            []*SlackOutgoingMessage `json:"slackOutgoingMessages" on:"Id:gateway_jobs.id=JobId:slack_outgoing_messages.job_id" view:"slack_outgoing_messages,type=SlackOutgoingMessage,table=slack_outgoing_message,selectorNoLimit=true"`
 	GatewayJobAttachments            []*GatewayJobAttachment `json:"gatewayJobAttachments" on:"Id:gateway_jobs.id=JobId:gateway_job_attachments.job_id" sql:"uri=internal_datly_read_reader:sql/gateway_job_attachments.sql" view:"gateway_job_attachments,type=GatewayJobAttachment,selectorNoLimit=true"`

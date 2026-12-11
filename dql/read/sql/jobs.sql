@@ -19,7 +19,8 @@ SELECT j.*,
  OR earlier.gateway_execution_state IN ('processing','querying','needs_review'))) AS earlier,
  EXISTS(SELECT 1 FROM gateway_job blocked WHERE blocked.integration_id=j.integration_id AND blocked.slack_channel_id=j.slack_channel_id
  AND blocked.slack_thread_root_message_id=j.slack_thread_root_message_id AND blocked.id<>j.id
- AND j.gateway_job_kind='prompt' AND blocked.gateway_job_kind='prompt' AND blocked.gateway_execution_state='needs_review') AS blocked
+ AND j.gateway_job_kind='prompt' AND blocked.gateway_job_kind='prompt' AND blocked.gateway_execution_state='needs_review') AS blocked,
+ ${embed:delivery_blocked.sql} AS delivery_blocked
 FROM gateway_job j
 #if(($Mode == "claim") || ($Mode == "claim_account"))
 WHERE j.id = (
@@ -52,7 +53,9 @@ WHERE 1=1
 #if($IntegrationID != 0)
 AND j.integration_id=$IntegrationID
 #end
- AND j.gateway_job_kind='prompt' AND j.slack_progress_state='sending'
+ AND j.gateway_job_kind='prompt'
+ AND (j.slack_progress_state='sending' OR (j.gateway_execution_state='completed' AND j.slack_progress_state='settled'
+  AND j.slack_progress_phase='delivering' AND j.slack_progress_reason='completed_delivery_status_paused'))
 ${embed:thread_scope.sql}
 #if(($Mode != "key") && ($Mode != "publication"))
 ${embed:retention_scope.sql}
@@ -104,9 +107,10 @@ AND EXISTS (SELECT 1 FROM integration thread_integration WHERE thread_integratio
  AND thread_integration.slack_app_id=$AppID AND thread_integration.slack_workspace_id=$WorkspaceID)
 AND j.gateway_job_kind='prompt'
 AND (j.slack_progress_mode IN ('message','hybrid') OR j.slack_progress_message_id<>'')
-AND j.slack_progress_state IN ('ready','sending','settled')
-AND (j.gateway_execution_state NOT IN ('completed','rejected') OR j.slack_progress_state IN ('ready','sending')
- OR j.slack_progress_phase='delivery_uncertain' OR (j.gateway_execution_state='completed' AND j.slack_progress_phase='delivering'))
+AND ((j.slack_progress_state IN ('ready','sending','settled')
+ AND (j.gateway_execution_state NOT IN ('completed','rejected') OR j.slack_progress_state IN ('ready','sending')
+  OR j.slack_progress_phase='delivery_uncertain' OR (j.gateway_execution_state='completed' AND j.slack_progress_phase='delivering')))
+ OR (j.slack_progress_state='failed' AND SUBSTR(j.slack_progress_reason,1,22)='delivery_status_final:'))
 #if(($Mode != "key") && ($Mode != "publication"))
 ${embed:retention_scope.sql}
 #end

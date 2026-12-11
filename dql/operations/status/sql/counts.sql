@@ -49,3 +49,15 @@ WHERE 1=1
  AND selected.slack_app_id=integration.slack_app_id AND selected.slack_workspace_id=integration.slack_workspace_id)
 #end
 GROUP BY a.slack_publication_state
+UNION ALL
+SELECT 1 AS snapshot_id,'slack_delivery_attempt.outcome' AS table_name,a.outcome AS state,COUNT(*) AS row_count
+FROM slack_delivery_attempt a JOIN slack_outgoing_message m ON m.id=a.outgoing_message_id
+JOIN gateway_job j ON j.id=m.job_id JOIN integration integration ON integration.id=j.integration_id
+WHERE 1=1
+#if($IntegrationID != 0)
+AND integration.id=$IntegrationID
+#end
+#if($IntegrationName != "")
+AND integration.name=$IntegrationName
+#end
+GROUP BY a.outcome

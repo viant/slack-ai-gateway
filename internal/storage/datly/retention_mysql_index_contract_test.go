@@ -206,6 +206,7 @@ func mysqlIndexContractStep(t *testing.T, f *retentionFixture, retention gateway
 + (SELECT COUNT(*) FROM gateway_job_attachment)
 + (SELECT COUNT(*) FROM slack_outgoing_message)
 + (SELECT COUNT(*) FROM slack_delivery_resolution)
++ (SELECT COUNT(*) FROM slack_delivery_attempt)
 + (SELECT COUNT(*) FROM slack_agent_session_publication)
 + (SELECT COUNT(*) FROM backend_user_session)
 + (SELECT COUNT(*) FROM backend_login_attempt)

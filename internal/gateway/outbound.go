@@ -9,6 +9,7 @@ import (
 // local storage work; Send performs policy/network work without a thread owner.
 type PreparedOutbound struct {
 	send         func(context.Context) OutboundResult
+	notSent      func(error) OutboundResult
 	ContextOwned bool
 	context      context.Context
 	release      func()
@@ -24,6 +25,13 @@ func (p *PreparedOutbound) AcquireContext(ctx context.Context, store Store) erro
 	}
 	var err error
 	p.context, p.release, err = AcquireContext(ctx, store)
+	if err != nil && p.notSent != nil {
+		// The claim is already durable. Let the normal receipt stage record
+		// known non-submission with its fresh, detached save deadline.
+		p.context = nil
+		p.send = func(context.Context) OutboundResult { return p.notSent(err) }
+		return nil
+	}
 	return err
 }
 

@@ -63,6 +63,10 @@ func TestAccountMismatch030DurableNoticeAndContinuation(t *testing.T) {
 					auth028Must(t, s.FailDelivery(ctx, prior.ID))
 				case "delivery_unknown":
 					auth028Must(t, s.DeliveryUnknown(ctx, prior.ID))
+					// Model an exhausted legacy response. New runtimes finalize it
+					// locally before dispatching the independent account notice.
+					_, err = db.Exec("UPDATE slack_outgoing_message SET slack_delivery_attempts=? WHERE id=?", gateway.MaxDeliveryAttempts, prior.ID)
+					auth028Must(t, err)
 				default:
 					auth028Must(t, s.Delivered(ctx, prior.ID, "300.000002"))
 				}
@@ -81,6 +85,29 @@ func TestAccountMismatch030DurableNoticeAndContinuation(t *testing.T) {
 				// Startup recovery must retain this pending notice and terminal job.
 				auth028Must(t, s.Recover(ctx))
 				settleAccountNoticeStatus(t, s)
+				if test.prior != "delivered" {
+					legacy, err := s.ClaimDelivery(ctx)
+					auth028Must(t, err)
+					wantAttempts := 1
+					if test.prior == "delivery_unknown" {
+						wantAttempts = gateway.MaxDeliveryAttempts
+					}
+					if legacy == nil || legacy.ID != prior.ID || !legacy.FinalizeOnly || legacy.State != test.prior || legacy.Attempts != wantAttempts {
+						t.Fatalf("legacy response was not offered for local finalization: %+v", legacy)
+					}
+					auth028Must(t, s.FinishDelivery(ctx, *legacy, gateway.DeliveryResult{Outcome: gateway.DeliveryOutcomeNotSent}))
+					var state, outcome string
+					var attempts, history int
+					auth028Must(t, db.QueryRow("SELECT slack_delivery_state,slack_delivery_attempts FROM slack_outgoing_message WHERE id=?", prior.ID).Scan(&state, &attempts))
+					auth028Must(t, db.QueryRow("SELECT COUNT(*),MIN(outcome) FROM slack_delivery_attempt WHERE outgoing_message_id=?", prior.ID).Scan(&history, &outcome))
+					wantOutcome := "rejected"
+					if test.prior == "delivery_unknown" {
+						wantOutcome = "unknown"
+					}
+					if state != "abandoned" || attempts != wantAttempts || history != 1 || outcome != wantOutcome {
+						t.Fatal("local finalization retried the response or fabricated attempt history")
+					}
+				}
 				notice, err := s.ClaimDelivery(ctx)
 				auth028Must(t, err)
 				if notice == nil || notice.JobID != job.ID || notice.Kind != gateway.DeliveryAuthenticationNotice || notice.Part >= 0 || notice.Format != gateway.ReplyPlain || !strings.Contains(notice.Text, "alice-login") || !strings.Contains(notice.Text, "bob-login") {

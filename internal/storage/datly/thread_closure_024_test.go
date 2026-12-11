@@ -462,7 +462,7 @@ func TestThreadClosure024RetainsInFlightStatusReceipts(t *testing.T) {
 	}
 }
 
-func TestThreadClosure024NoticePassesUnknownDeliveryWithoutReplayingIt(t *testing.T) {
+func TestThreadClosure024NoticeAndLocalReplyFollowExhaustedLegacyDelivery(t *testing.T) {
 	for _, driver := range []string{"sqlite", "mysql"} {
 		t.Run(driver, func(t *testing.T) {
 			ctx := context.Background()
@@ -477,7 +477,14 @@ func TestThreadClosure024NoticePassesUnknownDeliveryWithoutReplayingIt(t *testin
 			storetest.Must(t, store.Complete(ctx, original.ID, original.GatewayRequestID, "old answer", []gateway.ReplyPart{{Text: "old answer", Format: gateway.ReplyPlain}}))
 			oldPart, err := store.ClaimDelivery(ctx)
 			storetest.Must(t, err)
+			if oldPart == nil {
+				t.Fatal("missing original response")
+			}
 			storetest.Must(t, store.DeliveryUnknown(ctx, oldPart.ID))
+			// This pre-040 row has already spent its complete publication budget.
+			// The native owner must finalize it locally, without another Slack send.
+			_, err = db.Exec("UPDATE slack_outgoing_message SET slack_delivery_attempts=? WHERE id=?", gateway.MaxDeliveryAttempts, oldPart.ID)
+			storetest.Must(t, err)
 			before := closure024Job(t, root, original.ID)
 			question := message
 			question.EventID, question.MessageTS = "uncertain-following-query", "245.000002"
@@ -490,28 +497,56 @@ func TestThreadClosure024NoticePassesUnknownDeliveryWithoutReplayingIt(t *testin
 			storetest.Must(t, store.BeginQuery(ctx, job.ID))
 			_, err = store.CloseThread(ctx, job.ID, "reconciliation_deadline")
 			storetest.Must(t, err)
+			legacy, err := store.ClaimDelivery(ctx)
+			storetest.Must(t, err)
+			if legacy == nil || legacy.ID != oldPart.ID || !legacy.FinalizeOnly || legacy.Attempts != gateway.MaxDeliveryAttempts {
+				t.Fatalf("legacy response did not receive local-only finalization: %+v", legacy)
+			}
+			storetest.Must(t, store.FinishDelivery(ctx, *legacy, gateway.DeliveryResult{Outcome: gateway.DeliveryOutcomeNotSent}))
 			closed, err := store.ClaimDelivery(ctx)
 			storetest.Must(t, err)
 			if closed == nil || closed.JobID != job.ID {
 				t.Fatalf("old uncertain response blocked the definitive closure notice: %+v", closed)
 			}
 			storetest.Must(t, store.DeliveryUnknown(ctx, closed.ID))
-			if repeat, err := store.ClaimDelivery(ctx); err != nil || repeat != nil {
-				t.Fatalf("unknown closure notice was automatically repeated: %+v %v", repeat, err)
+			// Notices also have a finite budget. Model a legacy exhausted notice;
+			// its finalization must neither replay it nor change the closed job.
+			_, err = db.Exec("UPDATE slack_outgoing_message SET slack_delivery_attempts=? WHERE id=?", gateway.MaxDeliveryAttempts, closed.ID)
+			storetest.Must(t, err)
+			final, err := store.ClaimDelivery(ctx)
+			storetest.Must(t, err)
+			if final == nil || final.ID != closed.ID || !final.FinalizeOnly || final.Attempts != gateway.MaxDeliveryAttempts {
+				t.Fatalf("exhausted closure notice did not stop further sends: %+v", final)
 			}
+			storetest.Must(t, store.FinishDelivery(ctx, *final, gateway.DeliveryResult{Outcome: gateway.DeliveryOutcomeNotSent}))
 			question.EventID, question.MessageTS = "closed-thread-local-reply", "245.000003"
 			_, err = store.Enqueue(ctx, question)
 			storetest.Must(t, err)
+			// Each abandoned response creates one failure notice. Even while both
+			// notices are in flight, they must not become barriers for a local reply.
+			for range 2 {
+				notice, err := store.ClaimDelivery(ctx)
+				storetest.Must(t, err)
+				if notice == nil || notice.Kind != gateway.DeliveryFailureNotice || notice.FinalizeOnly || notice.Attempts != 1 || notice.JobID != original.ID && notice.JobID != job.ID {
+					t.Fatalf("missing independent bounded failure notice: %+v", notice)
+				}
+				metadata, err := store.GetDeliveryContext(ctx, *notice)
+				storetest.Must(t, err)
+				if metadata.Message.ThreadKey != question.ThreadKey || metadata.Message.AuthorID != question.AuthorID {
+					t.Fatal("failure notice changed the original Slack destination")
+				}
+			}
 			local, err := store.ClaimDelivery(ctx)
 			storetest.Must(t, err)
 			if local == nil || local.ID == oldPart.ID || local.ID == closed.ID {
 				t.Fatal("a local closed-thread reply was blocked or retried an uncertain message")
 			}
-			var unknown int
-			storetest.Must(t, db.QueryRow("SELECT COUNT(*) FROM slack_outgoing_message WHERE slack_delivery_state='delivery_unknown'").Scan(&unknown))
+			var abandoned, history, observed int
+			storetest.Must(t, db.QueryRow("SELECT COUNT(*) FROM slack_outgoing_message WHERE id IN (?,?) AND slack_delivery_state='abandoned' AND slack_delivery_attempts=?", oldPart.ID, closed.ID, gateway.MaxDeliveryAttempts).Scan(&abandoned))
+			storetest.Must(t, db.QueryRow("SELECT COUNT(*),COALESCE(SUM(CASE WHEN attempt_number=1 AND outcome='unknown' THEN 1 ELSE 0 END),0) FROM slack_delivery_attempt WHERE outgoing_message_id IN (?,?)", oldPart.ID, closed.ID).Scan(&history, &observed))
 			after := closure024Job(t, root, original.ID)
-			if unknown != 2 || after.State != before.State || after.Reason != before.Reason || after.Outcome != before.Outcome || after.ExecutionFinishedAt != before.ExecutionFinishedAt {
-				t.Fatal("closure altered completed history or uncertain delivery evidence")
+			if abandoned != 2 || history != 2 || observed != 2 || after.State != before.State || after.Reason != before.Reason || after.Outcome != before.Outcome || after.ExecutionFinishedAt != before.ExecutionFinishedAt {
+				t.Fatal("closure changed execution history or lost bounded uncertain delivery evidence")
 			}
 		})
 	}

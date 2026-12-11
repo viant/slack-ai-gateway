@@ -82,7 +82,7 @@ func assertDeliveryCascades(t *testing.T, db *sql.DB) {
 		var table, column, parent, action string
 		storetest.Must(t, rows.Scan(&table, &column, &parent, &action))
 		key := table + "." + column + "->" + parent
-		if key == "slack_outgoing_message.job_id->gateway_job" || key == "slack_delivery_resolution.outgoing_message_id->slack_outgoing_message" || key == "gateway_job_attachment.job_id->gateway_job" {
+		if key == "slack_outgoing_message.job_id->gateway_job" || key == "slack_delivery_resolution.outgoing_message_id->slack_outgoing_message" || key == "slack_delivery_attempt.outgoing_message_id->slack_outgoing_message" || key == "gateway_job_attachment.job_id->gateway_job" {
 			if action != "CASCADE" {
 				t.Fatalf("leaf relationship %s is %s", key, action)
 			}
@@ -92,8 +92,8 @@ func assertDeliveryCascades(t *testing.T, db *sql.DB) {
 		}
 	}
 	storetest.Must(t, rows.Err())
-	if len(cascades) != 3 {
-		t.Fatalf("expected exactly three leaf cascades, got %v", cascades)
+	if len(cascades) != 4 {
+		t.Fatalf("expected exactly four leaf cascades, got %v", cascades)
 	}
 }
 
@@ -240,7 +240,7 @@ func TestBaselineReapplyRejectsIncompatibleHistoryWithoutChangingData(t *testing
 			if failure == "checksum" {
 				_, err = db.Exec("UPDATE schema_migrations SET checksum='incompatible-baseline' WHERE version=1")
 			} else {
-				_, err = db.Exec("INSERT INTO schema_migrations(version,checksum,applied_at) VALUES(2,'retired-history','2026-01-01')")
+				_, err = db.Exec("INSERT INTO schema_migrations(version,checksum,applied_at) VALUES(99,'retired-history','2026-01-01')")
 			}
 			storetest.Must(t, err)
 			before := map[string][]string{}

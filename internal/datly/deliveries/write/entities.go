@@ -136,6 +136,16 @@ func (entity *SlackOutgoingMessage) SetSlackDeliveryResolutions(value []*SlackDe
 	}
 	entity.Has.SlackDeliveryResolutions = true
 }
+func (entity *SlackOutgoingMessage) GetDeliveryAttempts() []*SlackDeliveryAttempt {
+	return entity.DeliveryAttempts
+}
+func (entity *SlackOutgoingMessage) SetDeliveryAttempts(value []*SlackDeliveryAttempt) {
+	entity.DeliveryAttempts = value
+	if entity.Has == nil {
+		entity.Has = &SlackOutgoingMessageHas{}
+	}
+	entity.Has.DeliveryAttempts = true
+}
 func (entity *SlackDeliveryResolution) GetId() int {
 	return entity.Id
 }
@@ -196,7 +206,143 @@ func (entity *SlackDeliveryResolution) SetCreatedAt(value time.Time) {
 	}
 	entity.Has.CreatedAt = true
 }
+func (entity *SlackDeliveryAttempt) GetId() int {
+	return entity.Id
+}
+func (entity *SlackDeliveryAttempt) SetId(value int) {
+	entity.Id = value
+	if entity.Has == nil {
+		entity.Has = &SlackDeliveryAttemptHas{}
+	}
+	entity.Has.Id = true
+}
+func (entity *SlackDeliveryAttempt) GetOutgoingMessageId() int {
+	return entity.OutgoingMessageId
+}
+func (entity *SlackDeliveryAttempt) SetOutgoingMessageId(value int) {
+	entity.OutgoingMessageId = value
+	if entity.Has == nil {
+		entity.Has = &SlackDeliveryAttemptHas{}
+	}
+	entity.Has.OutgoingMessageId = true
+}
+func (entity *SlackDeliveryAttempt) GetAttemptNumber() int {
+	return entity.AttemptNumber
+}
+func (entity *SlackDeliveryAttempt) SetAttemptNumber(value int) {
+	entity.AttemptNumber = value
+	if entity.Has == nil {
+		entity.Has = &SlackDeliveryAttemptHas{}
+	}
+	entity.Has.AttemptNumber = true
+}
+func (entity *SlackDeliveryAttempt) GetStartedAt() time.Time {
+	return entity.StartedAt
+}
+func (entity *SlackDeliveryAttempt) SetStartedAt(value time.Time) {
+	entity.StartedAt = value
+	if entity.Has == nil {
+		entity.Has = &SlackDeliveryAttemptHas{}
+	}
+	entity.Has.StartedAt = true
+}
+func (entity *SlackDeliveryAttempt) GetFinishedAt() *time.Time {
+	return entity.FinishedAt
+}
+func (entity *SlackDeliveryAttempt) SetFinishedAt(value *time.Time) {
+	entity.FinishedAt = value
+	if entity.Has == nil {
+		entity.Has = &SlackDeliveryAttemptHas{}
+	}
+	entity.Has.FinishedAt = true
+}
+func (entity *SlackDeliveryAttempt) GetOutcome() string {
+	return entity.Outcome
+}
+func (entity *SlackDeliveryAttempt) SetOutcome(value string) {
+	entity.Outcome = value
+	if entity.Has == nil {
+		entity.Has = &SlackDeliveryAttemptHas{}
+	}
+	entity.Has.Outcome = true
+}
+func (entity *SlackDeliveryAttempt) GetErrorCode() string {
+	return entity.ErrorCode
+}
+func (entity *SlackDeliveryAttempt) SetErrorCode(value string) {
+	entity.ErrorCode = value
+	if entity.Has == nil {
+		entity.Has = &SlackDeliveryAttemptHas{}
+	}
+	entity.Has.ErrorCode = true
+}
+func (entity *SlackDeliveryAttempt) GetErrorCategory() string {
+	return entity.ErrorCategory
+}
+func (entity *SlackDeliveryAttempt) SetErrorCategory(value string) {
+	entity.ErrorCategory = value
+	if entity.Has == nil {
+		entity.Has = &SlackDeliveryAttemptHas{}
+	}
+	entity.Has.ErrorCategory = true
+}
+func (entity *SlackDeliveryAttempt) GetHttpStatus() *int {
+	return entity.HttpStatus
+}
+func (entity *SlackDeliveryAttempt) SetHttpStatus(value *int) {
+	entity.HttpStatus = value
+	if entity.Has == nil {
+		entity.Has = &SlackDeliveryAttemptHas{}
+	}
+	entity.Has.HttpStatus = true
+}
+func (entity *SlackDeliveryAttempt) GetDurationMs() *int64 {
+	return entity.DurationMs
+}
+func (entity *SlackDeliveryAttempt) SetDurationMs(value *int64) {
+	entity.DurationMs = value
+	if entity.Has == nil {
+		entity.Has = &SlackDeliveryAttemptHas{}
+	}
+	entity.Has.DurationMs = true
+}
+func (entity *SlackDeliveryAttempt) GetDetails() *string {
+	return entity.Details
+}
+func (entity *SlackDeliveryAttempt) SetDetails(value *string) {
+	entity.Details = value
+	if entity.Has == nil {
+		entity.Has = &SlackDeliveryAttemptHas{}
+	}
+	entity.Has.Details = true
+}
+func (entity *SlackDeliveryAttempt) GetSlackMessageId() string {
+	return entity.SlackMessageId
+}
+func (entity *SlackDeliveryAttempt) SetSlackMessageId(value string) {
+	entity.SlackMessageId = value
+	if entity.Has == nil {
+		entity.Has = &SlackDeliveryAttemptHas{}
+	}
+	entity.Has.SlackMessageId = true
+}
 func (input *Input) ProjectCurrentSlackDeliveryResolutionsParentKeys(previous []*CurrentWriterView) ([]struct {
+	OutgoingMessageId int `sqlx:"outgoing_message_id"`
+}, error) {
+	result := []struct {
+		OutgoingMessageId int `sqlx:"outgoing_message_id"`
+	}{}
+	for _, row := range previous {
+		if row == nil {
+			continue
+		}
+		result = append(result, struct {
+			OutgoingMessageId int `sqlx:"outgoing_message_id"`
+		}{OutgoingMessageId: row.Id})
+	}
+	return result, nil
+}
+func (input *Input) ProjectCurrentDeliveryAttemptsParentKeys(previous []*CurrentWriterView) ([]struct {
 	OutgoingMessageId int `sqlx:"outgoing_message_id"`
 }, error) {
 	result := []struct {

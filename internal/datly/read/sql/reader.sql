@@ -19,7 +19,16 @@ SELECT * FROM  (SELECT j.*,
  OR earlier.gateway_execution_state IN ('processing','querying','needs_review'))) AS earlier,
  EXISTS(SELECT 1 FROM gateway_job blocked WHERE blocked.integration_id=j.integration_id AND blocked.slack_channel_id=j.slack_channel_id
  AND blocked.slack_thread_root_message_id=j.slack_thread_root_message_id AND blocked.id<>j.id
- AND j.gateway_job_kind='prompt' AND blocked.gateway_job_kind='prompt' AND blocked.gateway_execution_state='needs_review') AS blocked
+ AND j.gateway_job_kind='prompt' AND blocked.gateway_job_kind='prompt' AND blocked.gateway_execution_state='needs_review') AS blocked,
+ EXISTS(SELECT 1 FROM slack_outgoing_message pending_part
+ JOIN slack_outgoing_message earlier ON earlier.id<pending_part.id
+ JOIN gateway_job earlier_job ON earlier_job.id=earlier.job_id
+ WHERE pending_part.job_id=j.id AND pending_part.slack_message_kind IN ('response','response_truncated') AND pending_part.slack_delivery_state='pending'
+ AND earlier_job.integration_id=j.integration_id AND earlier_job.slack_channel_id=j.slack_channel_id
+ AND earlier_job.slack_thread_root_message_id=j.slack_thread_root_message_id
+ AND earlier.slack_delivery_state IN ('failed','delivery_unknown') AND earlier.slack_message_kind IN ('response','response_truncated')
+ AND j.gateway_execution_reason<>'conversation_closed' AND SUBSTR(j.gateway_execution_reason,1,20)<>'conversation_closed:')
+ AS delivery_blocked
 FROM gateway_job j
 #if(($Mode == "claim") || ($Mode == "claim_account"))
 WHERE j.id = (
@@ -113,20 +122,24 @@ AND (j.integration_id=$IntegrationID OR (
  #end
  )
  AND (j.slack_progress_state='ready' OR (j.slack_progress_state='settled' AND j.slack_progress_phase='delivery_uncertain'
- AND NOT EXISTS (SELECT 1 FROM slack_outgoing_message o WHERE o.job_id=j.id AND o.slack_delivery_state IN ('failed','delivery_unknown'))))
+ AND NOT EXISTS (SELECT 1 FROM slack_outgoing_message o WHERE o.job_id=j.id AND o.slack_message_kind<>'delivery_failure_notice' AND o.slack_delivery_state IN ('failed','delivery_unknown','abandoned'))
+ AND NOT (EXISTS(SELECT 1 FROM slack_outgoing_message pending_part
+ JOIN slack_outgoing_message earlier ON earlier.id<pending_part.id
+ JOIN gateway_job earlier_job ON earlier_job.id=earlier.job_id
+ WHERE pending_part.job_id=j.id AND pending_part.slack_message_kind IN ('response','response_truncated') AND pending_part.slack_delivery_state='pending'
+ AND earlier_job.integration_id=j.integration_id AND earlier_job.slack_channel_id=j.slack_channel_id
+ AND earlier_job.slack_thread_root_message_id=j.slack_thread_root_message_id
+ AND earlier.slack_delivery_state IN ('failed','delivery_unknown') AND earlier.slack_message_kind IN ('response','response_truncated')
+ AND j.gateway_execution_reason<>'conversation_closed' AND SUBSTR(j.gateway_execution_reason,1,20)<>'conversation_closed:')
+)))
  AND (j.slack_progress_next_attempt_at IS NULL OR j.slack_progress_next_attempt_at <= $Now)
  #if($Mode != "backend_status")
  AND (j.slack_progress_message_id='' OR j.slack_progress_revision>j.slack_progress_sent_revision
   OR j.slack_progress_phase IN ('backend_recovering','backend_blocked')
   OR j.slack_progress_refresh_at IS NULL OR j.slack_progress_refresh_at <= $Now
   OR (j.slack_progress_phase='delivery_uncertain' AND NOT EXISTS (SELECT 1 FROM slack_outgoing_message settled_part
-   WHERE settled_part.job_id=j.id AND settled_part.slack_delivery_state IN ('failed','delivery_unknown'))))
+   WHERE settled_part.job_id=j.id AND settled_part.slack_message_kind<>'delivery_failure_notice' AND settled_part.slack_delivery_state IN ('failed','delivery_unknown','abandoned'))))
  #end
-AND NOT EXISTS (SELECT 1 FROM slack_outgoing_message o JOIN gateway_job cdj ON cdj.id=o.job_id
- JOIN integration cd_integration ON cd_integration.id=cdj.integration_id
- JOIN integration own_integration ON own_integration.id=j.integration_id
- WHERE cd_integration.slack_app_id=own_integration.slack_app_id AND cd_integration.slack_workspace_id=own_integration.slack_workspace_id
- AND o.slack_delivery_state='pending' AND o.slack_delivery_next_attempt_at>$Now)
 AND NOT EXISTS (SELECT 1 FROM gateway_job sj
  JOIN integration si ON si.id=sj.integration_id JOIN integration oi ON oi.id=j.integration_id
  WHERE si.slack_app_id=oi.slack_app_id AND si.slack_workspace_id=oi.slack_workspace_id AND sj.slack_progress_rate_limited_until>$Now)
@@ -149,7 +162,9 @@ WHERE 1=1
 #if($IntegrationID != 0)
 AND j.integration_id=$IntegrationID
 #end
- AND j.gateway_job_kind='prompt' AND j.slack_progress_state='sending'
+ AND j.gateway_job_kind='prompt'
+ AND (j.slack_progress_state='sending' OR (j.gateway_execution_state='completed' AND j.slack_progress_state='settled'
+  AND j.slack_progress_phase='delivering' AND j.slack_progress_reason='completed_delivery_status_paused'))
 #if($PhysicalThread)
  AND j.slack_channel_id=$ChannelID AND j.slack_thread_root_message_id=$SlackThreadRootMessageID
  AND EXISTS (SELECT 1 FROM integration thread_integration WHERE thread_integration.id=j.integration_id
@@ -256,9 +271,10 @@ AND EXISTS (SELECT 1 FROM integration thread_integration WHERE thread_integratio
  AND thread_integration.slack_app_id=$AppID AND thread_integration.slack_workspace_id=$WorkspaceID)
 AND j.gateway_job_kind='prompt'
 AND (j.slack_progress_mode IN ('message','hybrid') OR j.slack_progress_message_id<>'')
-AND j.slack_progress_state IN ('ready','sending','settled')
-AND (j.gateway_execution_state NOT IN ('completed','rejected') OR j.slack_progress_state IN ('ready','sending')
- OR j.slack_progress_phase='delivery_uncertain' OR (j.gateway_execution_state='completed' AND j.slack_progress_phase='delivering'))
+AND ((j.slack_progress_state IN ('ready','sending','settled')
+ AND (j.gateway_execution_state NOT IN ('completed','rejected') OR j.slack_progress_state IN ('ready','sending')
+  OR j.slack_progress_phase='delivery_uncertain' OR (j.gateway_execution_state='completed' AND j.slack_progress_phase='delivering')))
+ OR (j.slack_progress_state='failed' AND SUBSTR(j.slack_progress_reason,1,22)='delivery_status_final:'))
 #if(($Mode != "key") && ($Mode != "publication"))
 AND (j.conversation_binding_id IS NULL OR NOT EXISTS (
  SELECT 1 FROM conversation_binding retired JOIN integration retired_owner ON retired_owner.id=retired.integration_id

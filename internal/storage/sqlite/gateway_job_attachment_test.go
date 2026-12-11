@@ -130,12 +130,19 @@ func TestAttachmentSchemaCheck(t *testing.T) {
 }
 
 func TestBaselineRequiresOwnedRowCascades(t *testing.T) {
-	for _, table := range []string{"gateway_job_attachment", "slack_outgoing_message", "slack_delivery_resolution"} {
+	for _, table := range []string{"gateway_job_attachment", "slack_outgoing_message", "slack_delivery_resolution", "slack_delivery_attempt"} {
 		t.Run(table, func(t *testing.T) {
 			list, err := migrationList()
 			storetest.Must(t, err)
-			schema := list[0].sql
-			start := strings.Index(schema, "CREATE TABLE "+table+" (")
+			schema := ""
+			for _, migration := range list {
+				schema += migration.sql + "\n"
+			}
+			definitionTable := table
+			if table == "slack_outgoing_message" || table == "slack_delivery_resolution" {
+				definitionTable += "_040"
+			}
+			start := strings.Index(schema, "CREATE TABLE "+definitionTable+" (")
 			end := start + strings.Index(schema[start:], ");")
 			definition := strings.Replace(schema[start:end], " ON DELETE CASCADE", "", 1)
 			if definition == schema[start:end] {
@@ -147,8 +154,10 @@ func TestBaselineRequiresOwnedRowCascades(t *testing.T) {
 			defer db.Close()
 			_, err = db.Exec(schema[:start] + definition + schema[end:])
 			storetest.Must(t, err)
-			_, err = db.Exec("INSERT INTO schema_migrations(version,checksum,applied_at) VALUES(1,?,'2026-01-01')", list[0].checksum)
-			storetest.Must(t, err)
+			for _, migration := range list {
+				_, err = db.Exec("INSERT INTO schema_migrations(version,checksum,applied_at) VALUES(?,?,'2026-01-01')", migration.version, migration.checksum)
+				storetest.Must(t, err)
+			}
 			s, err := Open(t.Context(), path, false)
 			storetest.Must(t, err)
 			defer s.Close()

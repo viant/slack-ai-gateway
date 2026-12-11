@@ -522,12 +522,18 @@ func TestDeliveryResolutionNeverRepeatsQuery(t *testing.T) {
 			work(t, w)
 			sender := &fakeSlack{err: errors.New("lost result")}
 			dw := gateway.DeliveryWorker{Store: s, Sender: sender}
-			if ok, err := dw.Step(ctx); !ok || err == nil {
-				t.Fatal("expected uncertain send")
+			// Model the legacy uncertain state before its administrative resolution.
+			// The current worker automatically retries through FinishDelivery, and
+			// startup recovery would also schedule that legacy unknown for retry.
+			claimed, err := s.ClaimDelivery(ctx)
+			storetest.Must(t, err)
+			if claimed == nil {
+				t.Fatal("missing legacy uncertain send")
 			}
-			s = reopen()
-			w.Store = s
-			dw.Store = s
+			if _, err := sender.Send(ctx, *claimed); err == nil {
+				t.Fatal("fixture did not lose its confirmation")
+			}
+			storetest.Must(t, s.DeliveryUnknown(ctx, claimed.ID))
 			status, err := s.Status(ctx, 10)
 			storetest.Must(t, err)
 			id := status.SlackOutgoingMessages[0].ID
@@ -536,6 +542,8 @@ func TestDeliveryResolutionNeverRepeatsQuery(t *testing.T) {
 				ts = "123.00001"
 			}
 			storetest.Must(t, s.ResolveDelivery(ctx, id, action, ts, action == "retry"))
+			s = reopen()
+			w.Store, dw.Store = s, s
 			if ok, err := w.Step(ctx); ok || err != nil {
 				t.Fatal("resolution replayed query")
 			}

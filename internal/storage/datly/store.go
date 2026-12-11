@@ -249,6 +249,10 @@ func (s *Store) ClaimDelivery(ctx context.Context) (*gateway.SlackOutgoingMessag
 	}
 	return o.SlackOutgoingMessage, nil
 }
+
+func (s *Store) FinishDelivery(ctx context.Context, claimed gateway.SlackOutgoingMessage, result gateway.DeliveryResult) error {
+	return s.apply(ctx, &workflow.Input{Action: "finish_delivery", ID: claimed.ID, SlackOutgoingMessage: claimed, DeliveryResult: result})
+}
 func (s *Store) DeliveryNotBefore(ctx context.Context, w string) (time.Time, error) {
 	o, e := s.call(ctx, &workflow.Input{Action: "not_before", Key: gateway.ThreadKey{WorkspaceID: w}})
 	if e != nil {
