@@ -87,12 +87,14 @@ func TestDeliveryFailureNoticeUsesExistingNamedOrNeutralLinkWithoutRecursion(t *
 	for _, name := range []string{"", "Support & <Ops>"} {
 		d := SlackOutgoingMessage{Kind: DeliveryResponse}
 		part := DeliveryFailureNoticePart(d, "https://example.test/conversation/c", name)
-		if part == nil || part.Format != ReplyMarkdown || !strings.Contains(part.Text, responseLink(ReplyMarkdown, "https://example.test/conversation/c", name)) {
-			t.Fatal("failure notice lost the existing response link presentation")
+		if part == nil || part.Format != ReplyMarkdown || part.Text != responseLink(ReplyMarkdown, "https://example.test/conversation/c", name) {
+			t.Fatal("linked failure notice should contain only the existing response link, without repeating the terminal status")
 		}
-		withoutURL := DeliveryFailureNoticePart(d, "", name)
-		if strings.Contains(withoutURL.Text, "http") || strings.Contains(withoutURL.Text, "View full response") {
-			t.Fatal("missing conversation URL produced a fictional link")
+		for _, url := range []string{"", " \t\n", "https://example.test/" + strings.Repeat("a", MaxMarkdownCharacters)} {
+			withoutLink := DeliveryFailureNoticePart(d, url, name)
+			if withoutLink == nil || withoutLink.Format != ReplyMarkdown || withoutLink.Text != "The full response could not be confirmed as delivered to Slack." {
+				t.Fatal("failure notice without a usable link lost its warning")
+			}
 		}
 	}
 	if DeliveryFailureNoticePart(SlackOutgoingMessage{Kind: DeliveryFailureNotice}, "https://example.test", "") != nil {

@@ -137,6 +137,7 @@ func markdownPrefixHasContent(text string) bool {
 }
 
 // DeliveryFailureNoticePart uses the same browser-link presentation as responses.
+// A usable link stands alone to avoid repeating the terminal status message.
 // Notices never generate notices of their own and do not change the response.
 func DeliveryFailureNoticePart(d SlackOutgoingMessage, conversationURL, displayName string) *ReplyPart {
 	if !ResponseDelivery(d.Kind) {
@@ -144,9 +145,8 @@ func DeliveryFailureNoticePart(d SlackOutgoingMessage, conversationURL, displayN
 	}
 	text := "The full response could not be confirmed as delivered to Slack."
 	if link := responseLink(ReplyMarkdown, conversationURL, displayName); link != "" {
-		linked := text + "\n\n" + link
-		if utf8.RuneCountInString(linked) <= MaxMarkdownCharacters {
-			text = linked
+		if utf8.RuneCountInString(link) <= MaxMarkdownCharacters {
+			text = link
 		}
 	}
 	return &ReplyPart{Text: text, Format: ReplyMarkdown}
