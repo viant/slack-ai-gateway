@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"time"
 	"unicode/utf8"
 )
@@ -17,15 +18,20 @@ const (
 	SendUnknown     SendErrorKind = "unknown"
 )
 
-// SendError never retains upstream errors, bodies, URLs, credentials or content.
+// SendError retains selected, redacted diagnostics, never an upstream error or body.
 type SendError struct {
-	TokenType  string // role of the credential used by the known operation
-	Phase      string // fixed operation name; never inferred from error text
-	Code       string // bounded Slack API error identifier, sanitized by the adapter
-	Kind       SendErrorKind
-	RetryAfter time.Duration
-	Category   string // fixed diagnostic category; never an upstream error string
-	HTTPStatus int    // zero when the SDK did not expose an HTTP status
+	TokenType   string // role of the credential used by the known operation
+	Phase       string // fixed operation name; never inferred from error text
+	Code        string // bounded Slack API error identifier, sanitized by the adapter
+	Kind        SendErrorKind
+	RetryAfter  time.Duration
+	Category    string // fixed diagnostic category; never an upstream error string
+	HTTPStatus  int    // zero when the SDK did not expose an HTTP status
+	Operation   string
+	Stage       string
+	ErrorOrigin string
+	NotSent     bool // local validation stopped the operation before a Slack request
+	Diagnostics *DeliveryDiagnostics
 }
 
 func (e *SendError) Error() string { return "Slack delivery: " + string(e.Kind) }
@@ -34,14 +40,19 @@ func (e *SendError) Error() string { return "Slack delivery: " + string(e.Kind) 
 // budget, not a fatal runtime error. Other threads can continue. Store errors
 // and credential failures stop the runtime after the observed receipt is saved.
 type DeliveryIssue struct {
-	ID         int64
-	JobID      int64
-	State      string
-	Reason     string
-	Category   string
-	Code       string
-	HTTPStatus int
-	DurationMS int64
+	ID            int64
+	JobID         int64
+	State         string
+	Reason        string
+	Category      string
+	Code          string
+	HTTPStatus    int
+	DurationMS    *int64
+	AttemptNumber int
+	Operation     string
+	Stage         string
+	ErrorOrigin   string
+	Diagnostics   *DeliveryDiagnostics
 }
 
 func (e *DeliveryIssue) Error() string { return fmt.Sprintf("delivery %d: %s", e.ID, e.State) }
@@ -51,6 +62,7 @@ type DeliveryWorker struct {
 	Sender          SlackSender
 	Policy          DeliveryPolicy
 	DisplayName     string
+	Log             *slog.Logger
 	ConversationURL func(string) string
 	// Interval is zero for isolated worker tests; the runtime enforces >=1s.
 	Interval    time.Duration
@@ -101,12 +113,12 @@ func (w *DeliveryWorker) Prepare(ctx context.Context, local Store) (*PreparedOut
 	}
 	notice := w.failureNotice(d, metadata)
 	prepared := &PreparedOutbound{ContextOwned: d.ContextOwned}
-	prepared.notSent = func(cause error) OutboundResult { return w.notSent(d, notice, cause) }
+	prepared.notSent = func(cause error) OutboundResult { return w.notSent(d, notice, cause, "context") }
 	if d.FinalizeOnly {
 		// This is a local disposition of legacy/exhausted work, even if its
 		// publication metadata is no longer available. Complete it under the
 		// current owner so retention cannot remove its target before receipt.
-		result := DeliveryResult{Outcome: DeliveryOutcomeNotSent, Code: "budget_exhausted", Category: "budget_exhausted", FailureNotice: notice, FinishedAt: time.Now()}
+		result := DeliveryResult{Outcome: DeliveryOutcomeNotSent, Code: "budget_exhausted", Category: "budget_exhausted", FailureNotice: notice, FinishedAt: time.Now(), Operation: "chat.postMessage", Stage: "finalize", ErrorOrigin: "local"}
 		if err := local.FinishDelivery(ctx, d, result); err != nil {
 			return nil, err
 		}
@@ -116,76 +128,100 @@ func (w *DeliveryWorker) Prepare(ctx context.Context, local Store) (*PreparedOut
 	}
 	if err != nil {
 		prepareErr := err
-		prepared.send = func(context.Context) OutboundResult { return w.notSent(d, notice, prepareErr) }
+		prepared.send = func(context.Context) OutboundResult { return w.notSent(d, notice, prepareErr, "prepare") }
 		return prepared, nil
 	}
 	fresh := w.verifiedJob != d.JobID || time.Since(w.verifiedAt) >= time.Minute
 	prepared.send = func(sendCtx context.Context) OutboundResult {
 		if err := sendCtx.Err(); err != nil {
-			return w.notSent(d, notice, err)
+			return w.notSent(d, notice, err, "context")
 		}
 		if w.Policy != nil {
 			if err := w.Policy.AuthorizeDelivery(sendCtx, *metadata, fresh); err != nil {
 				if sendCtx.Err() != nil {
-					return w.notSent(d, notice, sendCtx.Err())
+					return w.notSent(d, notice, sendCtx.Err(), "context")
 				}
 				if errors.Is(err, ErrDenied) {
-					return w.deliveryResult(d, DeliveryResult{Outcome: DeliveryOutcomeNotSent, Code: "policy_denied", Category: "policy_denied", FailureNotice: notice},
+					result := prerequisiteDeliveryResult(DeliveryResult{Outcome: DeliveryOutcomeNotSent, Code: "policy_denied", Category: "policy_denied", FailureNotice: notice, Stage: "policy", ErrorOrigin: "local", Permanent: true}, err)
+					return w.deliveryResult(d, result,
 						&DeliveryIssue{ID: d.ID, JobID: d.JobID, State: "abandoned", Reason: "policy_denied"})
 				}
 				cause := ErrMetadataUnavailable
 				if errors.Is(err, ErrSlackAuth) {
 					cause = ErrSlackAuth
 				}
-				return w.notSent(d, notice, WithSlackDiagnostics(cause, err))
+				return w.notSent(d, notice, WithSlackDiagnostics(cause, err), "policy")
 			}
 			if fresh {
 				w.verifiedJob, w.verifiedAt = d.JobID, time.Now()
 			}
 		}
 		if err := sendCtx.Err(); err != nil {
-			return w.notSent(d, notice, err)
+			return w.notSent(d, notice, err, "context")
 		}
 		started := time.Now()
 		ts, sendErr := w.Sender.Send(sendCtx, d)
 		now := time.Now()
 		duration := now.Sub(started).Milliseconds()
-		result := DeliveryResult{Outcome: DeliveryOutcomeUnknown, DurationMS: &duration, FinishedAt: now, Category: "unknown", FailureNotice: notice}
+		result := DeliveryResult{Outcome: DeliveryOutcomeUnknown, DurationMS: &duration, FinishedAt: now, Category: "unknown", FailureNotice: notice, Operation: "chat.postMessage", Stage: "call"}
 		if sendErr == nil && ts != "" {
 			result.Outcome, result.SlackTS, result.Category = DeliveryOutcomeDelivered, ts, ""
+			result.Stage, result.ErrorOrigin = "receipt", ""
 			return w.deliveryResult(d, result, nil)
 		}
 		var classified *SendError
 		if errors.As(sendErr, &classified) {
+			result.Diagnostics = SafeDeliveryDiagnostics(classified.Diagnostics)
+			if classified.Operation != "" {
+				result.Operation = classified.Operation
+			}
+			if classified.Stage != "" {
+				result.Stage = classified.Stage
+			}
+			if classified.ErrorOrigin != "" {
+				result.ErrorOrigin = classified.ErrorOrigin
+			}
 			if classified.Category != "" {
 				result.Category = classified.Category
 			}
 			result.Code, result.HTTPStatus = classified.Code, classified.HTTPStatus
-			switch classified.Kind {
-			case SendRateLimited:
-				if classified.RetryAfter > 0 {
-					result.Outcome, result.Category = DeliveryOutcomeRejected, "rate_limited"
-					result.RateLimitedUntil = now.Add(classified.RetryAfter)
-					return w.deliveryResult(d, result, nil)
-				}
-			case SendCredentials:
-				result.Outcome, result.Category = DeliveryOutcomeRejected, "slack_auth_rejected"
-				return w.deliveryResult(d, result, classified)
-			case SendRejected:
-				result.Outcome = DeliveryOutcomeRejected
-				if d.Attempts < MaxDeliveryAttempts && (classified.Code == "msg_too_long" || classified.Code == "msg_blocks_too_long") {
-					if replacement, ok := ShortenDelivery(d, w.conversationURL(metadata), w.DisplayName); ok {
-						result.Replacement = replacement
-						result.Details = fmt.Sprintf("payload_shortened from_characters=%d to_characters=%d", utf8.RuneCountInString(d.Text), utf8.RuneCountInString(replacement.Text))
+			if classified.NotSent {
+				result.Outcome = DeliveryOutcomeNotSent
+				result.Permanent = classified.Kind == SendRejected
+				result.ErrorOrigin = "local"
+			} else {
+				switch classified.Kind {
+				case SendRateLimited:
+					if classified.RetryAfter > 0 {
+						result.Outcome, result.Category = DeliveryOutcomeRejected, "rate_limited"
+						result.RateLimitedUntil = now.Add(classified.RetryAfter)
+						retryMS := classified.RetryAfter.Milliseconds()
+						result.RetryAfterMS = &retryMS
+						return w.deliveryResult(d, result, nil)
+					}
+				case SendCredentials:
+					result.Outcome, result.Category = DeliveryOutcomeRejected, "slack_auth_rejected"
+					return w.deliveryResult(d, result, classified)
+				case SendRejected:
+					result.Outcome = DeliveryOutcomeRejected
+					if d.Attempts < MaxDeliveryAttempts && (classified.Code == "msg_too_long" || classified.Code == "msg_blocks_too_long") {
+						if replacement, ok := ShortenDelivery(d, w.conversationURL(metadata), w.DisplayName); ok {
+							result.Replacement = replacement
+							result.Details = fmt.Sprintf("payload_shortened from_characters=%d to_characters=%d", utf8.RuneCountInString(d.Text), utf8.RuneCountInString(replacement.Text))
+							if result.Diagnostics == nil {
+								result.Diagnostics = &DeliveryDiagnostics{}
+							}
+							result.Diagnostics.Shortening = &DeliveryShorteningDiagnostics{FromCharacters: utf8.RuneCountInString(d.Text), ToCharacters: utf8.RuneCountInString(replacement.Text)}
+						}
 					}
 				}
 			}
 		}
 		state := "pending"
-		if d.Attempts >= MaxDeliveryAttempts || result.Outcome == DeliveryOutcomeRejected && result.Replacement == nil {
+		if d.Attempts >= MaxDeliveryAttempts || result.Permanent || result.Outcome == DeliveryOutcomeRejected && result.Replacement == nil {
 			state = "abandoned"
 		}
-		issue := &DeliveryIssue{ID: d.ID, JobID: d.JobID, State: state, Reason: string(result.Outcome), Category: result.Category, Code: result.Code, HTTPStatus: result.HTTPStatus, DurationMS: duration}
+		issue := &DeliveryIssue{ID: d.ID, JobID: d.JobID, State: state, Reason: string(result.Outcome), Category: result.Category, Code: result.Code, HTTPStatus: result.HTTPStatus, DurationMS: &duration}
 		return w.deliveryResult(d, result, issue)
 	}
 	return prepared, nil
@@ -202,19 +238,14 @@ func (w *DeliveryWorker) failureNotice(d SlackOutgoingMessage, metadata *Deliver
 	return DeliveryFailureNoticePart(d, w.conversationURL(metadata), w.DisplayName)
 }
 
-func (w *DeliveryWorker) notSent(d SlackOutgoingMessage, notice *ReplyPart, cause error) OutboundResult {
-	result := DeliveryResult{Outcome: DeliveryOutcomeNotSent, Code: "send_not_started", Category: "not_sent", FailureNotice: notice}
-	var diagnostic *SlackFailure
-	if errors.As(cause, &diagnostic) {
-		if diagnostic.Code != "" {
-			result.Code = diagnostic.Code
-		}
-		if diagnostic.Category != "" {
-			result.Category = diagnostic.Category
-		}
-		result.HTTPStatus = diagnostic.HTTPStatus
-	}
-	if errors.Is(cause, ErrMetadataUnavailable) {
+func (w *DeliveryWorker) notSent(d SlackOutgoingMessage, notice *ReplyPart, cause error, stage string) OutboundResult {
+	result := DeliveryResult{Outcome: DeliveryOutcomeNotSent, Code: "send_not_started", Category: "not_sent", FailureNotice: notice, Operation: "chat.postMessage", Stage: stage, ErrorOrigin: "local"}
+	result = prerequisiteDeliveryResult(result, cause)
+	if errors.Is(cause, context.Canceled) {
+		result.Code, result.Category = "canceled", "canceled"
+	} else if errors.Is(cause, context.DeadlineExceeded) {
+		result.Code, result.Category = "deadline_exceeded", "timeout"
+	} else if errors.Is(cause, ErrMetadataUnavailable) {
 		result.Category = "metadata_unavailable"
 	} else if errors.Is(cause, ErrSlackAuth) {
 		result.Category = "slack_auth_rejected"
@@ -225,15 +256,51 @@ func (w *DeliveryWorker) notSent(d SlackOutgoingMessage, notice *ReplyPart, caus
 	return w.deliveryResult(d, result, cause)
 }
 
+func prerequisiteDeliveryResult(result DeliveryResult, cause error) DeliveryResult {
+	var diagnostic *SlackFailure
+	if errors.As(cause, &diagnostic) {
+		if diagnostic.Code != "" {
+			result.Code = diagnostic.Code
+		}
+		if diagnostic.Category != "" {
+			result.Category = diagnostic.Category
+		}
+		result.HTTPStatus = diagnostic.HTTPStatus
+		result.Diagnostics = SafeDeliveryDiagnostics(diagnostic.Diagnostics)
+		result.ErrorOrigin = diagnostic.ErrorOrigin
+		if diagnostic.Operation != "" || diagnostic.Phase != "" || diagnostic.Stage != "" {
+			if result.Diagnostics == nil {
+				result.Diagnostics = &DeliveryDiagnostics{}
+			}
+			result.Diagnostics.Cause = &DeliveryCauseDiagnostics{Operation: diagnostic.Operation, Phase: diagnostic.Phase, Stage: diagnostic.Stage, Category: diagnostic.Category}
+		}
+	}
+	return result
+}
+
 func (w *DeliveryWorker) deliveryResult(d SlackOutgoingMessage, result DeliveryResult, cause error) OutboundResult {
 	if result.FinishedAt.IsZero() {
 		result.FinishedAt = time.Now()
+	}
+	if result.Operation == "" {
+		result.Operation = "chat.postMessage"
+	}
+	result.Diagnostics = DeliveryResultDiagnostics(result)
+	if result.Diagnostics.Receipt == nil && result.Outcome == DeliveryOutcomeDelivered {
+		result.Diagnostics.Receipt = &DeliveryReceiptDiagnostics{ExpectedChannelID: d.ChannelID, ExpectedThreadTS: d.RootTS, MessageTS: result.SlackTS}
+	}
+	var issue *DeliveryIssue
+	if errors.As(cause, &issue) {
+		issue.AttemptNumber, issue.Operation, issue.Stage, issue.ErrorOrigin = d.Attempts, result.Operation, result.Stage, result.ErrorOrigin
+		issue.Diagnostics = result.Diagnostics
+		issue.Code, issue.Category, issue.HTTPStatus = result.Code, result.Category, result.HTTPStatus
+		issue.DurationMS = result.DurationMS
 	}
 	next := result.RateLimitedUntil
 	if result.DurationMS != nil && result.FinishedAt.Add(w.Interval).After(next) {
 		next = result.FinishedAt.Add(w.Interval)
 	}
-	return OutboundResult{Err: cause, NotBefore: next, commit: func(ctx context.Context, local Store) error {
+	return OutboundResult{Err: cause, NotBefore: next, commitFailed: func(err error) { w.logReceiptFailure(d, result, err) }, commit: func(ctx context.Context, local Store) error {
 		if err := local.FinishDelivery(ctx, d, result); err != nil {
 			return err
 		}

@@ -1,0 +1,15 @@
+#package('github.com/viant/slack-ai-gateway/internal/datly/retention/clear')
+
+#setting($_ = $connector('slack'))
+#setting($_ = $internal(true))
+#setting($_ = $route('/internal/gateway/retention/content/attempts','PATCH'))
+#setting($_ = $input_type('AttemptsInput'))
+#setting($_ = $output_type('AttemptsOutput'))
+#setting($_ = $file_prefix('attempts_'))
+#setting($_ = $case_format('lc'))
+
+#define($_ = $Rows<[]*AttemptContent>(body/data))
+#define($_ = $Data<[]*AttemptContent>(output/body))
+
+SELECT attempts.*, type(attempts,'AttemptContent')
+FROM (SELECT id,details FROM slack_delivery_attempt) attempts

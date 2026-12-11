@@ -61,7 +61,7 @@ func TestDeliveryAttempt040SQLiteUpgradePreservesRowsAndSequence(t *testing.T) {
 			var enabled, versions int
 			storetest.Must(t, db.QueryRow("PRAGMA foreign_keys").Scan(&enabled))
 			storetest.Must(t, db.QueryRow("SELECT COUNT(*) FROM schema_migrations").Scan(&versions))
-			if enabled != 1 || versions != 2 || len(deliveryRows(t, db, "PRAGMA foreign_key_check")) != 0 {
+			if enabled != 1 || versions != 3 || len(deliveryRows(t, db, "PRAGMA foreign_key_check")) != 0 {
 				t.Fatal("migration lost FK enforcement or complete version history")
 			}
 			result, err := db.Exec("INSERT INTO slack_outgoing_message(job_id,slack_message_index,slack_delivery_state,created_at,updated_at) VALUES(43,100,'pending','2026-01-01','2026-01-01')")

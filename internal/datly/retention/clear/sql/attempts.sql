@@ -1,0 +1,1 @@
+SELECT attempts.* FROM  (SELECT id,details FROM slack_delivery_attempt)  attempts

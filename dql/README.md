@@ -60,6 +60,12 @@ logical integrations or already-started deletion recovery; foreground execution
 keeps its existing component paths. Configuration belongs in
 `integrations[].retention`, not in the DQL contract or connector configuration.
 
+The content-retention writer also clears diagnostic descriptions in
+`slack_delivery_attempt.details` before marking a job purged. Its narrow
+`retention/clear/attempts.dql` graph uses the native sparse PATCH policy on
+already selected attempt IDs; technical history fields remain intact. The
+retention owner selects at most the configured physical row budget per step.
+
 Use the stock Datly v1 CLI matching the revision in `go.mod`, through the existing
 Endly workflows. From `e2e/datly/`:
 

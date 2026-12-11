@@ -121,16 +121,30 @@ type SlackDeliveryResolution struct {
 
 // SlackDeliveryAttempt is generated canonical view metadata for reader.
 type SlackDeliveryAttempt struct {
-	Id                int        `json:"id" sqlx:"id,required=true,primaryKey=true,autoincrement=true"`
-	OutgoingMessageId int        `json:"outgoingMessageId" sqlx:"outgoing_message_id,refTable=slack_outgoing_message,refColumn=id,required=true"`
-	AttemptNumber     int        `json:"attemptNumber" sqlx:"attempt_number,required=true"`
-	StartedAt         time.Time  `json:"startedAt" sqlx:"started_at,required=true"`
-	FinishedAt        *time.Time `json:"finishedAt" sqlx:"finished_at"`
-	Outcome           string     `json:"outcome" sqlx:"outcome,required=true"`
-	ErrorCode         string     `json:"errorCode" sqlx:"error_code,required=true"`
-	ErrorCategory     string     `json:"errorCategory" sqlx:"error_category,required=true"`
-	HttpStatus        *int       `json:"httpStatus" sqlx:"http_status"`
-	DurationMs        *int64     `json:"durationMs" sqlx:"duration_ms"`
-	Details           *string    `json:"details" sqlx:"details"`
-	SlackMessageId    string     `json:"slackMessageId" sqlx:"slack_message_id,required=true"`
+	Id                 int        `json:"id" sqlx:"id,required=true,primaryKey=true,autoincrement=true"`
+	OutgoingMessageId  int        `json:"outgoingMessageId" sqlx:"outgoing_message_id,refTable=slack_outgoing_message,refColumn=id,required=true"`
+	AttemptNumber      int        `json:"attemptNumber" sqlx:"attempt_number,required=true"`
+	StartedAt          time.Time  `json:"startedAt" sqlx:"started_at,required=true"`
+	FinishedAt         *time.Time `json:"finishedAt" sqlx:"finished_at"`
+	Outcome            string     `json:"outcome" sqlx:"outcome,required=true"`
+	ErrorCode          string     `json:"errorCode" sqlx:"error_code,required=true"`
+	ErrorCategory      string     `json:"errorCategory" sqlx:"error_category,required=true"`
+	HttpStatus         *int       `json:"httpStatus" sqlx:"http_status"`
+	DurationMs         *int64     `json:"durationMs" sqlx:"duration_ms"`
+	Details            *string    `json:"details" sqlx:"details"`
+	SlackMessageId     string     `json:"slackMessageId" sqlx:"slack_message_id,required=true"`
+	Operation          *string    `json:"operation" sqlx:"operation"`
+	Stage              *string    `json:"stage" sqlx:"stage"`
+	ErrorOrigin        *string    `json:"errorOrigin" sqlx:"error_origin"`
+	Decision           *string    `json:"decision" sqlx:"decision"`
+	MaxAttempts        *int       `json:"maxAttempts" sqlx:"max_attempts"`
+	RetryAfterMs       *int64     `json:"retryAfterMs" sqlx:"retry_after_ms"`
+	NextAttemptAt      *time.Time `json:"nextAttemptAt" sqlx:"next_attempt_at"`
+	PayloadKind        *string    `json:"payloadKind" sqlx:"payload_kind"`
+	PayloadFormat      *string    `json:"payloadFormat" sqlx:"payload_format"`
+	PayloadCharacters  *int       `json:"payloadCharacters" sqlx:"payload_characters"`
+	PayloadBytes       *int64     `json:"payloadBytes" sqlx:"payload_bytes"`
+	PayloadSha256      *string    `json:"payloadSha256" sqlx:"payload_sha256"`
+	SlackRequestId     *string    `json:"slackRequestId" sqlx:"slack_request_id"`
+	ApplicationVersion *string    `json:"applicationVersion" sqlx:"application_version"`
 }

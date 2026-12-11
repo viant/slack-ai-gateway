@@ -532,7 +532,9 @@ func (s *workScheduler) run() {
 				continue
 			}
 			if f.saveCtx.Err() != nil {
-				finishFlight(f, errors.New("outbound receipt persistence deadline exceeded"), true)
+				err := errors.New("outbound receipt persistence deadline exceeded")
+				f.result.ReportCommitFailure(f.saveCtx.Err())
+				finishFlight(f, err, true)
 				receipts = append(receipts[:i], receipts[i+1:]...)
 				continue
 			}
@@ -895,6 +897,7 @@ func (s *workScheduler) run() {
 				}
 			}
 			err := committed.err
+			f.result.ReportCommitFailure(err)
 			if err == nil {
 				err = f.result.Err
 			}

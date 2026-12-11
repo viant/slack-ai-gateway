@@ -192,7 +192,15 @@ func projectStatus(limit int, s *snapshot.Snapshot) *storage.Status {
 			IntegrationID: int64(a.IntegrationId), IntegrationName: a.IntegrationName, WorkspaceID: a.SlackWorkspaceId,
 			ChannelID: a.SlackChannelId, ThreadTS: a.SlackThreadRootMessageId, AttemptNumber: a.AttemptNumber,
 			StartedAt: a.StartedAt.UnixMilli(), Outcome: a.Outcome, ErrorCode: a.ErrorCode, ErrorCategory: a.ErrorCategory,
-			HTTPStatus: a.HttpStatus, DurationMS: a.DurationMs, Details: a.Details, SlackTS: a.SlackMessageId}
+			HTTPStatus: a.HttpStatus, DurationMS: a.DurationMs, Details: a.Details, SlackTS: a.SlackMessageId,
+			Operation: a.Operation, Stage: a.Stage, ErrorOrigin: a.ErrorOrigin, Decision: a.Decision,
+			MaxAttempts: a.MaxAttempts, RetryAfterMS: a.RetryAfterMs, PayloadKind: a.PayloadKind,
+			PayloadFormat: a.PayloadFormat, PayloadCharacters: a.PayloadCharacters, PayloadBytes: a.PayloadBytes,
+			PayloadSHA256: a.PayloadSha256, SlackRequestID: a.SlackRequestId, ApplicationVersion: a.ApplicationVersion}
+		if a.NextAttemptAt != nil {
+			at := a.NextAttemptAt.UnixMilli()
+			m.NextAttemptAt = &at
+		}
 		if a.FinishedAt != nil {
 			at := a.FinishedAt.UnixMilli()
 			m.FinishedAt = &at

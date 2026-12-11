@@ -266,8 +266,15 @@ func (r *Runtime) runPrepared(ctx context.Context, scheduler *workScheduler) err
 		var issue *gateway.DeliveryIssue
 		if errors.As(err, &issue) {
 			attrs := []any{"delivery_id", issue.ID, "job_id", issue.JobID, "state", issue.State, "reason", issue.Reason}
+			attrs = append(attrs, "attempt_number", issue.AttemptNumber, "operation", issue.Operation, "stage", issue.Stage, "error_origin", issue.ErrorOrigin)
+			if issue.Diagnostics != nil {
+				attrs = append(attrs, "details", gateway.DeliveryDiagnosticsJSON(*issue.Diagnostics))
+			}
 			if issue.Category != "" {
-				attrs = append(attrs, "category", issue.Category, "duration_ms", issue.DurationMS)
+				attrs = append(attrs, "category", issue.Category)
+			}
+			if issue.DurationMS != nil {
+				attrs = append(attrs, "duration_ms", *issue.DurationMS)
 			}
 			if issue.Code != "" {
 				attrs = append(attrs, "slack_code", issue.Code)
@@ -333,7 +340,7 @@ func (r *Runtime) runPrepared(ctx context.Context, scheduler *workScheduler) err
 			OnThreadClosed: func(jobID int64, requestID, reason string) {
 				log.Warn("thread_closed", "job_id", jobID, "gateway_request_id", requestID, "reason", reason)
 			}}
-		delivery := gateway.DeliveryWorker{Store: r.Store, Sender: r.Sender, Policy: deliveryPolicy, DisplayName: r.DisplayName, OnDelivered: func(d gateway.SlackOutgoingMessage) {
+		delivery := gateway.DeliveryWorker{Store: r.Store, Sender: r.Sender, Policy: deliveryPolicy, DisplayName: r.DisplayName, Log: log, OnDelivered: func(d gateway.SlackOutgoingMessage) {
 			r.delivered.Add(1)
 			log.Info("reply_delivered", "delivery_id", d.ID, "job_id", d.JobID, "kind", d.Kind, "workspace_id", d.WorkspaceID, "channel_id", d.ChannelID, "slack_thread_root_message_id", d.RootTS, "slack_message_id", d.SlackTS)
 		}}

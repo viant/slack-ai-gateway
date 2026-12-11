@@ -7,11 +7,13 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/viant/slack-ai-gateway/internal/buildinfo"
 )
 
 func TestRunLogsVersionBeforeStartupFailure(t *testing.T) {
-	previous := version
-	t.Cleanup(func() { version = previous })
+	previous := buildinfo.Version()
+	t.Cleanup(func() { SetVersion(previous) })
 	missingConfig := filepath.Join(t.TempDir(), "missing.yaml")
 	for _, value := range []string{"dev", "v1.2.3"} {
 		SetVersion(value)
@@ -54,10 +56,10 @@ func TestOtherCommandsDoNotLogStartupVersion(t *testing.T) {
 }
 
 func TestVersionFlagsAreOffline(t *testing.T) {
-	previous := version
-	t.Cleanup(func() { version = previous })
-	if version != "dev" {
-		t.Fatalf("default CLI version = %q, want dev", version)
+	previous := buildinfo.Version()
+	t.Cleanup(func() { SetVersion(previous) })
+	if buildinfo.Version() != "dev" {
+		t.Fatalf("default CLI version = %q, want dev", buildinfo.Version())
 	}
 	for _, value := range []string{"dev", "v1.2.3"} {
 		SetVersion(value)

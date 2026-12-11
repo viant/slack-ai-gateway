@@ -48,7 +48,7 @@ func (d *Directory) Channel(ctx context.Context, workspace, id string, _ bool) (
 	if err := d.read(ctx, "conversations.info", "channel", id, &response); err != nil {
 		return gateway.ChannelInfo{}, err
 	}
-	if err := metadataResponseError(response.OK, response.Error); err != nil {
+	if err := metadataResponseError("conversations.info", response.OK, response.Error); err != nil {
 		return gateway.ChannelInfo{}, err
 	}
 	c := response.Channel
@@ -100,7 +100,7 @@ func (d *Directory) User(ctx context.Context, workspace, id string) (gateway.Use
 	if err := d.read(ctx, "users.info", "user", id, &response); err != nil {
 		return gateway.UserInfo{}, err
 	}
-	if err := metadataResponseError(response.OK, response.Error); err != nil {
+	if err := metadataResponseError("users.info", response.OK, response.Error); err != nil {
 		return gateway.UserInfo{}, err
 	}
 	u := response.User
@@ -138,43 +138,56 @@ func (d *Directory) read(ctx context.Context, method, key, id string, result any
 	endpoint := d.baseURL + method + "?" + url.Values{key: {id}}.Encode()
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
 	if err != nil {
-		return operationFailure(err, "bot", "metadata", gateway.ErrMetadataUnavailable)
+		failure := operationFailure(err, "bot", "metadata", gateway.ErrMetadataUnavailable)
+		failure.Operation = method
+		return failure
 	}
 	request.Header.Set("Authorization", "Bearer "+d.token)
 	response, err := d.client.Do(request)
 	if err != nil {
-		return operationFailure(err, "bot", "metadata", gateway.ErrMetadataUnavailable)
+		failure := operationFailure(err, "bot", "metadata", gateway.ErrMetadataUnavailable)
+		failure.Operation = method
+		return failure
 	}
 	defer response.Body.Close()
 	if response.StatusCode == http.StatusUnauthorized || response.StatusCode == http.StatusForbidden {
-		return metadataFailure(gateway.ErrSlackAuth, "http_error", "", response.StatusCode)
+		return metadataFailure(method, gateway.ErrSlackAuth, "http_error", "", response.StatusCode)
 	}
 	if response.StatusCode != http.StatusOK {
-		return metadataFailure(gateway.ErrMetadataUnavailable, "http_error", "", response.StatusCode)
+		return metadataFailure(method, gateway.ErrMetadataUnavailable, "http_error", "", response.StatusCode)
 	}
 	data, err := io.ReadAll(io.LimitReader(response.Body, (1<<20)+1))
 	if err != nil || len(data) > 1<<20 || json.Unmarshal(data, result) != nil {
-		return metadataFailure(gateway.ErrMetadataUnavailable, "invalid_json", "", response.StatusCode)
+		return metadataFailure(method, gateway.ErrMetadataUnavailable, "invalid_json", "", response.StatusCode)
 	}
 	return nil
 }
 
-func metadataFailure(cause error, category, code string, status int) *gateway.SlackFailure {
+func metadataFailure(method string, cause error, category, code string, status int) *gateway.SlackFailure {
 	diagnostic := gateway.NewSlackFailure("bot", "metadata", cause)
 	diagnostic.Category, diagnostic.Code, diagnostic.HTTPStatus = category, safeSlackErrorCode(code), status
+	diagnostic.Operation = method
+	switch category {
+	case "slack_api_error":
+		diagnostic.Stage, diagnostic.ErrorOrigin = "response", "slack_api"
+	case "http_error":
+		diagnostic.Stage, diagnostic.ErrorOrigin = "response", "transport"
+	case "invalid_json":
+		diagnostic.Stage, diagnostic.ErrorOrigin = "decode", "transport"
+	}
 	return diagnostic
 }
 
-func metadataResponseError(ok *bool, code string) error {
+func metadataResponseError(method string, ok *bool, code string) error {
 	if ok != nil && *ok {
 		return nil
 	}
 	switch strings.TrimSpace(code) {
 	case "invalid_auth", "not_authed", "token_revoked", "account_inactive", "token_expired":
-		return metadataFailure(gateway.ErrSlackAuth, "slack_api_error", code, http.StatusOK)
+		return metadataFailure(method, gateway.ErrSlackAuth, "slack_api_error", code, http.StatusOK)
 	case "channel_not_found", "not_in_channel", "user_not_found", "is_archived":
-		return metadataFailure(gateway.ErrDenied, "slack_api_error", code, http.StatusOK)
+		return metadataFailure(method, gateway.ErrDenied, "slack_api_error", code, http.StatusOK)
 	default:
-		return metadataFailure(gateway.ErrMetadataUnavailable, "slack_api_error", code, http.StatusOK)
+		return metadataFailure(method, gateway.ErrMetadataUnavailable, "slack_api_error", code, http.StatusOK)
 	}
 }

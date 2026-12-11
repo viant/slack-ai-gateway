@@ -119,6 +119,12 @@ FROM gateway_job j JOIN integration i ON i.id=j.integration_id LEFT JOIN convers
 WHERE j.id=$JobID
 ORDER BY a.id
 LIMIT $Limit
+#elseif($Mode == "content_attempts")
+SELECT a.id,j.integration_id,i.name AS integration_name,i.slack_app_id,i.slack_workspace_id,j.slack_channel_id,j.slack_thread_root_message_id,j.gateway_execution_finished_at AS recorded_at,b.retention_delete_started_at AS started_at,b.retention_deleted_at AS deleted_at,COALESCE(j.conversation_binding_id,0) AS binding_id,(j.id+0) AS job_id,j.gateway_execution_state AS state
+FROM gateway_job j JOIN integration i ON i.id=j.integration_id LEFT JOIN conversation_binding b ON b.id=j.conversation_binding_id JOIN slack_outgoing_message o ON o.job_id=j.id JOIN slack_delivery_attempt a ON a.outgoing_message_id=o.id
+WHERE j.id=$JobID AND a.details IS NOT NULL
+ORDER BY a.id
+LIMIT $Limit
 #elseif($Mode == "content_parts")
 SELECT o.id,j.integration_id,i.name AS integration_name,i.slack_app_id,i.slack_workspace_id,j.slack_channel_id,j.slack_thread_root_message_id,j.gateway_execution_finished_at AS recorded_at,b.retention_delete_started_at AS started_at,b.retention_deleted_at AS deleted_at,COALESCE(j.conversation_binding_id,0) AS binding_id,(j.id+0) AS job_id,j.gateway_execution_state AS state
 FROM gateway_job j JOIN integration i ON i.id=j.integration_id LEFT JOIN conversation_binding b ON b.id=j.conversation_binding_id JOIN slack_outgoing_message o ON o.job_id=j.id

@@ -261,6 +261,9 @@ New outbox attempt history is available through `status` as
 `slack_delivery_attempts`; it includes successful retries and distinguishes
 `started`, `delivered`, `rejected`, `unknown` and `not_sent`. A `started` record
 means a durable claim, not proof of a Slack request. Old history is not invented
-during recovery. See [delivery operation](operations.md#automatic-delivery-and-attempt-history).
+during recovery. History also preserves claim payload metadata, stage/origin,
+the retry decision and available redacted native error details. This is outbox
+history; status edits and agent-session calls do not gain their own history
+from these columns. See [delivery operation](operations.md#automatic-delivery-and-attempt-history).
 For final delivery ambiguity and automatic closure metadata, see [operations](operations.md).
 Final answer formatting is described separately in [response presentation](response-presentation.md).

@@ -52,9 +52,18 @@ func (p *PreparedOutbound) Release() {
 // The bot permit remains held until Commit finishes. Err is reported afterward;
 // a Commit error is a storage failure and takes precedence over Err.
 type OutboundResult struct {
-	NotBefore time.Time
-	Err       error
-	commit    func(context.Context, Store) error
+	NotBefore    time.Time
+	Err          error
+	commit       func(context.Context, Store) error
+	commitFailed func(error)
+}
+
+// ReportCommitFailure preserves a known publication observation when its owning
+// transaction (including an asynchronous commit) could not record the receipt.
+func (r OutboundResult) ReportCommitFailure(err error) {
+	if err != nil && r.commitFailed != nil {
+		r.commitFailed(err)
+	}
 }
 
 func (r OutboundResult) Commit(ctx context.Context, local Store) error {
@@ -68,6 +77,7 @@ func commitOutbound(ctx context.Context, store Store, result OutboundResult) err
 	saveCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
 	defer cancel()
 	if err := InThread(saveCtx, store, func(local Store) error { return result.Commit(saveCtx, local) }); err != nil {
+		result.ReportCommitFailure(err)
 		return err
 	}
 	return result.Err

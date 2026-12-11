@@ -326,6 +326,146 @@ func (entity *SlackDeliveryAttempt) SetSlackMessageId(value string) {
 	}
 	entity.Has.SlackMessageId = true
 }
+func (entity *SlackDeliveryAttempt) GetOperation() *string {
+	return entity.Operation
+}
+func (entity *SlackDeliveryAttempt) SetOperation(value *string) {
+	entity.Operation = value
+	if entity.Has == nil {
+		entity.Has = &SlackDeliveryAttemptHas{}
+	}
+	entity.Has.Operation = true
+}
+func (entity *SlackDeliveryAttempt) GetStage() *string {
+	return entity.Stage
+}
+func (entity *SlackDeliveryAttempt) SetStage(value *string) {
+	entity.Stage = value
+	if entity.Has == nil {
+		entity.Has = &SlackDeliveryAttemptHas{}
+	}
+	entity.Has.Stage = true
+}
+func (entity *SlackDeliveryAttempt) GetErrorOrigin() *string {
+	return entity.ErrorOrigin
+}
+func (entity *SlackDeliveryAttempt) SetErrorOrigin(value *string) {
+	entity.ErrorOrigin = value
+	if entity.Has == nil {
+		entity.Has = &SlackDeliveryAttemptHas{}
+	}
+	entity.Has.ErrorOrigin = true
+}
+func (entity *SlackDeliveryAttempt) GetDecision() *string {
+	return entity.Decision
+}
+func (entity *SlackDeliveryAttempt) SetDecision(value *string) {
+	entity.Decision = value
+	if entity.Has == nil {
+		entity.Has = &SlackDeliveryAttemptHas{}
+	}
+	entity.Has.Decision = true
+}
+func (entity *SlackDeliveryAttempt) GetMaxAttempts() *int {
+	return entity.MaxAttempts
+}
+func (entity *SlackDeliveryAttempt) SetMaxAttempts(value *int) {
+	entity.MaxAttempts = value
+	if entity.Has == nil {
+		entity.Has = &SlackDeliveryAttemptHas{}
+	}
+	entity.Has.MaxAttempts = true
+}
+func (entity *SlackDeliveryAttempt) GetRetryAfterMs() *int64 {
+	return entity.RetryAfterMs
+}
+func (entity *SlackDeliveryAttempt) SetRetryAfterMs(value *int64) {
+	entity.RetryAfterMs = value
+	if entity.Has == nil {
+		entity.Has = &SlackDeliveryAttemptHas{}
+	}
+	entity.Has.RetryAfterMs = true
+}
+func (entity *SlackDeliveryAttempt) GetNextAttemptAt() *time.Time {
+	return entity.NextAttemptAt
+}
+func (entity *SlackDeliveryAttempt) SetNextAttemptAt(value *time.Time) {
+	entity.NextAttemptAt = value
+	if entity.Has == nil {
+		entity.Has = &SlackDeliveryAttemptHas{}
+	}
+	entity.Has.NextAttemptAt = true
+}
+func (entity *SlackDeliveryAttempt) GetPayloadKind() *string {
+	return entity.PayloadKind
+}
+func (entity *SlackDeliveryAttempt) SetPayloadKind(value *string) {
+	entity.PayloadKind = value
+	if entity.Has == nil {
+		entity.Has = &SlackDeliveryAttemptHas{}
+	}
+	entity.Has.PayloadKind = true
+}
+func (entity *SlackDeliveryAttempt) GetPayloadFormat() *string {
+	return entity.PayloadFormat
+}
+func (entity *SlackDeliveryAttempt) SetPayloadFormat(value *string) {
+	entity.PayloadFormat = value
+	if entity.Has == nil {
+		entity.Has = &SlackDeliveryAttemptHas{}
+	}
+	entity.Has.PayloadFormat = true
+}
+func (entity *SlackDeliveryAttempt) GetPayloadCharacters() *int {
+	return entity.PayloadCharacters
+}
+func (entity *SlackDeliveryAttempt) SetPayloadCharacters(value *int) {
+	entity.PayloadCharacters = value
+	if entity.Has == nil {
+		entity.Has = &SlackDeliveryAttemptHas{}
+	}
+	entity.Has.PayloadCharacters = true
+}
+func (entity *SlackDeliveryAttempt) GetPayloadBytes() *int64 {
+	return entity.PayloadBytes
+}
+func (entity *SlackDeliveryAttempt) SetPayloadBytes(value *int64) {
+	entity.PayloadBytes = value
+	if entity.Has == nil {
+		entity.Has = &SlackDeliveryAttemptHas{}
+	}
+	entity.Has.PayloadBytes = true
+}
+func (entity *SlackDeliveryAttempt) GetPayloadSha256() *string {
+	return entity.PayloadSha256
+}
+func (entity *SlackDeliveryAttempt) SetPayloadSha256(value *string) {
+	entity.PayloadSha256 = value
+	if entity.Has == nil {
+		entity.Has = &SlackDeliveryAttemptHas{}
+	}
+	entity.Has.PayloadSha256 = true
+}
+func (entity *SlackDeliveryAttempt) GetSlackRequestId() *string {
+	return entity.SlackRequestId
+}
+func (entity *SlackDeliveryAttempt) SetSlackRequestId(value *string) {
+	entity.SlackRequestId = value
+	if entity.Has == nil {
+		entity.Has = &SlackDeliveryAttemptHas{}
+	}
+	entity.Has.SlackRequestId = true
+}
+func (entity *SlackDeliveryAttempt) GetApplicationVersion() *string {
+	return entity.ApplicationVersion
+}
+func (entity *SlackDeliveryAttempt) SetApplicationVersion(value *string) {
+	entity.ApplicationVersion = value
+	if entity.Has == nil {
+		entity.Has = &SlackDeliveryAttemptHas{}
+	}
+	entity.Has.ApplicationVersion = true
+}
 func (input *Input) ProjectCurrentSlackDeliveryResolutionsParentKeys(previous []*CurrentWriterView) ([]struct {
 	OutgoingMessageId int `sqlx:"outgoing_message_id"`
 }, error) {

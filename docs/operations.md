@@ -2,8 +2,8 @@
 
 The current storage schema includes inbox/outbox, execution observation,
 progress publications and delivery-attempt history. SQLite validates ordered
-migrations and checksums through version 2; MySQL uses explicitly provisioned
-version-4 DDL. MySQL startup performs no DDL or schema-version checks.
+migrations and checksums through version 3; MySQL uses explicitly provisioned
+version-5 DDL. MySQL startup performs no DDL or schema-version checks.
 See [MySQL setup](mysql.md).
 See [request status](request-status.md) and [DM setup](direct-messages.md).
 
@@ -54,9 +54,10 @@ database ready for the next run.
 Existing files must have a current, compatible gateway schema. `run` does not
 initialize an existing empty file or upgrade an older schema. Use `migrate` for
 offline initialization, including an existing empty file. The current SQLite source
-uses the unchanged version-1 baseline plus `002_delivery_attempt.sql`.
-Explicit offline migration upgrades a canonical version-1 file without dropping
-its outbox or resolution audit. Unsupported earlier development histories remain
+uses the unchanged version-1 baseline, `002_delivery_attempt.sql` and
+`003_delivery_attempt_diagnostics.sql`. Explicit offline migration upgrades a
+canonical version-1 or version-2 file without dropping its outbox, resolution
+audit or existing attempt history. Unsupported earlier development histories remain
 incompatible; they are neither silently rebaselined nor automatically deleted.
 `migrate` can also create a database offline using only storage configuration. `status` and
 `resolve-delivery` require an existing current database and never initialize one.
@@ -79,11 +80,13 @@ go run ./cmd/slack-ai-gateway migrate --config "$HOME/.slack-ai-gateway/config/g
 ```
 
 For a canonical version-1 database, `migrate` validates the original
-`001_initial.sql` checksum and applies `002_delivery_attempt.sql` transactionally.
+`001_initial.sql` checksum and applies migrations 002 and 003 transactionally.
 Migration 002 expands outgoing-message state/kind checks and creates attempt
 history. Its table rebuild preserves existing outbox payloads, counters,
 resolution rows, foreign keys and identity-sequence high-water marks.
-A fresh database receives both migrations. Unsupported development histories
+Migration 003 adds nullable diagnostic columns and indexes without rebuilding
+the attempt table or inventing historical facts. A fresh database receives all
+three migrations. Unsupported development histories
 or unrelated databases are rejected, not erased or reset.
 
 Take consistent backups with no process using the database, using SQLite backup
@@ -134,6 +137,11 @@ older blocked rows may not be in the displayed window. Diagnostic timestamp
 fields retain Unix-millisecond numbers with `_ms` suffixes; absent ordinary dates
 are `0`. Attempt-history `finished_at_ms`, `http_status`, `duration_ms` and
 `details` are nullable so missing observations are not reported as measurements.
+The diagnostic columns added in migration 003 are also nullable for old history;
+`next_attempt_at_ms` preserves the retry date selected for that particular attempt.
+New `details` values contain versioned diagnostic JSON; old plain summaries
+remain readable strings. Descriptions may quote response content and are subject
+to content retention.
 `status` neither changes work state nor runs recovery.
 
 | State | Meaning / action |
@@ -490,11 +498,32 @@ policy, cancellation or context acquisition can fail first. Parent state and the
 attempt result commit together. Outcomes are `started`, `delivered`, `rejected`,
 `unknown` and `not_sent`, including successful first sends and retries. Exact
 duplicate receipts are idempotent; an older attempt cannot overwrite a newer
-claim. The table records controlled code/category, optional HTTP status and
-measured duration, confirmed Slack ID and controlled diagnostic summaries.
-Missing HTTP/duration/finish observations remain SQL `NULL` and JSON `null`;
-observed zero duration remains a valid measurement. Raw dependency errors,
-response bodies, headers, tokens and message content are not saved in this history.
+claim. At claim time the table freezes the payload kind/format, Unicode-character
+and UTF-8 byte counts, SHA-256 of the exact saved message text, application version
+and three-attempt budget. The hash describes that text, not the encoded HTTP body.
+A shortened retry therefore has a different snapshot without changing earlier rows.
+
+At receipt time the same transaction records the operation, stage, error origin,
+code/category, available native error details and the workflow decision
+(`delivered`, `retry`, `shorten_then_retry` or `abandon`). A received Retry-After and
+the selected next-attempt date remain attached to that attempt after later success.
+Optional HTTP status, measured Sender.Send duration and confirmed Slack ID retain
+their original meanings; a claim date is not a network-start measurement.
+Missing observations remain SQL `NULL` and JSON `null`; observed zero is valid.
+
+New `details` values use diagnostic JSON version 1. Selected SDK error messages,
+error objects/pointers, warnings, structural JSON/transport facts and observed
+receipt IDs are preserved when available. Credentials are redacted. The JSON is
+bounded to 32 KiB, individual strings to 2 KiB and collections to 16 entries,
+with explicit `redacted`/`truncated` flags when applicable. Descriptions can quote
+message content, so content retention clears `details` while retaining technical
+columns. Complete response bodies, raw dependency errors and credentials are not
+stored. Old plain-text `details` remain unchanged; check `JSON_VALID(details)`
+before applying JSON extraction to historical rows.
+
+This version still uses Slack SDK v0.30.1. Success warnings and per-attempt Slack
+request IDs unavailable through that native path are not fabricated. New nullable
+columns alone do not make previously unavailable metadata observable.
 The table covers outbox publications, not progress-message edits or native session
 status calls. `status --limit` bounds its `slack_delivery_attempts` collection
 independently, default 100 and maximum 1000 rows.
@@ -602,15 +631,20 @@ before restart. Global storage/connection failures remain fatal; they are not
 hidden by retry. Routing changes still require a normal stop, backup, offline
 validation and restart; closed backend execution states are not reopened.
 
-`delivery_requires_attention` retains fixed state/reason, code/category and
-observed HTTP/duration diagnostics without SDK debug or raw payloads. The durable
+`delivery_requires_attention` includes the attempt, operation, stage, error origin
+and selected redacted details alongside the existing state/code measurements.
+If the receipt transaction cannot persist a known Slack observation,
+`delivery_receipt_persistence_failed` retains the job/outgoing/attempt IDs, known
+outcome and returned Slack ID together with the safe storage-error category.
+This applies to both the isolated worker and active asynchronous scheduler; it
+does not guarantee a write to an unavailable database or initiate another send. The durable
 attempt table makes new results available even when logs cannot be accessed;
 it cannot reconstruct errors from an older runtime.
 
 ## Retention
 
-Canonical SQLite version-1 files need explicit offline migration 002; deployed
-MySQL databases need [version 4](mysql.md#prepare-an-existing-database-for-delivery-recovery)
+Canonical SQLite version-1/version-2 files need explicit offline migration
+through 003; deployed MySQL databases need [version 5](mysql.md#prepare-an-existing-database-for-delivery-recovery)
 before this runtime starts. Unsupported SQLite development histories are rejected.
 Runtime startup does not upgrade an existing schema.
 
@@ -738,6 +772,8 @@ disk reclamation are separate operations. See [the storage contract](schema.md#r
 
 `001_initial.sql` remains unchanged. `002_delivery_attempt.sql` upgrades it to
 version 2 while preserving outbox, resolution audit and identity sequences.
+`003_delivery_attempt_diagnostics.sql` adds nullable attempt diagnostics and
+indexes, preserving the existing history and migration checksums.
 Reapplying through `migrate` validates checksums and preserves rows.
 Unsupported earlier histories are not silently rebaselined. `migrate` can use storage-only
 configuration and does not contact Slack or the backend. `run` initializes a
@@ -847,8 +883,9 @@ date, and `backend_observation_uncertain_since_ms` exposes its UTC epoch time.
 
 These observation fields are part of the supported baseline and remain separate
 from delivery-attempt diagnostics. Existing SQLite migration 001 is unchanged;
-explicit migration 002 adds delivery history and the expanded outgoing checks.
-MySQL uses exact versioned transitions through version 4. Deploy the matching
+explicit migration 002 adds delivery history and the expanded outgoing checks,
+and 003 adds nullable diagnostics without resetting old history.
+MySQL uses exact versioned transitions through version 5. Deploy the matching
 schema before the binary; runtime startup does not migrate an existing database.
 Skeema maintains table definitions, while the gateway script owns MySQL version
 metadata. Unsupported SQLite histories are not silently rebaselined.

@@ -10,6 +10,7 @@ import (
 
 	"github.com/viant/scy"
 	"github.com/viant/slack-ai-gateway/internal/agently"
+	"github.com/viant/slack-ai-gateway/internal/buildinfo"
 	"github.com/viant/slack-ai-gateway/internal/config"
 	"github.com/viant/slack-ai-gateway/internal/gateway"
 	runner "github.com/viant/slack-ai-gateway/internal/runtime"
@@ -44,7 +45,7 @@ func Execute(ctx context.Context, args []string, out io.Writer) error {
 
 func execute(ctx context.Context, args []string, out io.Writer, deps dependencies) error {
 	if len(args) == 1 && (args[0] == "-v" || args[0] == "--version") {
-		_, err := fmt.Fprintln(out, version)
+		_, err := fmt.Fprintln(out, buildinfo.Version())
 		return err
 	}
 	if len(args) == 0 {
@@ -55,7 +56,7 @@ func execute(ctx context.Context, args []string, out io.Writer, deps dependencie
 		return fmt.Errorf("expected validate-config, migrate, check-agently, run, status or resolve-delivery")
 	}
 	if command == "run" {
-		slog.New(slog.NewTextHandler(out, nil)).Info("gateway_starting", "version", version)
+		slog.New(slog.NewTextHandler(out, nil)).Info("gateway_starting", "version", buildinfo.Version())
 	}
 	flags := flag.NewFlagSet(command, flag.ContinueOnError)
 	flags.SetOutput(io.Discard)

@@ -15,7 +15,7 @@ const (
 )
 
 // DeliveryResult records observed facts for one claimed publication attempt.
-// Diagnostics contain controlled codes/details, never upstream error bodies.
+// Diagnostics contain selected, redacted facts, never upstream error bodies.
 type DeliveryResult struct {
 	Outcome          DeliveryOutcome
 	SlackTS          string
@@ -28,6 +28,13 @@ type DeliveryResult struct {
 	Replacement      *ReplyPart
 	FailureNotice    *ReplyPart
 	Details          string
+	Operation        string
+	Stage            string
+	ErrorOrigin      string
+	Permanent        bool // preserves terminal local validation when Outcome is not_sent
+	RetryAfterMS     *int64
+	SlackRequestID   string
+	Diagnostics      *DeliveryDiagnostics
 }
 
 // DeliveryRetryDelay is the durable per-message backoff, not a bot cooldown.

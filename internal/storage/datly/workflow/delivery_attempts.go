@@ -2,11 +2,13 @@ package workflow
 
 import (
 	"context"
-	"fmt"
+	"crypto/sha256"
+	"encoding/hex"
 	"regexp"
 	"time"
 	"unicode/utf8"
 
+	"github.com/viant/slack-ai-gateway/internal/buildinfo"
 	dr "github.com/viant/slack-ai-gateway/internal/datly/deliveries/read"
 	dw "github.com/viant/slack-ai-gateway/internal/datly/deliveries/write"
 	jw "github.com/viant/slack-ai-gateway/internal/datly/write"
@@ -35,29 +37,33 @@ func safeDeliveryCode(code string, limit int) string {
 	return code
 }
 
-// Diagnostics are built from controlled facts. An upstream error string or
-// caller-provided free text is never copied into durable history.
-func deliveryDetails(d *dr.SlackOutgoingMessage, r gateway.DeliveryResult) *string {
-	text := ""
-	switch {
-	case r.Replacement != nil:
-		text = fmt.Sprintf("Response shortened from %d to %d characters.", utf8.RuneCountInString(deref(d.SlackMessageText)), utf8.RuneCountInString(r.Replacement.Text))
-	case r.Code == "interrupted":
-		text = "Publication was interrupted before its result was recorded; delivery is uncertain."
-	case r.Outcome == gateway.DeliveryOutcomeNotSent:
-		text = "No Slack message request was sent."
-	case r.Outcome == gateway.DeliveryOutcomeUnknown:
-		text = "Slack did not confirm whether the message was accepted."
-	case r.Outcome == gateway.DeliveryOutcomeRejected:
-		text = "Slack explicitly rejected the publication."
-	}
-	if text == "" {
-		return nil
-	}
-	return &text
+func startDeliveryAttempt(d *dr.SlackOutgoingMessage, number int, now time.Time) *dw.SlackDeliveryAttempt {
+	text := deref(d.SlackMessageText)
+	digest := sha256.Sum256([]byte(text))
+	operation, limit := "chat.postMessage", gateway.MaxDeliveryAttempts
+	characters, bytes := utf8.RuneCountInString(text), int64(len(text))
+	hash, version := hex.EncodeToString(digest[:]), buildinfo.Version()
+	return &dw.SlackDeliveryAttempt{OutgoingMessageId: d.Id, AttemptNumber: number, StartedAt: now,
+		Outcome: string(gateway.DeliveryOutcomeStarted), Operation: &operation, MaxAttempts: &limit,
+		PayloadKind: &d.SlackMessageKind, PayloadFormat: &d.SlackMessageFormat,
+		PayloadCharacters: &characters, PayloadBytes: &bytes, PayloadSha256: &hash, ApplicationVersion: &version}
 }
 
-func completeAttempt(d *dr.SlackOutgoingMessage, a *dr.SlackDeliveryAttempt, r gateway.DeliveryResult, now time.Time) *dw.SlackDeliveryAttempt {
+// Typed observations are redacted by the shared diagnostic contract. Arbitrary
+// caller text in DeliveryResult.Details never enters durable history.
+func deliveryDetails(d *dr.SlackOutgoingMessage, r gateway.DeliveryResult) *string {
+	diagnostic := gateway.DeliveryResultDiagnostics(r)
+	if r.Replacement != nil && diagnostic.Shortening == nil {
+		diagnostic.Shortening = &gateway.DeliveryShorteningDiagnostics{
+			FromCharacters: utf8.RuneCountInString(deref(d.SlackMessageText)),
+			ToCharacters:   utf8.RuneCountInString(r.Replacement.Text),
+		}
+	}
+	encoded := gateway.DeliveryDiagnosticsJSON(*diagnostic)
+	return &encoded
+}
+
+func completeAttempt(d *dr.SlackOutgoingMessage, a *dr.SlackDeliveryAttempt, r gateway.DeliveryResult, now time.Time, decision string, retry *time.Time) *dw.SlackDeliveryAttempt {
 	patch := &dw.SlackDeliveryAttempt{}
 	patch.SetId(a.Id)
 	patch.SetFinishedAt(timePointer(now))
@@ -76,7 +82,25 @@ func completeAttempt(d *dr.SlackOutgoingMessage, a *dr.SlackDeliveryAttempt, r g
 		patch.SetDurationMs(&duration)
 	}
 	patch.SetDetails(deliveryDetails(d, r))
+	patch.SetStage(optionalDeliveryCode(r.Stage, 64))
+	patch.SetErrorOrigin(optionalDeliveryCode(r.ErrorOrigin, 32))
+	patch.SetDecision(optionalDeliveryCode(decision, 64))
+	patch.SetNextAttemptAt(retry)
+	patch.SetRetryAfterMs(nil)
+	if r.RetryAfterMS != nil && *r.RetryAfterMS >= 0 {
+		value := *r.RetryAfterMS
+		patch.SetRetryAfterMs(&value)
+	}
+	patch.SetSlackRequestId(optionalDeliveryCode(r.SlackRequestID, 255))
 	return patch
+}
+
+func optionalDeliveryCode(value string, limit int) *string {
+	value = safeDeliveryCode(value, limit)
+	if value == "" {
+		return nil
+	}
+	return &value
 }
 
 func legacyDeliveryReceipt(d *dr.SlackOutgoingMessage, in *Input, now time.Time) *dw.SlackDeliveryAttempt {
@@ -84,19 +108,24 @@ func legacyDeliveryReceipt(d *dr.SlackOutgoingMessage, in *Input, now time.Time)
 	if a == nil || a.Outcome != string(gateway.DeliveryOutcomeStarted) {
 		return nil
 	}
-	r := gateway.DeliveryResult{Outcome: gateway.DeliveryOutcomeUnknown}
+	r := gateway.DeliveryResult{Outcome: gateway.DeliveryOutcomeUnknown, Stage: "legacy_receipt"}
+	decision := "unknown"
+	var retry *time.Time
 	switch in.Action {
 	case "delivered":
 		r.Outcome, r.SlackTS = gateway.DeliveryOutcomeDelivered, in.Text
+		decision = "delivered"
 	case "retry_delivery":
 		r.Outcome = gateway.DeliveryOutcomeNotSent
+		decision, retry = "retry", timePointer(in.At)
 	case "fail_delivery":
 		r.Outcome = gateway.DeliveryOutcomeRejected
+		decision = "failed"
 	case "delivery_unknown":
 	default:
 		return nil
 	}
-	return completeAttempt(d, a, r, now)
+	return completeAttempt(d, a, r, now, decision, retry)
 }
 
 func sameDeliveryReceipt(a *dr.SlackDeliveryAttempt, r gateway.DeliveryResult) bool {
@@ -156,18 +185,18 @@ func (x *execution) finishDelivery(ctx context.Context, d *dr.SlackOutgoingMessa
 	row.SetId(d.Id)
 	row.SetUpdatedAt(now)
 	row.SetSlackDeliveryNextAttemptAt(nil)
-	if !s.FinalizeOnly {
-		row.SetDeliveryAttempts([]*dw.SlackDeliveryAttempt{completeAttempt(d, a, r, now)})
-	}
-	permanent := r.Outcome == gateway.DeliveryOutcomeNotSent && r.Code == "policy_denied" ||
+	permanent := r.Outcome == gateway.DeliveryOutcomeNotSent && (r.Code == "policy_denied" || r.Permanent) ||
 		r.Outcome == gateway.DeliveryOutcomeRejected && r.Replacement == nil && r.RateLimitedUntil.IsZero() && r.Category != "rate_limited" && r.Category != "slack_auth_rejected"
 	final := s.FinalizeOnly || d.SlackDeliveryAttempts >= gateway.MaxDeliveryAttempts || permanent
 	var extra []*dw.SlackOutgoingMessage
+	decision := "delivered"
+	var next *time.Time
 	switch {
 	case r.Outcome == gateway.DeliveryOutcomeDelivered:
 		row.SetSlackDeliveryState("delivered")
 		row.SetSlackMessageId(r.SlackTS)
 	case final:
+		decision = "abandon"
 		row.SetSlackDeliveryState("abandoned")
 		var err error
 		extra, err = x.endDeliveryResponse(ctx, d, r.FailureNotice, false, now)
@@ -175,13 +204,16 @@ func (x *execution) finishDelivery(ctx context.Context, d *dr.SlackOutgoingMessa
 			return err
 		}
 	default:
+		decision = "retry"
 		row.SetSlackDeliveryState("pending")
 		retry := now.Add(gateway.DeliveryRetryDelay(d.SlackDeliveryAttempts))
 		if r.RateLimitedUntil.After(retry) {
 			retry = r.RateLimitedUntil
 		}
-		row.SetSlackDeliveryNextAttemptAt(timePointer(retry))
+		next = timePointer(retry)
+		row.SetSlackDeliveryNextAttemptAt(next)
 		if r.Replacement != nil {
+			decision = "shorten_then_retry"
 			row.SetSlackMessageText(&r.Replacement.Text)
 			row.SetSlackMessageKind(gateway.DeliveryResponseTruncated)
 			var err error
@@ -190,6 +222,9 @@ func (x *execution) finishDelivery(ctx context.Context, d *dr.SlackOutgoingMessa
 				return err
 			}
 		}
+	}
+	if !s.FinalizeOnly {
+		row.SetDeliveryAttempts([]*dw.SlackDeliveryAttempt{completeAttempt(d, a, r, now, decision, next)})
 	}
 	if !r.RateLimitedUntil.IsZero() {
 		job := statusPatch(d.JobId)
@@ -265,10 +300,10 @@ func (x *execution) recoverDeliveries(ctx context.Context, deliveries []*dr.Slac
 		row.SetUpdatedAt(now)
 		row.SetSlackDeliveryState("delivery_unknown")
 		row.SetSlackDeliveryNextAttemptAt(nil)
-		if a := attemptFor(d, d.SlackDeliveryAttempts); a != nil && a.Outcome == string(gateway.DeliveryOutcomeStarted) {
-			r := gateway.DeliveryResult{Outcome: gateway.DeliveryOutcomeUnknown, Code: "interrupted", Category: "unknown"}
-			row.SetDeliveryAttempts([]*dw.SlackDeliveryAttempt{completeAttempt(d, a, r, now)})
-		}
+		// An exhausted interrupted claim awaits the existing local finalizer;
+		// recovery has not yet performed abandonment or sent a failure notice.
+		decision := "finalize"
+		var next *time.Time
 		if d.SlackDeliveryAttempts < gateway.MaxDeliveryAttempts {
 			failureAt := now
 			if d.SlackDeliveryState == "delivery_unknown" {
@@ -279,7 +314,12 @@ func (x *execution) recoverDeliveries(ctx context.Context, deliveries []*dr.Slac
 				retry = *d.SlackDeliveryNextAttemptAt
 			}
 			row.SetSlackDeliveryState("pending")
-			row.SetSlackDeliveryNextAttemptAt(timePointer(retry))
+			decision, next = "retry", timePointer(retry)
+			row.SetSlackDeliveryNextAttemptAt(next)
+		}
+		if a := attemptFor(d, d.SlackDeliveryAttempts); a != nil && a.Outcome == string(gateway.DeliveryOutcomeStarted) {
+			r := gateway.DeliveryResult{Outcome: gateway.DeliveryOutcomeUnknown, Code: "interrupted", Category: "unknown", Stage: "recovery", ErrorOrigin: "recovery"}
+			row.SetDeliveryAttempts([]*dw.SlackDeliveryAttempt{completeAttempt(d, a, r, now, decision, next)})
 		}
 		changes = append(changes, row)
 		affected = append(affected, d)

@@ -149,7 +149,7 @@ func (s *Store) checkSchema(ctx context.Context) error {
 		"SELECT id,job_id,attachment_index,slack_file_id,file_name,mime_type,size_bytes,upload_state,upload_reason,backend_file_id,backend_file_uri,created_at,updated_at FROM gateway_job_attachment LIMIT 0",
 		"SELECT id,job_id,slack_message_index,slack_message_text,slack_message_kind,slack_delivery_state,slack_delivery_attempts,slack_delivery_next_attempt_at,slack_message_id,created_at,updated_at,slack_message_format FROM slack_outgoing_message LIMIT 0",
 		"SELECT id,outgoing_message_id,resolution_action,slack_message_id,duplicate_delivery_risk_accepted,created_at FROM slack_delivery_resolution LIMIT 0",
-		"SELECT id,outgoing_message_id,attempt_number,started_at,finished_at,outcome,error_code,error_category,http_status,duration_ms,details,slack_message_id FROM slack_delivery_attempt LIMIT 0",
+		"SELECT id,outgoing_message_id,attempt_number,started_at,finished_at,outcome,error_code,error_category,http_status,duration_ms,details,slack_message_id,operation,stage,error_origin,decision,max_attempts,retry_after_ms,next_attempt_at,payload_kind,payload_format,payload_characters,payload_bytes,payload_sha256,slack_request_id,application_version FROM slack_delivery_attempt LIMIT 0",
 		"SELECT id,initial_integration_id,slack_channel_id,slack_thread_root_message_id,latest_status_job_id,status_source_job_id,slack_initiator_user_id,slack_agent_desired_status,slack_agent_observed_status,slack_session_observed_status,slack_publication_revision,slack_publication_sent_revision,slack_publication_claimed_revision,slack_publication_state,slack_publication_attempts,slack_publication_next_attempt_at,slack_publication_refresh_at,slack_publication_rate_limited_until,slack_publication_first_sent_at,slack_publication_last_sent_at,slack_publication_reason,slack_publication_warning,created_at,updated_at FROM slack_agent_session_publication LIMIT 0",
 	} {
 		rows, err := tx.QueryContext(ctx, query)
@@ -204,6 +204,22 @@ func (s *Store) checkSchema(ctx context.Context) error {
 		}
 		if count != 1 {
 			return fmt.Errorf("incompatible gateway relationship %s.%s", leaf.table, leaf.column)
+		}
+	}
+	for _, index := range []struct{ name, columns string }{
+		{"slack_delivery_attempt_error_finished", "error_code,finished_at,id"},
+		{"slack_delivery_attempt_request", "slack_request_id"},
+	} {
+		var columns string
+		var count int
+		if err = tx.QueryRowContext(ctx, "SELECT GROUP_CONCAT(name,',') FROM (SELECT name FROM pragma_index_info(?) ORDER BY seqno)", index.name).Scan(&columns); err != nil {
+			return fmt.Errorf("incompatible gateway delivery attempt index %s: %w", index.name, err)
+		}
+		if err = tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM pragma_index_list('slack_delivery_attempt') WHERE name=? AND "unique"=0 AND partial=0`, index.name).Scan(&count); err != nil {
+			return err
+		}
+		if columns != index.columns || count != 1 {
+			return fmt.Errorf("incompatible gateway delivery attempt index %s", index.name)
 		}
 	}
 	var attemptColumns string

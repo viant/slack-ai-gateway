@@ -1417,6 +1417,692 @@ func (index WriterHandlerCurrentDeliveryAttemptsGroupedBySlackMessageId) Has(key
 	_, ok := index[key]
 	return ok
 }
+func WriterHandlerCurrentDeliveryAttemptsIndexByOperationKey(value *CurrentDeliveryAttemptsView) (string, bool) {
+	var zero string
+	if value == nil {
+		return zero, false
+	}
+	if value.Operation == nil {
+		return zero, false
+	}
+	return *value.Operation, true
+}
+
+type WriterHandlerCurrentDeliveryAttemptsIndexedByOperation map[string]*CurrentDeliveryAttemptsView
+
+func (rows WriterHandlerCurrentDeliveryAttemptsSlice) IndexByOperation() (WriterHandlerCurrentDeliveryAttemptsIndexedByOperation, error) {
+	result := make(WriterHandlerCurrentDeliveryAttemptsIndexedByOperation)
+	for _, row := range rows {
+		key, ok := WriterHandlerCurrentDeliveryAttemptsIndexByOperationKey(row)
+		if !ok {
+			continue
+		}
+		if _, exists := result[key]; exists {
+			return nil, fmt.Errorf("ambiguous application index WriterHandlerCurrentDeliveryAttemptsSlice.IndexByOperation")
+		}
+		result[key] = row
+	}
+	return result, nil
+}
+func (index WriterHandlerCurrentDeliveryAttemptsIndexedByOperation) Has(key string) bool {
+	_, ok := index[key]
+	return ok
+}
+
+type WriterHandlerCurrentDeliveryAttemptsGroupedByOperation map[string][]*CurrentDeliveryAttemptsView
+
+func (rows WriterHandlerCurrentDeliveryAttemptsSlice) GroupByOperation() WriterHandlerCurrentDeliveryAttemptsGroupedByOperation {
+	result := make(WriterHandlerCurrentDeliveryAttemptsGroupedByOperation)
+	for _, row := range rows {
+		key, ok := WriterHandlerCurrentDeliveryAttemptsIndexByOperationKey(row)
+		if !ok {
+			continue
+		}
+		result[key] = append(result[key], row)
+	}
+	return result
+}
+func (index WriterHandlerCurrentDeliveryAttemptsGroupedByOperation) Has(key string) bool {
+	_, ok := index[key]
+	return ok
+}
+func WriterHandlerCurrentDeliveryAttemptsIndexByStageKey(value *CurrentDeliveryAttemptsView) (string, bool) {
+	var zero string
+	if value == nil {
+		return zero, false
+	}
+	if value.Stage == nil {
+		return zero, false
+	}
+	return *value.Stage, true
+}
+
+type WriterHandlerCurrentDeliveryAttemptsIndexedByStage map[string]*CurrentDeliveryAttemptsView
+
+func (rows WriterHandlerCurrentDeliveryAttemptsSlice) IndexByStage() (WriterHandlerCurrentDeliveryAttemptsIndexedByStage, error) {
+	result := make(WriterHandlerCurrentDeliveryAttemptsIndexedByStage)
+	for _, row := range rows {
+		key, ok := WriterHandlerCurrentDeliveryAttemptsIndexByStageKey(row)
+		if !ok {
+			continue
+		}
+		if _, exists := result[key]; exists {
+			return nil, fmt.Errorf("ambiguous application index WriterHandlerCurrentDeliveryAttemptsSlice.IndexByStage")
+		}
+		result[key] = row
+	}
+	return result, nil
+}
+func (index WriterHandlerCurrentDeliveryAttemptsIndexedByStage) Has(key string) bool {
+	_, ok := index[key]
+	return ok
+}
+
+type WriterHandlerCurrentDeliveryAttemptsGroupedByStage map[string][]*CurrentDeliveryAttemptsView
+
+func (rows WriterHandlerCurrentDeliveryAttemptsSlice) GroupByStage() WriterHandlerCurrentDeliveryAttemptsGroupedByStage {
+	result := make(WriterHandlerCurrentDeliveryAttemptsGroupedByStage)
+	for _, row := range rows {
+		key, ok := WriterHandlerCurrentDeliveryAttemptsIndexByStageKey(row)
+		if !ok {
+			continue
+		}
+		result[key] = append(result[key], row)
+	}
+	return result
+}
+func (index WriterHandlerCurrentDeliveryAttemptsGroupedByStage) Has(key string) bool {
+	_, ok := index[key]
+	return ok
+}
+func WriterHandlerCurrentDeliveryAttemptsIndexByErrorOriginKey(value *CurrentDeliveryAttemptsView) (string, bool) {
+	var zero string
+	if value == nil {
+		return zero, false
+	}
+	if value.ErrorOrigin == nil {
+		return zero, false
+	}
+	return *value.ErrorOrigin, true
+}
+
+type WriterHandlerCurrentDeliveryAttemptsIndexedByErrorOrigin map[string]*CurrentDeliveryAttemptsView
+
+func (rows WriterHandlerCurrentDeliveryAttemptsSlice) IndexByErrorOrigin() (WriterHandlerCurrentDeliveryAttemptsIndexedByErrorOrigin, error) {
+	result := make(WriterHandlerCurrentDeliveryAttemptsIndexedByErrorOrigin)
+	for _, row := range rows {
+		key, ok := WriterHandlerCurrentDeliveryAttemptsIndexByErrorOriginKey(row)
+		if !ok {
+			continue
+		}
+		if _, exists := result[key]; exists {
+			return nil, fmt.Errorf("ambiguous application index WriterHandlerCurrentDeliveryAttemptsSlice.IndexByErrorOrigin")
+		}
+		result[key] = row
+	}
+	return result, nil
+}
+func (index WriterHandlerCurrentDeliveryAttemptsIndexedByErrorOrigin) Has(key string) bool {
+	_, ok := index[key]
+	return ok
+}
+
+type WriterHandlerCurrentDeliveryAttemptsGroupedByErrorOrigin map[string][]*CurrentDeliveryAttemptsView
+
+func (rows WriterHandlerCurrentDeliveryAttemptsSlice) GroupByErrorOrigin() WriterHandlerCurrentDeliveryAttemptsGroupedByErrorOrigin {
+	result := make(WriterHandlerCurrentDeliveryAttemptsGroupedByErrorOrigin)
+	for _, row := range rows {
+		key, ok := WriterHandlerCurrentDeliveryAttemptsIndexByErrorOriginKey(row)
+		if !ok {
+			continue
+		}
+		result[key] = append(result[key], row)
+	}
+	return result
+}
+func (index WriterHandlerCurrentDeliveryAttemptsGroupedByErrorOrigin) Has(key string) bool {
+	_, ok := index[key]
+	return ok
+}
+func WriterHandlerCurrentDeliveryAttemptsIndexByDecisionKey(value *CurrentDeliveryAttemptsView) (string, bool) {
+	var zero string
+	if value == nil {
+		return zero, false
+	}
+	if value.Decision == nil {
+		return zero, false
+	}
+	return *value.Decision, true
+}
+
+type WriterHandlerCurrentDeliveryAttemptsIndexedByDecision map[string]*CurrentDeliveryAttemptsView
+
+func (rows WriterHandlerCurrentDeliveryAttemptsSlice) IndexByDecision() (WriterHandlerCurrentDeliveryAttemptsIndexedByDecision, error) {
+	result := make(WriterHandlerCurrentDeliveryAttemptsIndexedByDecision)
+	for _, row := range rows {
+		key, ok := WriterHandlerCurrentDeliveryAttemptsIndexByDecisionKey(row)
+		if !ok {
+			continue
+		}
+		if _, exists := result[key]; exists {
+			return nil, fmt.Errorf("ambiguous application index WriterHandlerCurrentDeliveryAttemptsSlice.IndexByDecision")
+		}
+		result[key] = row
+	}
+	return result, nil
+}
+func (index WriterHandlerCurrentDeliveryAttemptsIndexedByDecision) Has(key string) bool {
+	_, ok := index[key]
+	return ok
+}
+
+type WriterHandlerCurrentDeliveryAttemptsGroupedByDecision map[string][]*CurrentDeliveryAttemptsView
+
+func (rows WriterHandlerCurrentDeliveryAttemptsSlice) GroupByDecision() WriterHandlerCurrentDeliveryAttemptsGroupedByDecision {
+	result := make(WriterHandlerCurrentDeliveryAttemptsGroupedByDecision)
+	for _, row := range rows {
+		key, ok := WriterHandlerCurrentDeliveryAttemptsIndexByDecisionKey(row)
+		if !ok {
+			continue
+		}
+		result[key] = append(result[key], row)
+	}
+	return result
+}
+func (index WriterHandlerCurrentDeliveryAttemptsGroupedByDecision) Has(key string) bool {
+	_, ok := index[key]
+	return ok
+}
+func WriterHandlerCurrentDeliveryAttemptsIndexByMaxAttemptsKey(value *CurrentDeliveryAttemptsView) (int, bool) {
+	var zero int
+	if value == nil {
+		return zero, false
+	}
+	if value.MaxAttempts == nil {
+		return zero, false
+	}
+	return *value.MaxAttempts, true
+}
+
+type WriterHandlerCurrentDeliveryAttemptsIndexedByMaxAttempts map[int]*CurrentDeliveryAttemptsView
+
+func (rows WriterHandlerCurrentDeliveryAttemptsSlice) IndexByMaxAttempts() (WriterHandlerCurrentDeliveryAttemptsIndexedByMaxAttempts, error) {
+	result := make(WriterHandlerCurrentDeliveryAttemptsIndexedByMaxAttempts)
+	for _, row := range rows {
+		key, ok := WriterHandlerCurrentDeliveryAttemptsIndexByMaxAttemptsKey(row)
+		if !ok {
+			continue
+		}
+		if _, exists := result[key]; exists {
+			return nil, fmt.Errorf("ambiguous application index WriterHandlerCurrentDeliveryAttemptsSlice.IndexByMaxAttempts")
+		}
+		result[key] = row
+	}
+	return result, nil
+}
+func (index WriterHandlerCurrentDeliveryAttemptsIndexedByMaxAttempts) Has(key int) bool {
+	_, ok := index[key]
+	return ok
+}
+
+type WriterHandlerCurrentDeliveryAttemptsGroupedByMaxAttempts map[int][]*CurrentDeliveryAttemptsView
+
+func (rows WriterHandlerCurrentDeliveryAttemptsSlice) GroupByMaxAttempts() WriterHandlerCurrentDeliveryAttemptsGroupedByMaxAttempts {
+	result := make(WriterHandlerCurrentDeliveryAttemptsGroupedByMaxAttempts)
+	for _, row := range rows {
+		key, ok := WriterHandlerCurrentDeliveryAttemptsIndexByMaxAttemptsKey(row)
+		if !ok {
+			continue
+		}
+		result[key] = append(result[key], row)
+	}
+	return result
+}
+func (index WriterHandlerCurrentDeliveryAttemptsGroupedByMaxAttempts) Has(key int) bool {
+	_, ok := index[key]
+	return ok
+}
+func WriterHandlerCurrentDeliveryAttemptsIndexByRetryAfterMsKey(value *CurrentDeliveryAttemptsView) (int64, bool) {
+	var zero int64
+	if value == nil {
+		return zero, false
+	}
+	if value.RetryAfterMs == nil {
+		return zero, false
+	}
+	return *value.RetryAfterMs, true
+}
+
+type WriterHandlerCurrentDeliveryAttemptsIndexedByRetryAfterMs map[int64]*CurrentDeliveryAttemptsView
+
+func (rows WriterHandlerCurrentDeliveryAttemptsSlice) IndexByRetryAfterMs() (WriterHandlerCurrentDeliveryAttemptsIndexedByRetryAfterMs, error) {
+	result := make(WriterHandlerCurrentDeliveryAttemptsIndexedByRetryAfterMs)
+	for _, row := range rows {
+		key, ok := WriterHandlerCurrentDeliveryAttemptsIndexByRetryAfterMsKey(row)
+		if !ok {
+			continue
+		}
+		if _, exists := result[key]; exists {
+			return nil, fmt.Errorf("ambiguous application index WriterHandlerCurrentDeliveryAttemptsSlice.IndexByRetryAfterMs")
+		}
+		result[key] = row
+	}
+	return result, nil
+}
+func (index WriterHandlerCurrentDeliveryAttemptsIndexedByRetryAfterMs) Has(key int64) bool {
+	_, ok := index[key]
+	return ok
+}
+
+type WriterHandlerCurrentDeliveryAttemptsGroupedByRetryAfterMs map[int64][]*CurrentDeliveryAttemptsView
+
+func (rows WriterHandlerCurrentDeliveryAttemptsSlice) GroupByRetryAfterMs() WriterHandlerCurrentDeliveryAttemptsGroupedByRetryAfterMs {
+	result := make(WriterHandlerCurrentDeliveryAttemptsGroupedByRetryAfterMs)
+	for _, row := range rows {
+		key, ok := WriterHandlerCurrentDeliveryAttemptsIndexByRetryAfterMsKey(row)
+		if !ok {
+			continue
+		}
+		result[key] = append(result[key], row)
+	}
+	return result
+}
+func (index WriterHandlerCurrentDeliveryAttemptsGroupedByRetryAfterMs) Has(key int64) bool {
+	_, ok := index[key]
+	return ok
+}
+func WriterHandlerCurrentDeliveryAttemptsIndexByNextAttemptAtKey(value *CurrentDeliveryAttemptsView) (time.Time, bool) {
+	var zero time.Time
+	if value == nil {
+		return zero, false
+	}
+	if value.NextAttemptAt == nil {
+		return zero, false
+	}
+	return *value.NextAttemptAt, true
+}
+
+type WriterHandlerCurrentDeliveryAttemptsIndexedByNextAttemptAt map[time.Time]*CurrentDeliveryAttemptsView
+
+func (rows WriterHandlerCurrentDeliveryAttemptsSlice) IndexByNextAttemptAt() (WriterHandlerCurrentDeliveryAttemptsIndexedByNextAttemptAt, error) {
+	result := make(WriterHandlerCurrentDeliveryAttemptsIndexedByNextAttemptAt)
+	for _, row := range rows {
+		key, ok := WriterHandlerCurrentDeliveryAttemptsIndexByNextAttemptAtKey(row)
+		if !ok {
+			continue
+		}
+		if _, exists := result[key]; exists {
+			return nil, fmt.Errorf("ambiguous application index WriterHandlerCurrentDeliveryAttemptsSlice.IndexByNextAttemptAt")
+		}
+		result[key] = row
+	}
+	return result, nil
+}
+func (index WriterHandlerCurrentDeliveryAttemptsIndexedByNextAttemptAt) Has(key time.Time) bool {
+	_, ok := index[key]
+	return ok
+}
+
+type WriterHandlerCurrentDeliveryAttemptsGroupedByNextAttemptAt map[time.Time][]*CurrentDeliveryAttemptsView
+
+func (rows WriterHandlerCurrentDeliveryAttemptsSlice) GroupByNextAttemptAt() WriterHandlerCurrentDeliveryAttemptsGroupedByNextAttemptAt {
+	result := make(WriterHandlerCurrentDeliveryAttemptsGroupedByNextAttemptAt)
+	for _, row := range rows {
+		key, ok := WriterHandlerCurrentDeliveryAttemptsIndexByNextAttemptAtKey(row)
+		if !ok {
+			continue
+		}
+		result[key] = append(result[key], row)
+	}
+	return result
+}
+func (index WriterHandlerCurrentDeliveryAttemptsGroupedByNextAttemptAt) Has(key time.Time) bool {
+	_, ok := index[key]
+	return ok
+}
+func WriterHandlerCurrentDeliveryAttemptsIndexByPayloadKindKey(value *CurrentDeliveryAttemptsView) (string, bool) {
+	var zero string
+	if value == nil {
+		return zero, false
+	}
+	if value.PayloadKind == nil {
+		return zero, false
+	}
+	return *value.PayloadKind, true
+}
+
+type WriterHandlerCurrentDeliveryAttemptsIndexedByPayloadKind map[string]*CurrentDeliveryAttemptsView
+
+func (rows WriterHandlerCurrentDeliveryAttemptsSlice) IndexByPayloadKind() (WriterHandlerCurrentDeliveryAttemptsIndexedByPayloadKind, error) {
+	result := make(WriterHandlerCurrentDeliveryAttemptsIndexedByPayloadKind)
+	for _, row := range rows {
+		key, ok := WriterHandlerCurrentDeliveryAttemptsIndexByPayloadKindKey(row)
+		if !ok {
+			continue
+		}
+		if _, exists := result[key]; exists {
+			return nil, fmt.Errorf("ambiguous application index WriterHandlerCurrentDeliveryAttemptsSlice.IndexByPayloadKind")
+		}
+		result[key] = row
+	}
+	return result, nil
+}
+func (index WriterHandlerCurrentDeliveryAttemptsIndexedByPayloadKind) Has(key string) bool {
+	_, ok := index[key]
+	return ok
+}
+
+type WriterHandlerCurrentDeliveryAttemptsGroupedByPayloadKind map[string][]*CurrentDeliveryAttemptsView
+
+func (rows WriterHandlerCurrentDeliveryAttemptsSlice) GroupByPayloadKind() WriterHandlerCurrentDeliveryAttemptsGroupedByPayloadKind {
+	result := make(WriterHandlerCurrentDeliveryAttemptsGroupedByPayloadKind)
+	for _, row := range rows {
+		key, ok := WriterHandlerCurrentDeliveryAttemptsIndexByPayloadKindKey(row)
+		if !ok {
+			continue
+		}
+		result[key] = append(result[key], row)
+	}
+	return result
+}
+func (index WriterHandlerCurrentDeliveryAttemptsGroupedByPayloadKind) Has(key string) bool {
+	_, ok := index[key]
+	return ok
+}
+func WriterHandlerCurrentDeliveryAttemptsIndexByPayloadFormatKey(value *CurrentDeliveryAttemptsView) (string, bool) {
+	var zero string
+	if value == nil {
+		return zero, false
+	}
+	if value.PayloadFormat == nil {
+		return zero, false
+	}
+	return *value.PayloadFormat, true
+}
+
+type WriterHandlerCurrentDeliveryAttemptsIndexedByPayloadFormat map[string]*CurrentDeliveryAttemptsView
+
+func (rows WriterHandlerCurrentDeliveryAttemptsSlice) IndexByPayloadFormat() (WriterHandlerCurrentDeliveryAttemptsIndexedByPayloadFormat, error) {
+	result := make(WriterHandlerCurrentDeliveryAttemptsIndexedByPayloadFormat)
+	for _, row := range rows {
+		key, ok := WriterHandlerCurrentDeliveryAttemptsIndexByPayloadFormatKey(row)
+		if !ok {
+			continue
+		}
+		if _, exists := result[key]; exists {
+			return nil, fmt.Errorf("ambiguous application index WriterHandlerCurrentDeliveryAttemptsSlice.IndexByPayloadFormat")
+		}
+		result[key] = row
+	}
+	return result, nil
+}
+func (index WriterHandlerCurrentDeliveryAttemptsIndexedByPayloadFormat) Has(key string) bool {
+	_, ok := index[key]
+	return ok
+}
+
+type WriterHandlerCurrentDeliveryAttemptsGroupedByPayloadFormat map[string][]*CurrentDeliveryAttemptsView
+
+func (rows WriterHandlerCurrentDeliveryAttemptsSlice) GroupByPayloadFormat() WriterHandlerCurrentDeliveryAttemptsGroupedByPayloadFormat {
+	result := make(WriterHandlerCurrentDeliveryAttemptsGroupedByPayloadFormat)
+	for _, row := range rows {
+		key, ok := WriterHandlerCurrentDeliveryAttemptsIndexByPayloadFormatKey(row)
+		if !ok {
+			continue
+		}
+		result[key] = append(result[key], row)
+	}
+	return result
+}
+func (index WriterHandlerCurrentDeliveryAttemptsGroupedByPayloadFormat) Has(key string) bool {
+	_, ok := index[key]
+	return ok
+}
+func WriterHandlerCurrentDeliveryAttemptsIndexByPayloadCharactersKey(value *CurrentDeliveryAttemptsView) (int, bool) {
+	var zero int
+	if value == nil {
+		return zero, false
+	}
+	if value.PayloadCharacters == nil {
+		return zero, false
+	}
+	return *value.PayloadCharacters, true
+}
+
+type WriterHandlerCurrentDeliveryAttemptsIndexedByPayloadCharacters map[int]*CurrentDeliveryAttemptsView
+
+func (rows WriterHandlerCurrentDeliveryAttemptsSlice) IndexByPayloadCharacters() (WriterHandlerCurrentDeliveryAttemptsIndexedByPayloadCharacters, error) {
+	result := make(WriterHandlerCurrentDeliveryAttemptsIndexedByPayloadCharacters)
+	for _, row := range rows {
+		key, ok := WriterHandlerCurrentDeliveryAttemptsIndexByPayloadCharactersKey(row)
+		if !ok {
+			continue
+		}
+		if _, exists := result[key]; exists {
+			return nil, fmt.Errorf("ambiguous application index WriterHandlerCurrentDeliveryAttemptsSlice.IndexByPayloadCharacters")
+		}
+		result[key] = row
+	}
+	return result, nil
+}
+func (index WriterHandlerCurrentDeliveryAttemptsIndexedByPayloadCharacters) Has(key int) bool {
+	_, ok := index[key]
+	return ok
+}
+
+type WriterHandlerCurrentDeliveryAttemptsGroupedByPayloadCharacters map[int][]*CurrentDeliveryAttemptsView
+
+func (rows WriterHandlerCurrentDeliveryAttemptsSlice) GroupByPayloadCharacters() WriterHandlerCurrentDeliveryAttemptsGroupedByPayloadCharacters {
+	result := make(WriterHandlerCurrentDeliveryAttemptsGroupedByPayloadCharacters)
+	for _, row := range rows {
+		key, ok := WriterHandlerCurrentDeliveryAttemptsIndexByPayloadCharactersKey(row)
+		if !ok {
+			continue
+		}
+		result[key] = append(result[key], row)
+	}
+	return result
+}
+func (index WriterHandlerCurrentDeliveryAttemptsGroupedByPayloadCharacters) Has(key int) bool {
+	_, ok := index[key]
+	return ok
+}
+func WriterHandlerCurrentDeliveryAttemptsIndexByPayloadBytesKey(value *CurrentDeliveryAttemptsView) (int64, bool) {
+	var zero int64
+	if value == nil {
+		return zero, false
+	}
+	if value.PayloadBytes == nil {
+		return zero, false
+	}
+	return *value.PayloadBytes, true
+}
+
+type WriterHandlerCurrentDeliveryAttemptsIndexedByPayloadBytes map[int64]*CurrentDeliveryAttemptsView
+
+func (rows WriterHandlerCurrentDeliveryAttemptsSlice) IndexByPayloadBytes() (WriterHandlerCurrentDeliveryAttemptsIndexedByPayloadBytes, error) {
+	result := make(WriterHandlerCurrentDeliveryAttemptsIndexedByPayloadBytes)
+	for _, row := range rows {
+		key, ok := WriterHandlerCurrentDeliveryAttemptsIndexByPayloadBytesKey(row)
+		if !ok {
+			continue
+		}
+		if _, exists := result[key]; exists {
+			return nil, fmt.Errorf("ambiguous application index WriterHandlerCurrentDeliveryAttemptsSlice.IndexByPayloadBytes")
+		}
+		result[key] = row
+	}
+	return result, nil
+}
+func (index WriterHandlerCurrentDeliveryAttemptsIndexedByPayloadBytes) Has(key int64) bool {
+	_, ok := index[key]
+	return ok
+}
+
+type WriterHandlerCurrentDeliveryAttemptsGroupedByPayloadBytes map[int64][]*CurrentDeliveryAttemptsView
+
+func (rows WriterHandlerCurrentDeliveryAttemptsSlice) GroupByPayloadBytes() WriterHandlerCurrentDeliveryAttemptsGroupedByPayloadBytes {
+	result := make(WriterHandlerCurrentDeliveryAttemptsGroupedByPayloadBytes)
+	for _, row := range rows {
+		key, ok := WriterHandlerCurrentDeliveryAttemptsIndexByPayloadBytesKey(row)
+		if !ok {
+			continue
+		}
+		result[key] = append(result[key], row)
+	}
+	return result
+}
+func (index WriterHandlerCurrentDeliveryAttemptsGroupedByPayloadBytes) Has(key int64) bool {
+	_, ok := index[key]
+	return ok
+}
+func WriterHandlerCurrentDeliveryAttemptsIndexByPayloadSha256Key(value *CurrentDeliveryAttemptsView) (string, bool) {
+	var zero string
+	if value == nil {
+		return zero, false
+	}
+	if value.PayloadSha256 == nil {
+		return zero, false
+	}
+	return *value.PayloadSha256, true
+}
+
+type WriterHandlerCurrentDeliveryAttemptsIndexedByPayloadSha256 map[string]*CurrentDeliveryAttemptsView
+
+func (rows WriterHandlerCurrentDeliveryAttemptsSlice) IndexByPayloadSha256() (WriterHandlerCurrentDeliveryAttemptsIndexedByPayloadSha256, error) {
+	result := make(WriterHandlerCurrentDeliveryAttemptsIndexedByPayloadSha256)
+	for _, row := range rows {
+		key, ok := WriterHandlerCurrentDeliveryAttemptsIndexByPayloadSha256Key(row)
+		if !ok {
+			continue
+		}
+		if _, exists := result[key]; exists {
+			return nil, fmt.Errorf("ambiguous application index WriterHandlerCurrentDeliveryAttemptsSlice.IndexByPayloadSha256")
+		}
+		result[key] = row
+	}
+	return result, nil
+}
+func (index WriterHandlerCurrentDeliveryAttemptsIndexedByPayloadSha256) Has(key string) bool {
+	_, ok := index[key]
+	return ok
+}
+
+type WriterHandlerCurrentDeliveryAttemptsGroupedByPayloadSha256 map[string][]*CurrentDeliveryAttemptsView
+
+func (rows WriterHandlerCurrentDeliveryAttemptsSlice) GroupByPayloadSha256() WriterHandlerCurrentDeliveryAttemptsGroupedByPayloadSha256 {
+	result := make(WriterHandlerCurrentDeliveryAttemptsGroupedByPayloadSha256)
+	for _, row := range rows {
+		key, ok := WriterHandlerCurrentDeliveryAttemptsIndexByPayloadSha256Key(row)
+		if !ok {
+			continue
+		}
+		result[key] = append(result[key], row)
+	}
+	return result
+}
+func (index WriterHandlerCurrentDeliveryAttemptsGroupedByPayloadSha256) Has(key string) bool {
+	_, ok := index[key]
+	return ok
+}
+func WriterHandlerCurrentDeliveryAttemptsIndexBySlackRequestIdKey(value *CurrentDeliveryAttemptsView) (string, bool) {
+	var zero string
+	if value == nil {
+		return zero, false
+	}
+	if value.SlackRequestId == nil {
+		return zero, false
+	}
+	return *value.SlackRequestId, true
+}
+
+type WriterHandlerCurrentDeliveryAttemptsIndexedBySlackRequestId map[string]*CurrentDeliveryAttemptsView
+
+func (rows WriterHandlerCurrentDeliveryAttemptsSlice) IndexBySlackRequestId() (WriterHandlerCurrentDeliveryAttemptsIndexedBySlackRequestId, error) {
+	result := make(WriterHandlerCurrentDeliveryAttemptsIndexedBySlackRequestId)
+	for _, row := range rows {
+		key, ok := WriterHandlerCurrentDeliveryAttemptsIndexBySlackRequestIdKey(row)
+		if !ok {
+			continue
+		}
+		if _, exists := result[key]; exists {
+			return nil, fmt.Errorf("ambiguous application index WriterHandlerCurrentDeliveryAttemptsSlice.IndexBySlackRequestId")
+		}
+		result[key] = row
+	}
+	return result, nil
+}
+func (index WriterHandlerCurrentDeliveryAttemptsIndexedBySlackRequestId) Has(key string) bool {
+	_, ok := index[key]
+	return ok
+}
+
+type WriterHandlerCurrentDeliveryAttemptsGroupedBySlackRequestId map[string][]*CurrentDeliveryAttemptsView
+
+func (rows WriterHandlerCurrentDeliveryAttemptsSlice) GroupBySlackRequestId() WriterHandlerCurrentDeliveryAttemptsGroupedBySlackRequestId {
+	result := make(WriterHandlerCurrentDeliveryAttemptsGroupedBySlackRequestId)
+	for _, row := range rows {
+		key, ok := WriterHandlerCurrentDeliveryAttemptsIndexBySlackRequestIdKey(row)
+		if !ok {
+			continue
+		}
+		result[key] = append(result[key], row)
+	}
+	return result
+}
+func (index WriterHandlerCurrentDeliveryAttemptsGroupedBySlackRequestId) Has(key string) bool {
+	_, ok := index[key]
+	return ok
+}
+func WriterHandlerCurrentDeliveryAttemptsIndexByApplicationVersionKey(value *CurrentDeliveryAttemptsView) (string, bool) {
+	var zero string
+	if value == nil {
+		return zero, false
+	}
+	if value.ApplicationVersion == nil {
+		return zero, false
+	}
+	return *value.ApplicationVersion, true
+}
+
+type WriterHandlerCurrentDeliveryAttemptsIndexedByApplicationVersion map[string]*CurrentDeliveryAttemptsView
+
+func (rows WriterHandlerCurrentDeliveryAttemptsSlice) IndexByApplicationVersion() (WriterHandlerCurrentDeliveryAttemptsIndexedByApplicationVersion, error) {
+	result := make(WriterHandlerCurrentDeliveryAttemptsIndexedByApplicationVersion)
+	for _, row := range rows {
+		key, ok := WriterHandlerCurrentDeliveryAttemptsIndexByApplicationVersionKey(row)
+		if !ok {
+			continue
+		}
+		if _, exists := result[key]; exists {
+			return nil, fmt.Errorf("ambiguous application index WriterHandlerCurrentDeliveryAttemptsSlice.IndexByApplicationVersion")
+		}
+		result[key] = row
+	}
+	return result, nil
+}
+func (index WriterHandlerCurrentDeliveryAttemptsIndexedByApplicationVersion) Has(key string) bool {
+	_, ok := index[key]
+	return ok
+}
+
+type WriterHandlerCurrentDeliveryAttemptsGroupedByApplicationVersion map[string][]*CurrentDeliveryAttemptsView
+
+func (rows WriterHandlerCurrentDeliveryAttemptsSlice) GroupByApplicationVersion() WriterHandlerCurrentDeliveryAttemptsGroupedByApplicationVersion {
+	result := make(WriterHandlerCurrentDeliveryAttemptsGroupedByApplicationVersion)
+	for _, row := range rows {
+		key, ok := WriterHandlerCurrentDeliveryAttemptsIndexByApplicationVersionKey(row)
+		if !ok {
+			continue
+		}
+		result[key] = append(result[key], row)
+	}
+	return result
+}
+func (index WriterHandlerCurrentDeliveryAttemptsGroupedByApplicationVersion) Has(key string) bool {
+	_, ok := index[key]
+	return ok
+}
 
 type WriterHandlerReadIndexes struct {
 	CurrentWriter                                             WriterHandlerCurrentWriterSlice
@@ -1714,6 +2400,48 @@ func BuildWriterHandlerReadIndexes(ctx context.Context, input *Input) (*WriterHa
 			}
 			if (xshape.Runtime{}).IsNil(loaded) || !loaded.Has("SlackMessageId") {
 				return nil, fmt.Errorf("application index field was not loaded: CurrentDeliveryAttempts.SlackMessageId")
+			}
+			if (xshape.Runtime{}).IsNil(loaded) || !loaded.Has("Operation") {
+				return nil, fmt.Errorf("application index field was not loaded: CurrentDeliveryAttempts.Operation")
+			}
+			if (xshape.Runtime{}).IsNil(loaded) || !loaded.Has("Stage") {
+				return nil, fmt.Errorf("application index field was not loaded: CurrentDeliveryAttempts.Stage")
+			}
+			if (xshape.Runtime{}).IsNil(loaded) || !loaded.Has("ErrorOrigin") {
+				return nil, fmt.Errorf("application index field was not loaded: CurrentDeliveryAttempts.ErrorOrigin")
+			}
+			if (xshape.Runtime{}).IsNil(loaded) || !loaded.Has("Decision") {
+				return nil, fmt.Errorf("application index field was not loaded: CurrentDeliveryAttempts.Decision")
+			}
+			if (xshape.Runtime{}).IsNil(loaded) || !loaded.Has("MaxAttempts") {
+				return nil, fmt.Errorf("application index field was not loaded: CurrentDeliveryAttempts.MaxAttempts")
+			}
+			if (xshape.Runtime{}).IsNil(loaded) || !loaded.Has("RetryAfterMs") {
+				return nil, fmt.Errorf("application index field was not loaded: CurrentDeliveryAttempts.RetryAfterMs")
+			}
+			if (xshape.Runtime{}).IsNil(loaded) || !loaded.Has("NextAttemptAt") {
+				return nil, fmt.Errorf("application index field was not loaded: CurrentDeliveryAttempts.NextAttemptAt")
+			}
+			if (xshape.Runtime{}).IsNil(loaded) || !loaded.Has("PayloadKind") {
+				return nil, fmt.Errorf("application index field was not loaded: CurrentDeliveryAttempts.PayloadKind")
+			}
+			if (xshape.Runtime{}).IsNil(loaded) || !loaded.Has("PayloadFormat") {
+				return nil, fmt.Errorf("application index field was not loaded: CurrentDeliveryAttempts.PayloadFormat")
+			}
+			if (xshape.Runtime{}).IsNil(loaded) || !loaded.Has("PayloadCharacters") {
+				return nil, fmt.Errorf("application index field was not loaded: CurrentDeliveryAttempts.PayloadCharacters")
+			}
+			if (xshape.Runtime{}).IsNil(loaded) || !loaded.Has("PayloadBytes") {
+				return nil, fmt.Errorf("application index field was not loaded: CurrentDeliveryAttempts.PayloadBytes")
+			}
+			if (xshape.Runtime{}).IsNil(loaded) || !loaded.Has("PayloadSha256") {
+				return nil, fmt.Errorf("application index field was not loaded: CurrentDeliveryAttempts.PayloadSha256")
+			}
+			if (xshape.Runtime{}).IsNil(loaded) || !loaded.Has("SlackRequestId") {
+				return nil, fmt.Errorf("application index field was not loaded: CurrentDeliveryAttempts.SlackRequestId")
+			}
+			if (xshape.Runtime{}).IsNil(loaded) || !loaded.Has("ApplicationVersion") {
+				return nil, fmt.Errorf("application index field was not loaded: CurrentDeliveryAttempts.ApplicationVersion")
 			}
 		}
 		cloned, err := (xshape.Runtime{}).CloneValue(rows, xshape.CloneOptions{})

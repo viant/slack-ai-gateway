@@ -64,34 +64,62 @@ type SlackDeliveryResolutionHas struct {
 
 // SlackDeliveryAttempt is generated canonical view metadata for writer.
 type SlackDeliveryAttempt struct {
-	Id                int                      `sqlx:"id,required=true,primaryKey=true,autoincrement=true"`
-	OutgoingMessageId int                      `sqlx:"outgoing_message_id,refTable=slack_outgoing_message,refColumn=id,required=true"`
-	AttemptNumber     int                      `sqlx:"attempt_number,required=true"`
-	StartedAt         time.Time                `sqlx:"started_at,required=true"`
-	FinishedAt        *time.Time               `json:",omitempty" sqlx:"finished_at"`
-	Outcome           string                   `sqlx:"outcome,required=true"`
-	ErrorCode         string                   `sqlx:"error_code,required=true"`
-	ErrorCategory     string                   `sqlx:"error_category,required=true"`
-	HttpStatus        *int                     `json:",omitempty" sqlx:"http_status"`
-	DurationMs        *int64                   `json:",omitempty" sqlx:"duration_ms"`
-	Details           *string                  `json:",omitempty" sqlx:"details"`
-	SlackMessageId    string                   `sqlx:"slack_message_id,required=true"`
-	Has               *SlackDeliveryAttemptHas `diff:"-" format:"-" json:"-" setMarker:"true" sqlx:"-" typeName:"SlackDeliveryAttemptHas"`
+	Id                 int                      `sqlx:"id,required=true,primaryKey=true,autoincrement=true"`
+	OutgoingMessageId  int                      `sqlx:"outgoing_message_id,refTable=slack_outgoing_message,refColumn=id,required=true"`
+	AttemptNumber      int                      `sqlx:"attempt_number,required=true"`
+	StartedAt          time.Time                `sqlx:"started_at,required=true"`
+	FinishedAt         *time.Time               `json:",omitempty" sqlx:"finished_at"`
+	Outcome            string                   `sqlx:"outcome,required=true"`
+	ErrorCode          string                   `sqlx:"error_code,required=true"`
+	ErrorCategory      string                   `sqlx:"error_category,required=true"`
+	HttpStatus         *int                     `json:",omitempty" sqlx:"http_status"`
+	DurationMs         *int64                   `json:",omitempty" sqlx:"duration_ms"`
+	Details            *string                  `json:",omitempty" sqlx:"details"`
+	SlackMessageId     string                   `sqlx:"slack_message_id,required=true"`
+	Operation          *string                  `json:",omitempty" sqlx:"operation"`
+	Stage              *string                  `json:",omitempty" sqlx:"stage"`
+	ErrorOrigin        *string                  `json:",omitempty" sqlx:"error_origin"`
+	Decision           *string                  `json:",omitempty" sqlx:"decision"`
+	MaxAttempts        *int                     `json:",omitempty" sqlx:"max_attempts"`
+	RetryAfterMs       *int64                   `json:",omitempty" sqlx:"retry_after_ms"`
+	NextAttemptAt      *time.Time               `json:",omitempty" sqlx:"next_attempt_at"`
+	PayloadKind        *string                  `json:",omitempty" sqlx:"payload_kind"`
+	PayloadFormat      *string                  `json:",omitempty" sqlx:"payload_format"`
+	PayloadCharacters  *int                     `json:",omitempty" sqlx:"payload_characters"`
+	PayloadBytes       *int64                   `json:",omitempty" sqlx:"payload_bytes"`
+	PayloadSha256      *string                  `json:",omitempty" sqlx:"payload_sha256"`
+	SlackRequestId     *string                  `json:",omitempty" sqlx:"slack_request_id"`
+	ApplicationVersion *string                  `json:",omitempty" sqlx:"application_version"`
+	Has                *SlackDeliveryAttemptHas `diff:"-" format:"-" json:"-" setMarker:"true" sqlx:"-" typeName:"SlackDeliveryAttemptHas"`
 }
 
 type SlackDeliveryAttemptHas struct {
-	Id                bool
-	OutgoingMessageId bool
-	AttemptNumber     bool
-	StartedAt         bool
-	FinishedAt        bool
-	Outcome           bool
-	ErrorCode         bool
-	ErrorCategory     bool
-	HttpStatus        bool
-	DurationMs        bool
-	Details           bool
-	SlackMessageId    bool
+	Id                 bool
+	OutgoingMessageId  bool
+	AttemptNumber      bool
+	StartedAt          bool
+	FinishedAt         bool
+	Outcome            bool
+	ErrorCode          bool
+	ErrorCategory      bool
+	HttpStatus         bool
+	DurationMs         bool
+	Details            bool
+	SlackMessageId     bool
+	Operation          bool
+	Stage              bool
+	ErrorOrigin        bool
+	Decision           bool
+	MaxAttempts        bool
+	RetryAfterMs       bool
+	NextAttemptAt      bool
+	PayloadKind        bool
+	PayloadFormat      bool
+	PayloadCharacters  bool
+	PayloadBytes       bool
+	PayloadSha256      bool
+	SlackRequestId     bool
+	ApplicationVersion bool
 }
 
 // CurrentWriterView is generated canonical view metadata for writer.
@@ -122,18 +150,32 @@ type CurrentSlackDeliveryResolutionsView struct {
 
 // CurrentDeliveryAttemptsView is generated canonical view metadata for writer.
 type CurrentDeliveryAttemptsView struct {
-	Id                int        `json:"id" sqlx:"id,required=true,primaryKey=true,autoincrement=true"`
-	OutgoingMessageId int        `json:"outgoingMessageId" sqlx:"outgoing_message_id,refTable=slack_outgoing_message,refColumn=id,required=true"`
-	AttemptNumber     int        `json:"attemptNumber" sqlx:"attempt_number,required=true"`
-	StartedAt         time.Time  `json:"startedAt" sqlx:"started_at,required=true"`
-	FinishedAt        *time.Time `json:"finishedAt,omitempty" sqlx:"finished_at"`
-	Outcome           string     `json:"outcome" sqlx:"outcome,required=true"`
-	ErrorCode         string     `json:"errorCode" sqlx:"error_code,required=true"`
-	ErrorCategory     string     `json:"errorCategory" sqlx:"error_category,required=true"`
-	HttpStatus        *int       `json:"httpStatus,omitempty" sqlx:"http_status"`
-	DurationMs        *int64     `json:"durationMs,omitempty" sqlx:"duration_ms"`
-	Details           *string    `json:"details,omitempty" sqlx:"details"`
-	SlackMessageId    string     `json:"slackMessageId" sqlx:"slack_message_id,required=true"`
+	Id                 int        `json:"id" sqlx:"id,required=true,primaryKey=true,autoincrement=true"`
+	OutgoingMessageId  int        `json:"outgoingMessageId" sqlx:"outgoing_message_id,refTable=slack_outgoing_message,refColumn=id,required=true"`
+	AttemptNumber      int        `json:"attemptNumber" sqlx:"attempt_number,required=true"`
+	StartedAt          time.Time  `json:"startedAt" sqlx:"started_at,required=true"`
+	FinishedAt         *time.Time `json:"finishedAt,omitempty" sqlx:"finished_at"`
+	Outcome            string     `json:"outcome" sqlx:"outcome,required=true"`
+	ErrorCode          string     `json:"errorCode" sqlx:"error_code,required=true"`
+	ErrorCategory      string     `json:"errorCategory" sqlx:"error_category,required=true"`
+	HttpStatus         *int       `json:"httpStatus,omitempty" sqlx:"http_status"`
+	DurationMs         *int64     `json:"durationMs,omitempty" sqlx:"duration_ms"`
+	Details            *string    `json:"details,omitempty" sqlx:"details"`
+	SlackMessageId     string     `json:"slackMessageId" sqlx:"slack_message_id,required=true"`
+	Operation          *string    `json:"operation,omitempty" sqlx:"operation"`
+	Stage              *string    `json:"stage,omitempty" sqlx:"stage"`
+	ErrorOrigin        *string    `json:"errorOrigin,omitempty" sqlx:"error_origin"`
+	Decision           *string    `json:"decision,omitempty" sqlx:"decision"`
+	MaxAttempts        *int       `json:"maxAttempts,omitempty" sqlx:"max_attempts"`
+	RetryAfterMs       *int64     `json:"retryAfterMs,omitempty" sqlx:"retry_after_ms"`
+	NextAttemptAt      *time.Time `json:"nextAttemptAt,omitempty" sqlx:"next_attempt_at"`
+	PayloadKind        *string    `json:"payloadKind,omitempty" sqlx:"payload_kind"`
+	PayloadFormat      *string    `json:"payloadFormat,omitempty" sqlx:"payload_format"`
+	PayloadCharacters  *int       `json:"payloadCharacters,omitempty" sqlx:"payload_characters"`
+	PayloadBytes       *int64     `json:"payloadBytes,omitempty" sqlx:"payload_bytes"`
+	PayloadSha256      *string    `json:"payloadSha256,omitempty" sqlx:"payload_sha256"`
+	SlackRequestId     *string    `json:"slackRequestId,omitempty" sqlx:"slack_request_id"`
+	ApplicationVersion *string    `json:"applicationVersion,omitempty" sqlx:"application_version"`
 }
 
 type WriterKeysRow struct {

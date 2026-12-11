@@ -10,16 +10,17 @@ The authoritative definitions are the ordered migrations in `migrations/sqlite/`
 and the versioned MySQL script in `script/mysql/schema_versioned.ddl`. Generated
 Datly readers/writers use the same physical names on both engines. Version
 metadata is separate from these ten tables. SQLite uses the immutable
-`001_initial.sql` baseline followed by `002_delivery_attempt.sql`. Explicit
-offline migration upgrades an existing version-1 database transactionally,
-preserving outbox/resolution rows and both affected `sqlite_sequence` high-water
-values; it does not reset the database. The current MySQL version is 4: an empty
-database receives the version-1 baseline followed by exact `1 -> 2` retention,
-`2 -> 3` attachment and `3 -> 4` delivery-history transitions. The final transition
-adds only the attempt table, accepts a matching table prepared through Skeema,
-and records version 4 after validating its definition.
-Reapplication at version 4 skips completed business-table DDL;
-it does not repair arbitrary schema drift. Compatible unversioned gateway tables
+`001_initial.sql` baseline followed by `002_delivery_attempt.sql` and
+`003_delivery_attempt_diagnostics.sql`. Explicit offline migrations preserve
+outbox/resolution/attempt rows, foreign keys and identity-sequence high-water
+values; migration 003 adds only nullable columns and indexes to existing history.
+The current MySQL version is 5: an empty database receives the version-1 baseline
+followed by exact `1 -> 2` retention, `2 -> 3` attachment, `3 -> 4` attempt-history
+and `4 -> 5` diagnostic transitions. Provisioning can adopt the complete legacy
+12-column or canonical 26-column attempt table prepared through Skeema, retaining
+all rows and leaving new historical facts NULL. Reapplication at version 5 skips
+completed business-table DDL; it does not repair arbitrary schema drift.
+Compatible unversioned gateway tables
 are retained when completing the baseline through native `CREATE TABLE IF NOT EXISTS`.
 Recognizably incompatible unversioned definitions are rejected. Unknown newer
 MySQL versions are left unchanged; SQLite rejects an unknown migration history.
@@ -29,8 +30,9 @@ version only after its changes succeed. Provision the schema through explicit
 [MySQL upgrade](mysql.md#prepare-an-existing-database-for-delivery-recovery) before running
 this version against an existing database; startup does not upgrade it. The
 empty delivery-history table can precede application deployment on MySQL; the
-current versioned DDL must then adopt it and advance to version 4 before the new
-runtime starts. See [the rollout boundary](mysql.md#prepare-an-existing-database-for-delivery-recovery).
+versioned provisioning path can then adopt it and advance to version 5. A
+Skeema-managed MySQL deployment only needs the complete matching table definitions;
+runtime does not require version tables or functions. See [the rollout boundary](mysql.md#prepare-an-existing-database-for-delivery-recovery).
 
 ## Relationships
 
@@ -259,14 +261,32 @@ Slack POST, so `started` does not mean that Slack received a request.
 | Identity and parent | `id`, `outgoing_message_id`, `attempt_number` |
 | Observed dates | `started_at`, `finished_at` |
 | Result | `outcome`, `error_code`, `error_category`, `http_status`, `duration_ms`, `details`, `slack_message_id` |
+| Operation and decision | `operation`, `stage`, `error_origin`, `decision`, `max_attempts`, `retry_after_ms`, `next_attempt_at` |
+| Immutable claim snapshot | `payload_kind`, `payload_format`, `payload_characters`, `payload_bytes`, `payload_sha256`, `application_version` |
+| Correlation when available | `slack_request_id` |
 
 Outcomes are `started`, `delivered`, `rejected`, `unknown` and `not_sent`.
 Successes have history too. Claim creation and parent counter advancement commit
 together; the receipt and parent delivery transition also commit together.
 An interrupted open attempt becomes `unknown` during recovery. Missing finish,
 HTTP and duration observations remain SQL `NULL` and JSON `null`; an observed
-zero duration is valid. Code, category and optional details are controlled safe
-diagnostics, never raw errors, bodies, headers, tokens or message content.
+zero duration is valid. The new columns are nullable, including on historical
+rows whose facts were never observed. Claim metadata freezes the exact saved text
+hash/counts and current CLI application version; it is not a copy of the text or
+encoded request. The writer chooses the historic decision and next-attempt date
+in the same transaction as the delivery result.
+
+New `details` values contain bounded, redacted diagnostic JSON version 1 with
+selected native errors/messages/warnings, structural transport/JSON facts and
+available expected/observed receipt IDs. Redaction and truncation are explicit;
+old plain-text descriptions remain unchanged. Descriptions may quote message
+content, so content retention clears them in bounded leaf updates. Raw dependency
+errors, complete HTTP bodies and credentials are not retained. Request IDs and
+other unavailable facts remain NULL; adding the column is not proof of native
+SDK support or reliable per-attempt correlation.
+
+The error-history index is `(error_code, finished_at, id)`; a separate index covers
+`slack_request_id`. Existing uniqueness and cascading parent FK are unchanged.
 The existing operator `--limit` independently bounds history to 100 rows by
 default and 1000 maximum. The table covers outbox publications, not progress
 edits or native session calls.
@@ -395,7 +415,9 @@ older than `content_days`. Redaction preserves their activity and delivery times
 clearing an early batch does not restart the retention clock for the remaining parts.
 
 Rows, identifiers, deduplication, original author/access data, states, counters,
-resolution audit, attempt history and binding remain. New questions in the old
+resolution audit, technical attempt metadata and binding remain. Diagnostic
+`details` are cleared under the same physical row budget as other content.
+New questions in the old
 thread continue through the same backend conversation. Work with pending/sending messages,
 uncertain delivery or unresolved intervention must not be treated as redundant
 simply because its creation or execution-completion date is old.

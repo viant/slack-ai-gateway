@@ -81,7 +81,9 @@ func TestSenderSlackErrorCodeBounds034(t *testing.T) {
 		{"one_character", "a", "a"},
 		{"ascii_digits_underscore", "future_api_error_034", "future_api_error_034"},
 		{"64_bytes", strings.Repeat("a", 64), strings.Repeat("a", 64)},
-		{"65_bytes", strings.Repeat("a", 65), ""},
+		{"65_bytes", strings.Repeat("a", 65), strings.Repeat("a", 65)},
+		{"255_bytes", strings.Repeat("a", 255), strings.Repeat("a", 255)},
+		{"256_bytes", strings.Repeat("a", 256), ""},
 		{"uppercase", "INTERNAL_ERROR", ""},
 		{"punctuation", "internal-error", ""},
 		{"non_ascii", "error_é", ""},
@@ -189,11 +191,15 @@ func assertSendDiagnostics034(t *testing.T, err error, kind gateway.SendErrorKin
 	if classified.Kind != kind || classified.Category != category || classified.Code != code || classified.HTTPStatus != status || classified.RetryAfter != retryAfter {
 		t.Fatalf("unexpected sanitized diagnostics: %#v; want kind=%s category=%s code=%s status=%d retry=%s", classified, kind, category, code, status, retryAfter)
 	}
-	serialized, marshalErr := json.Marshal(classified)
+	// Plan 041 deliberately preserves selected response descriptions. They are
+	// content, unlike the technical classification and safe Error() string.
+	technical := *classified
+	technical.Diagnostics = nil
+	serialized, marshalErr := json.Marshal(technical)
 	if marshalErr != nil {
 		t.Fatal(marshalErr)
 	}
-	for _, diagnostic := range []string{classified.Error(), fmt.Sprintf("%#v", classified), string(serialized)} {
+	for _, diagnostic := range []string{classified.Error(), fmt.Sprintf("%#v", technical), string(serialized)} {
 		if strings.Contains(diagnostic, diagnosticsCanary034) || strings.Contains(diagnostic, "xoxb-") || strings.Contains(diagnostic, "https://") {
 			t.Fatal("upstream body, token, URL or error retained in diagnostics")
 		}

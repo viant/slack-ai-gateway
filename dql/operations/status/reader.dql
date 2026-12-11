@@ -22,7 +22,7 @@ SELECT snapshot.*, integrations.*, gateway_jobs.*, conversation_bindings.*, slac
        type(conversation_bindings,'ConversationBindingMetadata'), set_limit(conversation_bindings,1000),
        type(slack_outgoing_messages,'SlackOutgoingMessageMetadata'), set_limit(slack_outgoing_messages,1000),
        type(slack_agent_session_publications,'SlackAgentSessionPublicationMetadata'), set_limit(slack_agent_session_publications,1000),
-       type(delivery_attempts,'SlackDeliveryAttemptMetadata'), set_limit(delivery_attempts,1000), CAST(delivery_attempts.duration_ms AS *int64),
+       type(delivery_attempts,'SlackDeliveryAttemptMetadata'), set_limit(delivery_attempts,1000), CAST(delivery_attempts.duration_ms AS *int64), CAST(delivery_attempts.retry_after_ms AS *int64), CAST(delivery_attempts.payload_bytes AS *int64),
        type(counts,'StateCount'), set_limit(counts,1000),
        CAST(gateway_jobs.conversation_binding_id AS int),
        CAST(conversation_bindings.backend_conversation_id AS string),

@@ -5,12 +5,16 @@ import "errors"
 // SlackFailure carries only diagnostics selected at a known Slack operation.
 // Its cause is a gateway sentinel, never an upstream error or credential.
 type SlackFailure struct {
-	TokenType  string
-	Phase      string
-	Category   string
-	Code       string
-	HTTPStatus int
-	cause      error
+	TokenType   string
+	Phase       string
+	Category    string
+	Code        string
+	HTTPStatus  int
+	Operation   string
+	Stage       string
+	ErrorOrigin string
+	Diagnostics *DeliveryDiagnostics
+	cause       error
 }
 
 func NewSlackFailure(tokenType, phase string, cause error) *SlackFailure {
@@ -38,12 +42,16 @@ func WithSlackDiagnostics(cause, err error) error {
 	if errors.As(err, &diagnostic) {
 		result := NewSlackFailure(diagnostic.TokenType, diagnostic.Phase, cause)
 		result.Category, result.Code, result.HTTPStatus = diagnostic.Category, diagnostic.Code, diagnostic.HTTPStatus
+		result.Operation, result.Stage, result.ErrorOrigin = diagnostic.Operation, diagnostic.Stage, diagnostic.ErrorOrigin
+		result.Diagnostics = SafeDeliveryDiagnostics(diagnostic.Diagnostics)
 		return result
 	}
 	var send *SendError
 	if errors.As(err, &send) {
 		result := NewSlackFailure(send.TokenType, send.Phase, cause)
 		result.Category, result.Code, result.HTTPStatus = send.Category, send.Code, send.HTTPStatus
+		result.Operation, result.Stage, result.ErrorOrigin = send.Operation, send.Stage, send.ErrorOrigin
+		result.Diagnostics = SafeDeliveryDiagnostics(send.Diagnostics)
 		return result
 	}
 	return cause
@@ -58,7 +66,7 @@ func SlackLogAttrs(err error) []any {
 		if !errors.As(err, &send) {
 			return nil
 		}
-		diagnostic = &SlackFailure{TokenType: send.TokenType, Phase: send.Phase, Category: send.Category, Code: send.Code, HTTPStatus: send.HTTPStatus}
+		diagnostic = &SlackFailure{TokenType: send.TokenType, Phase: send.Phase, Category: send.Category, Code: send.Code, HTTPStatus: send.HTTPStatus, Operation: send.Operation, Stage: send.Stage, ErrorOrigin: send.ErrorOrigin, Diagnostics: send.Diagnostics}
 	}
 	var attrs []any
 	if diagnostic.TokenType == "app" || diagnostic.TokenType == "bot" {
@@ -76,6 +84,18 @@ func SlackLogAttrs(err error) []any {
 	}
 	if diagnostic.HTTPStatus != 0 {
 		attrs = append(attrs, "http_status", diagnostic.HTTPStatus)
+	}
+	if diagnostic.Operation != "" {
+		attrs = append(attrs, "operation", diagnostic.Operation)
+	}
+	if diagnostic.Stage != "" {
+		attrs = append(attrs, "stage", diagnostic.Stage)
+	}
+	if diagnostic.ErrorOrigin != "" {
+		attrs = append(attrs, "error_origin", diagnostic.ErrorOrigin)
+	}
+	if diagnostic.Diagnostics != nil {
+		attrs = append(attrs, "details", DeliveryDiagnosticsJSON(*diagnostic.Diagnostics))
 	}
 	return attrs
 }

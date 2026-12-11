@@ -231,6 +231,31 @@ func (x *execution) retentionContent(ctx context.Context, c gateway.RetentionCan
 		out.RetentionResult.Rows, err = x.retentionDelete(ctx, "gateway_job_attachment", attachments, limit)
 		return err
 	}
+	// Diagnostic descriptions may quote response content. Clear each attempt
+	// leaf under the same physical row budget before marking its parent purged.
+	q = retentionInput("content_attempts", c)
+	q.SetLimit(limit)
+	q.SetJobID(c.JobID)
+	attempts, err := x.retentionRead(ctx, q)
+	if err != nil {
+		return err
+	}
+	if len(attempts) > 0 {
+		command := &rc.AttemptsInput{}
+		cleared := make([]*rc.AttemptContent, 0, len(attempts))
+		for _, attempt := range attempts {
+			row := &rc.AttemptContent{}
+			row.SetId(deref(attempt.Id))
+			row.SetDetails(nil)
+			cleared = append(cleared, row)
+		}
+		command.SetRows(cleared)
+		if err = writeGraph(ctx, x.invoke, graphTarget[rc.AttemptsComponent]("attempts", "PATCH", "retention/content/attempts"), command); err != nil {
+			return err
+		}
+		out.RetentionResult.Rows = len(attempts)
+		return nil
+	}
 	q = retentionInput("content_parts", c)
 	q.SetLimit(limit)
 	q.SetJobID(c.JobID)

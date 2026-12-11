@@ -34,7 +34,8 @@ type Integration struct {
 	IdentityMode                string
 }
 
-// Status deliberately has no prompt, result, reply text or credential fields.
+// Status excludes source prompt, result, reply and credential fields. Selected
+// redacted attempt descriptions may quote content and follow content retention.
 // It is a consistent snapshot; rows are newest first, counts include all rows.
 type Status struct {
 	Limit                         int                                    `json:"limit_per_table"`
@@ -50,24 +51,38 @@ type Status struct {
 // SlackDeliveryAttemptMetadata contains safe observed publication diagnostics.
 // Optional values preserve SQL NULL rather than inventing a status or duration.
 type SlackDeliveryAttemptMetadata struct {
-	ID                int64   `json:"id"`
-	OutgoingMessageID int64   `json:"outgoing_message_id"`
-	JobID             int64   `json:"job_id"`
-	IntegrationID     int64   `json:"integration_id"`
-	IntegrationName   string  `json:"integration_name"`
-	WorkspaceID       string  `json:"slack_workspace_id"`
-	ChannelID         string  `json:"slack_channel_id"`
-	ThreadTS          string  `json:"slack_thread_root_message_id"`
-	AttemptNumber     int     `json:"attempt_number"`
-	StartedAt         int64   `json:"started_at_ms"`
-	FinishedAt        *int64  `json:"finished_at_ms"`
-	Outcome           string  `json:"outcome"`
-	ErrorCode         string  `json:"error_code"`
-	ErrorCategory     string  `json:"error_category"`
-	HTTPStatus        *int    `json:"http_status"`
-	DurationMS        *int64  `json:"duration_ms"`
-	Details           *string `json:"details"`
-	SlackTS           string  `json:"slack_message_id"`
+	ID                 int64   `json:"id"`
+	OutgoingMessageID  int64   `json:"outgoing_message_id"`
+	JobID              int64   `json:"job_id"`
+	IntegrationID      int64   `json:"integration_id"`
+	IntegrationName    string  `json:"integration_name"`
+	WorkspaceID        string  `json:"slack_workspace_id"`
+	ChannelID          string  `json:"slack_channel_id"`
+	ThreadTS           string  `json:"slack_thread_root_message_id"`
+	AttemptNumber      int     `json:"attempt_number"`
+	StartedAt          int64   `json:"started_at_ms"`
+	FinishedAt         *int64  `json:"finished_at_ms"`
+	Outcome            string  `json:"outcome"`
+	ErrorCode          string  `json:"error_code"`
+	ErrorCategory      string  `json:"error_category"`
+	HTTPStatus         *int    `json:"http_status"`
+	DurationMS         *int64  `json:"duration_ms"`
+	Details            *string `json:"details"`
+	SlackTS            string  `json:"slack_message_id"`
+	Operation          *string `json:"operation"`
+	Stage              *string `json:"stage"`
+	ErrorOrigin        *string `json:"error_origin"`
+	Decision           *string `json:"decision"`
+	MaxAttempts        *int    `json:"max_attempts"`
+	RetryAfterMS       *int64  `json:"retry_after_ms"`
+	NextAttemptAt      *int64  `json:"next_attempt_at_ms"`
+	PayloadKind        *string `json:"payload_kind"`
+	PayloadFormat      *string `json:"payload_format"`
+	PayloadCharacters  *int    `json:"payload_characters"`
+	PayloadBytes       *int64  `json:"payload_bytes"`
+	PayloadSHA256      *string `json:"payload_sha256"`
+	SlackRequestID     *string `json:"slack_request_id"`
+	ApplicationVersion *string `json:"application_version"`
 }
 
 type IntegrationMetadata struct {

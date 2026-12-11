@@ -166,8 +166,8 @@ DM needs `im:read`,
 includes the agent experience used by optional native progress indicators.
 
 Files uploaded directly to Slack can be sent to Agently with or without text.
-Grant the bot `files:read`, reinstall/reauthorize the app, and prepare MySQL version 4 before
-deploying this version. Files are uploaded before Query, with a 64 MiB limit per
+Grant the bot `files:read`, reinstall/reauthorize the app, and prepare MySQL version-5 table definitions (or their canonical Skeema equivalents)
+before deploying this version. Files are uploaded before Query, with a 64 MiB limit per
 file; a failed file never falls back to a text-only question. See
 [file uploads](docs/attachments.md) and
 [database preparation](docs/mysql.md#prepare-an-existing-database-for-attachments).

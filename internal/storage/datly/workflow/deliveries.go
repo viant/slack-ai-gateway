@@ -89,7 +89,7 @@ func (x *execution) deliveries(ctx context.Context, in *Input, out *Output) erro
 			row.SetSlackDeliveryNextAttemptAt(nil)
 			attempts++
 			row.SetSlackDeliveryAttempts(attempts)
-			row.SetDeliveryAttempts([]*dw.SlackDeliveryAttempt{{OutgoingMessageId: d.Id, AttemptNumber: attempts, StartedAt: now, Outcome: string(gateway.DeliveryOutcomeStarted)}})
+			row.SetDeliveryAttempts([]*dw.SlackDeliveryAttempt{startDeliveryAttempt(d, attempts, now)})
 		}
 		out.SlackOutgoingMessage = &gateway.SlackOutgoingMessage{ID: int64(d.Id), JobID: int64(d.JobId), ContextOwned: d.GatewayJob.ConversationBindingId != nil, ConversationBindingID: int64(deref(d.GatewayJob.ConversationBindingId)), ThreadKey: gateway.ThreadKey{WorkspaceID: d.SlackWorkspaceId, ChannelID: d.SlackChannelId, RootTS: d.SlackThreadRootMessageId}, Surface: gateway.MessageSurface(d.GatewayJob.SlackConversationType), Part: d.SlackMessageIndex, Kind: d.SlackMessageKind, Text: deref(d.SlackMessageText), Format: gateway.ReplyFormat(d.SlackMessageFormat), State: state, SlackTS: d.SlackMessageId, Attempts: attempts, FinalizeOnly: finalize}
 		if finalize {

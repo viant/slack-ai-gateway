@@ -178,4 +178,18 @@ type SlackDeliveryAttemptMetadata struct {
 	DurationMs               *int64     `json:"durationMs" sqlx:"duration_ms"`
 	Details                  *string    `json:"details" sqlx:"details"`
 	SlackMessageId           string     `json:"slackMessageId" sqlx:"slack_message_id,required=true"`
+	Operation                *string    `json:"operation" sqlx:"operation"`
+	Stage                    *string    `json:"stage" sqlx:"stage"`
+	ErrorOrigin              *string    `json:"errorOrigin" sqlx:"error_origin"`
+	Decision                 *string    `json:"decision" sqlx:"decision"`
+	MaxAttempts              *int       `json:"maxAttempts" sqlx:"max_attempts"`
+	RetryAfterMs             *int64     `json:"retryAfterMs" sqlx:"retry_after_ms"`
+	NextAttemptAt            *time.Time `json:"nextAttemptAt" sqlx:"next_attempt_at"`
+	PayloadKind              *string    `json:"payloadKind" sqlx:"payload_kind"`
+	PayloadFormat            *string    `json:"payloadFormat" sqlx:"payload_format"`
+	PayloadCharacters        *int       `json:"payloadCharacters" sqlx:"payload_characters"`
+	PayloadBytes             *int64     `json:"payloadBytes" sqlx:"payload_bytes"`
+	PayloadSha256            *string    `json:"payloadSha256" sqlx:"payload_sha256"`
+	SlackRequestId           *string    `json:"slackRequestId" sqlx:"slack_request_id"`
+	ApplicationVersion       *string    `json:"applicationVersion" sqlx:"application_version"`
 }

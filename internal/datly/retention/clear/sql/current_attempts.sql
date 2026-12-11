@@ -1,0 +1,1 @@
+SELECT r.id, r.details FROM (SELECT attempts.* FROM  (SELECT id,details FROM slack_delivery_attempt)  attempts) r WHERE $criteria.CompositeIn("r", $AttemptsKeys)
