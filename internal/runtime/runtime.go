@@ -347,15 +347,9 @@ func (r *Runtime) runPrepared(ctx context.Context, scheduler *workScheduler) err
 		if provider, ok := r.Clients.(gateway.ConversationURLProvider); ok {
 			delivery.ConversationURL = provider.ConversationURL
 		}
-		statuses := &gateway.StatusWorker{Store: r.Store, Sender: statusSender, Policy: deliveryPolicy, Backend: r.Backend, RefreshInterval: r.StatusRefreshInterval, DisplayName: r.DisplayName,
+		statuses := &gateway.StatusWorker{Store: r.Store, Sender: statusSender, Policy: deliveryPolicy, Backend: r.Backend, RefreshInterval: r.StatusRefreshInterval, DisplayName: r.DisplayName, Log: log,
 			OnStatus: func(s gateway.GatewayJobProgress, result gateway.StatusResult, now time.Time) {
-				attrs := []any{"job_id", s.JobID, "job_integration_id", s.IntegrationID, "workspace_id", s.WorkspaceID, "channel_id", s.ChannelID, "mode", s.Mode, "target", s.Target, "slack_thread_root_message_id", s.RootTS, "phase", s.Phase, "acknowledged", result.Acknowledged || result.SlackTS != "", "agent_status", result.AgentStatus, "session_status", result.SessionStatus, "warning", result.Warning, "revision", s.Revision, "state", result.State, "reason", result.Reason}
-				if !result.RetryAt.IsZero() {
-					attrs = append(attrs, "retry_at", result.RetryAt)
-				}
-				if s.SlackTS == "" && result.SlackTS != "" {
-					attrs = append(attrs, "ack_latency_ms", max(int64(0), now.Sub(s.CreatedAt).Milliseconds()))
-				}
+				attrs := gateway.StatusLogAttrs(s, result, now)
 				if result.Reason != "" {
 					log.Warn("job_progress", attrs...)
 				} else {

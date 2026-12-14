@@ -36,6 +36,41 @@ Confirmed queued/running executions have no gateway lifetime cap. There is no
 status-disable or answer-streaming switch. Terminal delivery message edits consume
 one attempt; outbox delivery has its own three-attempt budget, described below.
 
+## Status diagnostics
+
+The existing `job_progress` log correlates each status operation with `job_id`,
+`job_integration_id`, workspace/channel/thread, `target` and `revision`. Failed
+operations also include `outcome` (`not_sent`, `rejected` or `unknown`), the
+concrete `operation`, `stage`, `error_origin`, `slack_code` and `error_category`.
+Available HTTP status, `retry_after_ms` and bounded diagnostic JSON in `details`
+are included only when observed. `retry_at` remains the existing workflow's
+chosen retry time; it can be absent for a terminal operation despite an observed
+Retry-After that still gates other bot traffic.
+
+`phase` remains the request's progress phase; `slack_phase` identifies the native
+Slack adapter phase. If metadata authorization fails before a status write,
+`outcome=not_sent` describes that write, while `operation` can identify the failed
+`users.info` or `conversations.info` prerequisite. Local non-submission, explicit
+Slack rejection and an uncertain write remain distinct observations without
+changing the existing state/reason or retry policy.
+
+Selected native error descriptions, warnings, errors and scope details reuse
+the same redaction and size limits as delivery diagnostics. They may quote
+response content. Full HTTP bodies, raw error chains and complete status-message
+text are not logged. Absent HTTP status or Slack request ID is not inferred.
+Success keeps the existing event frequency and does not gain error diagnostics.
+
+If the status outcome cannot be persisted, `status_receipt_persistence_failed`
+records the same job/target/revision and known Slack observation, along with
+`receipt_error_category` and available storage transaction facts. This works
+through the normal asynchronous scheduler as well as a direct worker step. An
+acknowledged Slack operation in this event does not imply a committed database
+receipt. Diagnostic logging does not resend it or create a fallback queue.
+
+These status logs do not add rows to `slack_delivery_attempt`, which remains
+outbox-only. No schema, Slack scope, status-mode or Grafana configuration change
+is required.
+
 ## Message mode
 
 `message` creates at most one bot-owned progress message per question and edits it

@@ -332,6 +332,9 @@ func (s *Store) RecordObservation(ctx context.Context, id int64, state string, a
 	return s.apply(ctx, &workflow.Input{Action: "observe", ID: id, Text: state, At: at})
 }
 func (s *Store) FinishStatus(ctx context.Context, v gateway.GatewayJobProgress, r gateway.StatusResult, at time.Time) error {
+	// Observations belong to OnStatus/commitFailed, not the native DB command.
+	// In particular SlackFailure is an error wrapper, not cloneable row data.
+	r.Outcome, r.Failure, r.RetryAfterMS = "", nil, nil
 	return s.apply(ctx, &workflow.Input{Action: "finish_status", Status: v, StatusResult: r, At: at})
 }
 func (s *Store) BeginCreate(ctx context.Context, id int64) error {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"strings"
 	"time"
 )
@@ -91,6 +92,11 @@ type StatusResult struct {
 	RetryAt                             time.Time
 	RateLimitedUntil                    time.Time
 	NextRefreshAt                       time.Time
+	// Observation-only fields share the existing Slack diagnostic contract.
+	// FinishStatus persists the established state/reason and scheduling fields.
+	Outcome      DeliveryOutcome
+	Failure      *SlackFailure
+	RetryAfterMS *int64
 }
 
 type StatusStore interface {
@@ -170,6 +176,7 @@ type StatusWorker struct {
 	Now             func() time.Time
 	RefreshInterval time.Duration
 	DisplayName     string
+	Log             *slog.Logger
 	OnStatus        func(GatewayJobProgress, StatusResult, time.Time)
 }
 
@@ -240,7 +247,7 @@ func (w *StatusWorker) Prepare(ctx context.Context, local Store, kind string) (*
 			if sendCtx.Err() != nil {
 				return w.statusNotSent(s, sendCtx.Err())
 			}
-			result := StatusResult{State: "ready", Reason: "policy_unavailable", RetryAt: w.now().Add(StatusRetry)}
+			result := StatusResult{State: "ready", Reason: "policy_unavailable", RetryAt: w.now().Add(StatusRetry), Outcome: DeliveryOutcomeNotSent}
 			var cause error = ErrMetadataUnavailable
 			if errors.Is(policyErr, ErrDenied) {
 				result.State, result.Reason, cause = "failed", "policy_denied", nil
@@ -249,6 +256,10 @@ func (w *StatusWorker) Prepare(ctx context.Context, local Store, kind string) (*
 			}
 			if cause != nil {
 				cause = WithSlackDiagnostics(cause, policyErr)
+			}
+			result.Failure = statusFailure(s, policyErr, "policy", result.Reason)
+			if result.Failure.ErrorOrigin == "" {
+				result.Failure.ErrorOrigin = "local"
 			}
 			return w.statusResult(s, result, cause)
 		}
@@ -269,7 +280,7 @@ func (w *StatusWorker) Prepare(ctx context.Context, local Store, kind string) (*
 			text = StatusText(visible, w.now(), w.DisplayName)
 		}
 		receipt, sendErr := w.Sender.SendStatus(sendCtx, s, text)
-		result := StatusResult{State: "ready", SlackTS: receipt.SlackTS, Acknowledged: receipt.Acknowledged,
+		result := StatusResult{State: "ready", SlackTS: receipt.SlackTS, Acknowledged: receipt.Acknowledged, Outcome: DeliveryOutcomeDelivered,
 			AgentStatus: receipt.AgentStatus, SessionStatus: receipt.SessionStatus, Warning: receipt.Warning}
 		var fatal error
 		valid := receipt.SlackTS != "" && (s.SlackTS == "" || receipt.SlackTS == s.SlackTS)
@@ -281,6 +292,15 @@ func (w *StatusWorker) Prepare(ctx context.Context, local Store, kind string) (*
 				result.State = "settled"
 			}
 		} else {
+			result.Outcome = DeliveryOutcomeUnknown
+			result.Failure = statusFailure(s, sendErr, "call", "unknown")
+			if sendErr == nil {
+				// This is the existing receipt check, not another send attempt.
+				result.Failure.Stage, result.Failure.ErrorOrigin, result.Failure.Category = "receipt", "local", "invalid_receipt"
+				result.Failure.Diagnostics = SafeDeliveryDiagnostics(&DeliveryDiagnostics{Receipt: &DeliveryReceiptDiagnostics{
+					ExpectedChannelID: s.ChannelID, ExpectedThreadTS: s.RootTS, ExpectedMessageTS: s.SlackTS, MessageTS: receipt.SlackTS,
+				}})
+			}
 			result.SlackTS, result.Acknowledged, result.AgentStatus, result.SessionStatus, result.Warning = "", false, "", "", ""
 			result.Reason, result.RetryAt = "send_unknown", w.now().Add(StatusRetry)
 			if s.Target != StatusTargetAgentSession && s.SlackTS == "" {
@@ -288,6 +308,17 @@ func (w *StatusWorker) Prepare(ctx context.Context, local Store, kind string) (*
 			}
 			var classified *SendError
 			if errors.As(sendErr, &classified) {
+				switch classified.Kind {
+				case SendRateLimited, SendCredentials, SendRejected:
+					result.Outcome = DeliveryOutcomeRejected
+				}
+				if classified.NotSent {
+					result.Outcome = DeliveryOutcomeNotSent
+				}
+				if classified.RetryAfter > 0 {
+					ms := classified.RetryAfter.Milliseconds()
+					result.RetryAfterMS = &ms
+				}
 				switch classified.Kind {
 				case SendRateLimited:
 					if classified.RetryAfter > 0 {
@@ -311,7 +342,18 @@ func (w *StatusWorker) Prepare(ctx context.Context, local Store, kind string) (*
 }
 
 func (w *StatusWorker) statusNotSent(s GatewayJobProgress, cause error) OutboundResult {
-	return w.statusResult(s, StatusResult{State: "ready", Reason: "send_not_started", RetryAt: w.now()}, cause)
+	result := StatusResult{State: "ready", Reason: "send_not_started", RetryAt: w.now(), Outcome: DeliveryOutcomeNotSent,
+		Failure: statusFailure(s, cause, "prepare", "preparation_failed")}
+	if result.Failure.ErrorOrigin == "" {
+		result.Failure.ErrorOrigin = "local"
+	}
+	switch {
+	case errors.Is(cause, context.Canceled):
+		result.Failure.Stage, result.Failure.Category = "context", "canceled"
+	case errors.Is(cause, context.DeadlineExceeded):
+		result.Failure.Stage, result.Failure.Category = "context", "deadline_exceeded"
+	}
+	return w.statusResult(s, result, cause)
 }
 
 func (w *StatusWorker) statusResult(s GatewayJobProgress, result StatusResult, cause error) OutboundResult {
@@ -326,26 +368,27 @@ func (w *StatusWorker) statusResult(s GatewayJobProgress, result StatusResult, c
 		result.Reason = DeliveryStatusFinalPrefix + reason
 		result.RetryAt, result.NextRefreshAt = time.Time{}, time.Time{}
 	}
-	return OutboundResult{Err: cause, NotBefore: result.RateLimitedUntil, commit: func(ctx context.Context, local Store) error {
-		now := w.now()
-		if (result.SlackTS != "" || result.Acknowledged) && !s.FinalDeliveryStatus() {
-			interval := w.RefreshInterval
-			if interval <= 0 {
-				interval = DefaultStatusRefresh
+	return OutboundResult{Err: cause, NotBefore: result.RateLimitedUntil,
+		commitFailed: func(err error) { w.logStatusReceiptFailure(s, result, err) }, commit: func(ctx context.Context, local Store) error {
+			now := w.now()
+			if (result.SlackTS != "" || result.Acknowledged) && !s.FinalDeliveryStatus() {
+				interval := w.RefreshInterval
+				if interval <= 0 {
+					interval = DefaultStatusRefresh
+				}
+				if s.Target == StatusTargetAgentSession {
+					interval = AgentSessionRefresh
+				}
+				result.NextRefreshAt = now.Add(interval)
 			}
-			if s.Target == StatusTargetAgentSession {
-				interval = AgentSessionRefresh
+			if err := local.FinishStatus(ctx, s, result, now); err != nil {
+				return err
 			}
-			result.NextRefreshAt = now.Add(interval)
-		}
-		if err := local.FinishStatus(ctx, s, result, now); err != nil {
-			return err
-		}
-		if w.OnStatus != nil {
-			w.OnStatus(s, result, now)
-		}
-		return nil
-	}}
+			if w.OnStatus != nil {
+				w.OnStatus(s, result, now)
+			}
+			return nil
+		}}
 }
 
 // OutboundWorker owns every Slack write. Urgent status changes alternate with
