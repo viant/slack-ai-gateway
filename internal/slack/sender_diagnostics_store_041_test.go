@@ -38,7 +38,7 @@ func TestNativeSlackDiagnostics041ReachDurableAttempt(t *testing.T) {
 			storetest.Must(t, store.RecordObservation(ctx, job.ID, "completed", time.Now().UTC()))
 			storetest.Must(t, store.Complete(ctx, job.ID, job.GatewayRequestID, "preserved canonical result", []gateway.ReplyPart{{Text: "Original **reply**", Format: gateway.ReplyMarkdown}}))
 
-			body := `{"ok":false,"error":"invalid_blocks","errors":[{"code":"invalid_field","message":"Keep this field diagnostic","pointer":"/blocks/49","related_component":"blocks"}],"response_metadata":{"messages":["Keep this useful detail; token=private-secret041"],"warnings":["synthetic_warning"]}}`
+			body := `{"ok":false,"error":"invalid_blocks","errors":[{"code":"invalid_field","message":"Keep this field diagnostic","pointer":"/blocks/49","related_component":"blocks"}],"response_metadata":{"messages":["Keep this useful detail; token=private-secret041"],"warnings":["synthetic_warning"]},"needed":"chat:write,files:read","provided":"app_mentions:read users:read","error_messages":["Keep top-level error detail; password=top-level-secret042"]}`
 			sender, calls := diagnosticSender041(t, 200, body, "")
 			worker := gateway.DeliveryWorker{Store: store, Sender: sender, Policy: storetest.Policy("A", "T", "shared", "C"), DisplayName: "Example Assistant", ConversationURL: func(string) string { return "https://backend.example.test/conversation/diagnostics041-existing" }}
 			worked, err := worker.Step(ctx)
@@ -63,6 +63,12 @@ func TestNativeSlackDiagnostics041ReachDurableAttempt(t *testing.T) {
 			storetest.Must(t, json.Unmarshal([]byte(*a.Details), &detail))
 			if !detail.Redacted || len(detail.Messages) != 1 || !strings.Contains(detail.Messages[0], "Keep this useful detail") || len(detail.Errors) != 1 || detail.Errors[0].Pointer != "/blocks/49" || detail.Errors[0].Message != "Keep this field diagnostic" || len(detail.Warnings) != 1 || detail.Warnings[0] != "synthetic_warning" || strings.Contains(*a.Details, "private-secret041") {
 				t.Fatalf("structured SDK facts did not survive the entire native path safely: %+v", detail)
+			}
+			if detail.Needed != "chat:write,files:read" || detail.Provided != "app_mentions:read users:read" || len(detail.ErrorMessages) != 1 || detail.ErrorMessages[0] != "Keep top-level error detail; password=[REDACTED]" || strings.Contains(*a.Details, "top-level-secret042") {
+				t.Fatalf("direct SDK fields were changed, lost or unredacted in durable history: %+v", detail)
+			}
+			if issue.Diagnostics == nil || gateway.DeliveryDiagnosticsJSON(*issue.Diagnostics) != *a.Details {
+				t.Fatal("runtime diagnostic observation differs from the persisted attempt")
 			}
 			var responses, notices int
 			for _, outgoing := range snapshot.SlackOutgoingMessages {

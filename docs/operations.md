@@ -521,9 +521,15 @@ columns. Complete response bodies, raw dependency errors and credentials are not
 stored. Old plain-text `details` remain unchanged; check `JSON_VALID(details)`
 before applying JSON extraction to historical rows.
 
-This version still uses Slack SDK v0.30.1. Success warnings and per-attempt Slack
-request IDs unavailable through that native path are not fabricated. New nullable
-columns alone do not make previously unavailable metadata observable.
+This version uses Slack SDK v0.36.1-0.20261208221245-a62293e7019b. Direct native
+error fields also preserve `needed`, `provided` and `error_messages` through the
+same bounded diagnostic contract. The gateway does not collect success warnings
+or per-request headers through shared SDK callbacks. Unobserved HTTP status and
+Slack request IDs remain absent; new nullable columns do not create observations.
+Native SDK event parsing still runs before gateway normalization. Malformed known
+fields, such as a string instead of the boolean `display_as_bot`, can be rejected
+there; the existing bad-message path ACKs a verified, decodable envelope and logs
+`malformed_or_unsupported_payload` without admitting the question.
 The table covers outbox publications, not progress-message edits or native session
 status calls. `status --limit` bounds its `slack_delivery_attempts` collection
 independently, default 100 and maximum 1000 rows.

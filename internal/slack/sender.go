@@ -250,7 +250,7 @@ func classifySendError(err error) *gateway.SendError {
 			}
 			classified.Diagnostics = &gateway.DeliveryDiagnostics{JSON: &gateway.DeliveryJSONDiagnostics{Type: kind}}
 		case errors.As(err, &number):
-			// SDK v0.30.1 exposes ParseInt errors from a 429 Retry-After.
+			// The pinned SDK exposes ParseInt errors from a 429 Retry-After.
 			classified.Category = "invalid_retry_after"
 			classified.HTTPStatus = 429
 			classified.Stage, classified.ErrorOrigin = "decode", "transport"

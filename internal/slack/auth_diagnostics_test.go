@@ -34,11 +34,17 @@ func TestNativeSlackAuthenticationDiagnostics(t *testing.T) {
 					t.Error("preflight changed its native method or token role")
 				}
 				w.WriteHeader(tc.status)
-				fmt.Fprintf(w, `{"ok":false,"error":%q,"needed":"private-payload-marker"}`, tc.code)
+				fmt.Fprintf(w, `{"ok":false,"error":%q,"needed":"chat:write","provided":"files:read","private":"private-payload-marker"}`, tc.code)
 			}))
 			defer server.Close()
 			_, err := preflight(context.Background(), sdk.New("xoxb-private-token-marker", sdk.OptionAPIURL(server.URL+"/")), testRoute)
 			assertAuthDiagnostic(t, err, "bot", "preflight", tc.code)
+			if tc.status == http.StatusOK {
+				var diagnostic *gateway.SlackFailure
+				if !errors.As(err, &diagnostic) || diagnostic.Diagnostics == nil || diagnostic.Diagnostics.Needed != "chat:write" || diagnostic.Diagnostics.Provided != "files:read" {
+					t.Fatal("preflight lost selected native scope diagnostics")
+				}
+			}
 			if calls.Load() != 1 {
 				t.Fatal("diagnostics added a preflight request")
 			}

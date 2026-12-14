@@ -47,7 +47,10 @@ func receiptSendError(phase, category, expectedChannel, expectedThread, expected
 }
 
 func slackResponseDiagnostics(response sdk.SlackErrorResponse) *gateway.DeliveryDiagnostics {
-	result := &gateway.DeliveryDiagnostics{Messages: response.ResponseMetadata.Messages, Warnings: response.ResponseMetadata.Warnings}
+	result := &gateway.DeliveryDiagnostics{
+		Messages: response.ResponseMetadata.Messages, Warnings: response.ResponseMetadata.Warnings,
+		Needed: response.Needed, Provided: response.Provided, ErrorMessages: response.ErrorMessages,
+	}
 	for _, native := range response.Errors {
 		if e := native.AppsManifestCreateResponseError; e != nil {
 			result.Errors = append(result.Errors, gateway.DeliveryDiagnosticError{Code: e.Code, Message: e.Message, Pointer: e.Pointer, RelatedComponent: e.RelatedComponent})
