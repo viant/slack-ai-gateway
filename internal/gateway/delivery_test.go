@@ -64,7 +64,7 @@ func TestDeliveryClassification(t *testing.T) {
 func TestDeliveryPacingAndPersistedRendering(t *testing.T) {
 	s, _ := database(t)
 	m := storetest.Message("a", "one", "alice")
-	m.Text = strings.Repeat("<🙂>", 5000)
+	m.Text = strings.Repeat("<🙂>\n\n", 5000)
 	accept(t, s, m)
 	work(t, gateway.Worker{Store: s, Policy: policy(), Clients: &fakeAgently{}, AgentID: "steward"})
 	sender := &fakeSlack{}

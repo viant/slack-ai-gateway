@@ -43,7 +43,7 @@ func TestNativeSlackDiagnostics041ReachDurableAttempt(t *testing.T) {
 			worker := gateway.DeliveryWorker{Store: store, Sender: sender, Policy: storetest.Policy("A", "T", "shared", "C"), DisplayName: "Example Assistant", ConversationURL: func(string) string { return "https://backend.example.test/conversation/diagnostics041-existing" }}
 			worked, err := worker.Step(ctx)
 			var issue *gateway.DeliveryIssue
-			if !worked || !errors.As(err, &issue) || issue.State != "abandoned" || issue.Code != "invalid_blocks" || calls.Load() != 1 {
+			if !worked || !errors.As(err, &issue) || issue.State != "skipped" || issue.Code != "invalid_blocks" || calls.Load() != 1 {
 				t.Fatalf("native failure did not finish its one observed attempt: worked=%v err=%v", worked, err)
 			}
 
@@ -56,7 +56,7 @@ func TestNativeSlackDiagnostics041ReachDurableAttempt(t *testing.T) {
 			if a.JobID != job.ID || a.AttemptNumber != 1 || a.Outcome != "rejected" || a.ErrorCode != "invalid_blocks" || a.ErrorCategory != "slack_api_error" || a.HTTPStatus != nil || a.SlackRequestID != nil || a.FinishedAt == nil || a.DurationMS == nil || a.NextAttemptAt != nil {
 				t.Fatalf("native observation was altered or unavailable facts invented: %+v", a)
 			}
-			if a.Operation == nil || *a.Operation != "chat.postMessage" || a.Stage == nil || *a.Stage != "response" || a.ErrorOrigin == nil || *a.ErrorOrigin != "slack_api" || a.Decision == nil || *a.Decision != "abandon" || a.Details == nil {
+			if a.Operation == nil || *a.Operation != "chat.postMessage" || a.Stage == nil || *a.Stage != "response" || a.ErrorOrigin == nil || *a.ErrorOrigin != "slack_api" || a.Decision == nil || *a.Decision != "plain_fallback" || a.Details == nil {
 				t.Fatalf("native writer/projection lost operation, stage, origin or decision: %+v", a)
 			}
 			var detail gateway.DeliveryDiagnostics
@@ -70,12 +70,19 @@ func TestNativeSlackDiagnostics041ReachDurableAttempt(t *testing.T) {
 			if issue.Diagnostics == nil || gateway.DeliveryDiagnosticsJSON(*issue.Diagnostics) != *a.Details {
 				t.Fatal("runtime diagnostic observation differs from the persisted attempt")
 			}
+			if detail.Shortening != nil || detail.Recovery == nil || detail.Recovery.Mode != "plain_fallback" || detail.Recovery.SourceOutgoingMessageID != a.OutgoingMessageID || detail.Recovery.ReplacementParts != 1 {
+				t.Fatal("lossless fallback was mislabeled or lost typed recovery evidence")
+			}
 			var responses, notices int
 			for _, outgoing := range snapshot.SlackOutgoingMessages {
 				if outgoing.Kind == gateway.DeliveryResponse {
 					responses++
-					if outgoing.ID != a.OutgoingMessageID || outgoing.State != "abandoned" || outgoing.Attempts != 1 || outgoing.NextAttemptAt != 0 {
-						t.Fatalf("rejected original remained retryable: %+v", outgoing)
+					if outgoing.ID == a.OutgoingMessageID {
+						if outgoing.State != "skipped" || outgoing.Attempts != 1 || outgoing.NextAttemptAt != 0 {
+							t.Fatalf("rejected source/history was changed or remained retryable: %+v", outgoing)
+						}
+					} else if outgoing.State != "pending" || outgoing.Attempts != 0 || outgoing.NextAttemptAt != 0 {
+						t.Fatalf("new plain publication consumed an attempt or changed format: %+v", outgoing)
 					}
 				} else if outgoing.Kind == gateway.DeliveryFailureNotice {
 					notices++
@@ -84,8 +91,14 @@ func TestNativeSlackDiagnostics041ReachDurableAttempt(t *testing.T) {
 					}
 				}
 			}
-			if responses != 1 || notices != 1 {
+			if responses != 2 || notices != 0 {
 				t.Fatalf("native disposition duplicated or lost the response/notice: responses=%d notices=%d", responses, notices)
+			}
+			var source, sourceFormat, plain string
+			storetest.Must(t, db.QueryRowContext(ctx, "SELECT slack_message_text,slack_message_format FROM slack_outgoing_message WHERE id=?", a.OutgoingMessageID).Scan(&source, &sourceFormat))
+			storetest.Must(t, db.QueryRowContext(ctx, "SELECT slack_message_text FROM slack_outgoing_message WHERE job_id=? AND slack_message_format='plain'", job.ID).Scan(&plain))
+			if source != "Original **reply**" || sourceFormat != "markdown" || plain != source {
+				t.Fatal("retained source or literal plain representation changed")
 			}
 			var canonical string
 			storetest.Must(t, db.QueryRowContext(ctx, "SELECT gateway_execution_result_text FROM gateway_job WHERE id=?", job.ID).Scan(&canonical))

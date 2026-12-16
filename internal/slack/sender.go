@@ -132,7 +132,18 @@ func (s *Sender) Send(ctx context.Context, d gateway.SlackOutgoingMessage) (stri
 		}
 		options = append(options, sdk.MsgOptionText(fallback.String(), false), sdk.MsgOptionBlocks(sdk.NewMarkdownBlock("", d.Text)))
 	case gateway.ReplyPlain:
-		options = append(options, sdk.MsgOptionText(d.Text, false))
+		if gateway.ResponseDelivery(d.Kind) {
+			// Bare text can be silently truncated after Slack expands emoji to
+			// colon aliases. Native plain_text sections preserve literal Unicode.
+			// Omit top-level text so Slack builds complete accessibility text.
+			var blocks []sdk.Block
+			for _, part := range gateway.SplitRenderedText(d.Text, 3000) {
+				blocks = append(blocks, sdk.NewSectionBlock(sdk.NewTextBlockObject(sdk.PlainTextType, part.Text, false, false), nil, nil))
+			}
+			options = append(options, sdk.MsgOptionBlocks(blocks...))
+		} else {
+			options = append(options, sdk.MsgOptionText(d.Text, false))
+		}
 	default:
 		return "", localSendValidation("send_message", "unsupported_format")
 	}

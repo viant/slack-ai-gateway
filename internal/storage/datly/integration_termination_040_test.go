@@ -124,7 +124,7 @@ func TestConfiguration040PreservesCompletedShortenedMultipartStatus(t *testing.T
 			if part == nil {
 				t.Fatal("missing original response")
 			}
-			storetest.Must(t, old.FinishDelivery(ctx, *part, gateway.DeliveryResult{Outcome: gateway.DeliveryOutcomeRejected, Code: "msg_too_long", Category: "slack_api_error", FinishedAt: now, Replacement: &gateway.ReplyPart{Text: "shorter response", Format: gateway.ReplyPlain}}))
+			storetest.Must(t, old.FinishDelivery(ctx, *part, gateway.DeliveryResult{Outcome: gateway.DeliveryOutcomeRejected, Code: "msg_too_long", Category: "slack_api_error", FinishedAt: now, Replacement: &gateway.DeliveryReplacement{Mode: gateway.ReplacementShorten, Parts: []gateway.ReplyPart{{Text: "shorter response", Format: gateway.ReplyPlain}}}}))
 			// Advance only the persisted retry deadline; claim and receipt still
 			// use the native path and its original counter/history.
 			_, err = db.Exec("UPDATE slack_outgoing_message SET slack_delivery_next_attempt_at=? WHERE id=?", now.Add(-time.Second), part.ID)

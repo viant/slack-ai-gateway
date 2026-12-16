@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"html"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -53,9 +54,10 @@ func (*dmAccessBackend) ReadTurn(context.Context, string, string, func(gateway.T
 }
 
 type surfaceCheckingSender struct {
-	t      *testing.T
-	sender *Sender
-	parts  int
+	t        *testing.T
+	sender   *Sender
+	parts    int
+	messages []gateway.SlackOutgoingMessage
 }
 
 func (s *surfaceCheckingSender) Send(ctx context.Context, message gateway.SlackOutgoingMessage) (string, error) {
@@ -63,6 +65,7 @@ func (s *surfaceCheckingSender) Send(ctx context.Context, message gateway.SlackO
 		s.t.Fatalf("persisted DM was sent as %q", message.Surface)
 	}
 	s.parts++
+	s.messages = append(s.messages, message)
 	return s.sender.Send(ctx, message)
 }
 
@@ -91,7 +94,10 @@ func TestDMOnlyDeliveryAndAllProgressModesAfterRestart(t *testing.T) {
 				t.Fatal("DM-only intake was disabled by channel routing")
 			}
 
-			type call struct{ path, state, blocks string }
+			type call struct {
+				path, state, blocks, text, markdown, parse string
+				textPresent                                bool
+			}
 			var mu sync.Mutex
 			var calls []call
 			sequence := 0
@@ -110,7 +116,8 @@ func TestDMOnlyDeliveryAndAllProgressModesAfterRestart(t *testing.T) {
 				}
 				mu.Lock()
 				defer mu.Unlock()
-				calls = append(calls, call{r.URL.Path, r.Form.Get("status"), r.Form.Get("blocks")})
+				_, textPresent := r.Form["text"]
+				calls = append(calls, call{r.URL.Path, r.Form.Get("status"), r.Form.Get("blocks"), r.Form.Get("text"), r.Form.Get("mrkdwn"), r.Form.Get("parse"), textPresent})
 				out.Header().Set("Content-Type", "application/json")
 				if r.URL.Path == "/agents.sessions.setStatus" {
 					fmt.Fprintf(out, `{"ok":true,"agent_status":%q,"status":%q}`, r.Form.Get("status"), r.Form.Get("status"))
@@ -174,6 +181,17 @@ func TestDMOnlyDeliveryAndAllProgressModesAfterRestart(t *testing.T) {
 			if checking.parts < 2 {
 				t.Fatal("test did not deliver a multipart DM response")
 			}
+			var reconstructed strings.Builder
+			for _, part := range checking.messages {
+				if part.Format == gateway.ReplyPlain {
+					reconstructed.WriteString(html.UnescapeString(part.Text))
+				} else {
+					reconstructed.WriteString(part.Text)
+				}
+			}
+			if reconstructed.String() != strings.Repeat("A bakery story. ", 2200) {
+				t.Fatal("recovered DM lost or duplicated authored text")
+			}
 			drainStatus()
 			mu.Lock()
 			defer mu.Unlock()
@@ -181,15 +199,41 @@ func TestDMOnlyDeliveryAndAllProgressModesAfterRestart(t *testing.T) {
 			for _, c := range calls {
 				switch c.path {
 				case "/chat.postMessage":
-					if c.blocks == "" {
-						posts++
-					} else {
-						var blocks []struct{ Type, Text string }
+					if c.markdown != "false" || c.parse != "none" {
+						t.Fatal("DM publication enabled automatic formatting/parsing")
+					}
+					if c.blocks != "" {
+						var blocks []struct {
+							Type string
+							Text json.RawMessage
+						}
 						storetest.Must(t, json.Unmarshal([]byte(c.blocks), &blocks))
-						if len(blocks) != 1 || blocks[0].Type != "markdown" || !strings.Contains(blocks[0].Text, "A bakery story.") {
-							t.Fatal("final DM content was not delivered through the SDK")
+						if answerParts >= len(checking.messages) || len(blocks) == 0 {
+							t.Fatal("unexpected native DM response blocks")
+						}
+						expected := checking.messages[answerParts]
+						if blocks[0].Type == "markdown" {
+							var text string
+							storetest.Must(t, json.Unmarshal(blocks[0].Text, &text))
+							if len(blocks) != 1 || expected.Format != gateway.ReplyMarkdown || text != expected.Text || !c.textPresent || c.text == "" {
+								t.Fatal("final Markdown DM content or notification fallback changed")
+							}
+						} else {
+							if expected.Format != gateway.ReplyPlain || c.textPresent {
+								t.Fatal("plain DM response used top-level text or changed persisted format")
+							}
+							text, err := plainSectionsText044([]byte(c.blocks))
+							storetest.Must(t, err)
+							if text != expected.Text {
+								t.Fatal("native plain_text DM sections lost/reformatted persisted content")
+							}
 						}
 						answerParts++
+					} else {
+						if !c.textPresent || c.text == "" {
+							t.Fatal("dedicated progress message lost its existing text rendering")
+						}
+						posts++ // dedicated progress retains its original text path
 					}
 				case "/chat.update":
 					updates++
@@ -204,6 +248,9 @@ func TestDMOnlyDeliveryAndAllProgressModesAfterRestart(t *testing.T) {
 						active++
 					}
 				}
+			}
+			if answerParts != checking.parts {
+				t.Fatal("not every persisted DM response part reached the native sender")
 			}
 			if mode != gateway.StatusAgentSession && (posts != 1 || updates == 0) {
 				t.Fatalf("missing first/update DM progress: posts=%d updates=%d", posts, updates)

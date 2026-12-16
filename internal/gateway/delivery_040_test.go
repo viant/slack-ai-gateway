@@ -64,9 +64,9 @@ func TestDelivery040PersistsEachObservedOutcomeWithoutWorkerRetries(t *testing.T
 	}{
 		{name: "success_on_third_claim", attempt: 3, outcome: DeliveryOutcomeDelivered},
 		{name: "unknown", err: errors.New("PRIVATE upstream URL and credential"), attempt: 1, outcome: DeliveryOutcomeUnknown},
-		{name: "format", err: &SendError{Kind: SendRejected, Code: "invalid_blocks_format"}, attempt: 1, outcome: DeliveryOutcomeRejected},
+		{name: "format", err: &SendError{Kind: SendRejected, Code: "invalid_blocks_format"}, attempt: 1, outcome: DeliveryOutcomeRejected, replacement: true},
 		{name: "length", err: &SendError{Kind: SendRejected, Code: "msg_blocks_too_long"}, attempt: 1, outcome: DeliveryOutcomeRejected, replacement: true},
-		{name: "length_last_attempt", err: &SendError{Kind: SendRejected, Code: "msg_too_long"}, attempt: 3, outcome: DeliveryOutcomeRejected},
+		{name: "length_last_attempt", err: &SendError{Kind: SendRejected, Code: "msg_too_long"}, attempt: 3, outcome: DeliveryOutcomeRejected, replacement: true},
 		{name: "rate_limit", err: &SendError{Kind: SendRateLimited, RetryAfter: time.Hour, HTTPStatus: 429}, attempt: 1, outcome: DeliveryOutcomeRejected, rateLimited: true},
 		{name: "credentials", err: &SendError{Kind: SendCredentials, Code: "invalid_auth"}, attempt: 1, outcome: DeliveryOutcomeRejected, fatal: true},
 	} {
@@ -113,7 +113,9 @@ func TestDelivery040PersistsEachObservedOutcomeWithoutWorkerRetries(t *testing.T
 			var issue *DeliveryIssue
 			if errors.As(result.Err, &issue) {
 				want := "pending"
-				if tc.attempt >= MaxDeliveryAttempts || tc.outcome == DeliveryOutcomeRejected && !tc.replacement {
+				if tc.replacement {
+					want = "skipped"
+				} else if tc.attempt >= MaxDeliveryAttempts || tc.outcome == DeliveryOutcomeRejected {
 					want = "abandoned"
 				}
 				if issue.State != want {

@@ -14,6 +14,31 @@ const (
 	DeliveryOutcomeNotSent   DeliveryOutcome = "not_sent"
 )
 
+type DeliveryReplacementMode string
+
+const (
+	ReplacementShorten       DeliveryReplacementMode = "shorten"
+	ReplacementPlainFallback DeliveryReplacementMode = "plain_fallback"
+)
+
+// DeliveryReplacement is committed with the rejected attempt. Shortening
+// retains the legacy single-part behavior; a plain fallback preserves the
+// complete source as a new, durable sequence of ordinary response messages.
+type DeliveryReplacement struct {
+	Mode  DeliveryReplacementMode
+	Parts []ReplyPart
+}
+
+// MarkdownRejection only recognizes machine codes of definite format/size
+// rejection. Descriptive diagnostics never determine a recovery decision.
+func MarkdownRejection(code string) bool {
+	switch code {
+	case "invalid_blocks", "invalid_blocks_format", "msg_too_long", "msg_blocks_too_long":
+		return true
+	}
+	return false
+}
+
 // DeliveryResult records observed facts for one claimed publication attempt.
 // Diagnostics contain selected, redacted facts, never upstream error bodies.
 type DeliveryResult struct {
@@ -25,7 +50,7 @@ type DeliveryResult struct {
 	DurationMS       *int64
 	FinishedAt       time.Time
 	RateLimitedUntil time.Time
-	Replacement      *ReplyPart
+	Replacement      *DeliveryReplacement
 	FailureNotice    *ReplyPart
 	Details          string
 	Operation        string

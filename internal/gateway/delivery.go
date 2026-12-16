@@ -204,9 +204,16 @@ func (w *DeliveryWorker) Prepare(ctx context.Context, local Store) (*PreparedOut
 					return w.deliveryResult(d, result, classified)
 				case SendRejected:
 					result.Outcome = DeliveryOutcomeRejected
-					if d.Attempts < MaxDeliveryAttempts && (classified.Code == "msg_too_long" || classified.Code == "msg_blocks_too_long") {
+					if d.Format == ReplyMarkdown && ResponseDelivery(d.Kind) && MarkdownRejection(classified.Code) {
+						parts := RenderText(d.Text)
+						result.Replacement = &DeliveryReplacement{Mode: ReplacementPlainFallback, Parts: parts}
+						if result.Diagnostics == nil {
+							result.Diagnostics = &DeliveryDiagnostics{}
+						}
+						result.Diagnostics.Recovery = &DeliveryRecoveryDiagnostics{Mode: string(ReplacementPlainFallback), SourceOutgoingMessageID: d.ID, ReplacementParts: len(parts), FirstPartIndex: d.Part + 1, LastPartIndex: d.Part + len(parts)}
+					} else if d.Attempts < MaxDeliveryAttempts && (classified.Code == "msg_too_long" || classified.Code == "msg_blocks_too_long") {
 						if replacement, ok := ShortenDelivery(d, w.conversationURL(metadata), w.DisplayName); ok {
-							result.Replacement = replacement
+							result.Replacement = &DeliveryReplacement{Mode: ReplacementShorten, Parts: []ReplyPart{*replacement}}
 							result.Details = fmt.Sprintf("payload_shortened from_characters=%d to_characters=%d", utf8.RuneCountInString(d.Text), utf8.RuneCountInString(replacement.Text))
 							if result.Diagnostics == nil {
 								result.Diagnostics = &DeliveryDiagnostics{}
@@ -218,7 +225,9 @@ func (w *DeliveryWorker) Prepare(ctx context.Context, local Store) (*PreparedOut
 			}
 		}
 		state := "pending"
-		if d.Attempts >= MaxDeliveryAttempts || result.Permanent || result.Outcome == DeliveryOutcomeRejected && result.Replacement == nil {
+		if result.Replacement != nil && result.Replacement.Mode == ReplacementPlainFallback {
+			state = "skipped"
+		} else if d.Attempts >= MaxDeliveryAttempts || result.Permanent || result.Outcome == DeliveryOutcomeRejected && result.Replacement == nil {
 			state = "abandoned"
 		}
 		issue := &DeliveryIssue{ID: d.ID, JobID: d.JobID, State: state, Reason: string(result.Outcome), Category: result.Category, Code: result.Code, HTTPStatus: result.HTTPStatus, DurationMS: &duration}

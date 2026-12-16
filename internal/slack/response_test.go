@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"html"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -226,7 +227,7 @@ func TestResponsePresentationThroughHTTPAndDurableOutbox(t *testing.T) {
 				}
 
 				var mu sync.Mutex
-				var sent []string
+				var sent []gateway.ReplyPart
 				slackServer := httptest.NewServer(http.HandlerFunc(func(out http.ResponseWriter, r *http.Request) {
 					if r.URL.Path != "/chat.postMessage" {
 						t.Errorf("unexpected Slack path: %s", r.URL.Path)
@@ -235,20 +236,42 @@ func TestResponsePresentationThroughHTTPAndDurableOutbox(t *testing.T) {
 						t.Error(err)
 						return
 					}
-					if r.Form.Get("channel") != "C" || r.Form.Get("thread_ts") != m.RootTS || r.Form.Get("text") == "" {
-						t.Error("missing delivery destination/fallback")
+					if r.Form.Get("channel") != "C" || r.Form.Get("thread_ts") != m.RootTS {
+						t.Error("missing delivery destination")
 					}
-					var blocks []struct{ Type, Text string }
-					if err := json.Unmarshal([]byte(r.Form.Get("blocks")), &blocks); err != nil {
-						t.Error(err)
+					if r.Form.Get("mrkdwn") != "false" || r.Form.Get("parse") != "none" {
+						t.Error("response enabled automatic parsing or Markdown text formatting")
+					}
+					var blocks []struct {
+						Type string
+						Text json.RawMessage
+					}
+					if err := json.Unmarshal([]byte(r.Form.Get("blocks")), &blocks); err != nil || len(blocks) == 0 {
+						t.Errorf("missing native response blocks: %v", err)
 						return
 					}
-					if len(blocks) != 1 || blocks[0].Type != "markdown" {
-						t.Error("native markdown block changed")
-						return
+					var part gateway.ReplyPart
+					if blocks[0].Type == "markdown" {
+						if len(blocks) != 1 || r.Form.Get("text") == "" {
+							t.Error("native markdown block or notification fallback changed")
+							return
+						}
+						var text string
+						if err := json.Unmarshal(blocks[0].Text, &text); err != nil {
+							t.Error(err)
+							return
+						}
+						part = gateway.ReplyPart{Text: text, Format: gateway.ReplyMarkdown}
+					} else {
+						text, err := plainResponseWire044(r.Form)
+						if err != nil {
+							t.Error(err)
+							return
+						}
+						part = gateway.ReplyPart{Text: text, Format: gateway.ReplyPlain}
 					}
 					mu.Lock()
-					sent = append(sent, blocks[0].Text)
+					sent = append(sent, part)
 					n := len(sent)
 					mu.Unlock()
 					fmt.Fprintf(out, `{"ok":true,"channel":"C","ts":"2.%06d"}`, n)
@@ -271,8 +294,16 @@ func TestResponsePresentationThroughHTTPAndDurableOutbox(t *testing.T) {
 				if len(sent) != len(parts) {
 					t.Fatal("wrong number of Slack posts")
 				}
-				joined := strings.Join(sent, "\n")
-				if !strings.HasPrefix(sent[0], "["+responseLabel+"]("+backend.URL+"/app/conversation/example)") || strings.Count(joined, backend.URL+"/app/conversation/example") != 1 || strings.Count(joined, "Independent public findings.") != 1 || strings.Count(joined, "Public conclusion.") != 700 {
+				var readable strings.Builder
+				for _, part := range sent {
+					if part.Format == gateway.ReplyPlain {
+						readable.WriteString(html.UnescapeString(part.Text))
+					} else {
+						readable.WriteString(part.Text)
+					}
+				}
+				joined := readable.String()
+				if !strings.HasPrefix(joined, "["+responseLabel+"]("+backend.URL+"/app/conversation/example)") || strings.Count(joined, backend.URL+"/app/conversation/example") != 1 || strings.Count(joined, "Independent public findings.") != 1 || strings.Count(joined, "Public conclusion.") != 700 {
 					t.Fatal("delivered envelope or canonical messages changed")
 				}
 				for _, link := range wantPublicLinks {
@@ -301,8 +332,8 @@ func TestResponsePresentationThroughHTTPAndDurableOutbox(t *testing.T) {
 						t.Fatal("delivered nonpublic content")
 					}
 				}
-				for i, text := range sent {
-					if text != parts[i].Text {
+				for i, part := range sent {
+					if part != parts[i] {
 						t.Fatalf("delivery %d was reformatted", i)
 					}
 				}

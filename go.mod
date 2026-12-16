@@ -3,9 +3,11 @@ module github.com/viant/slack-ai-gateway
 go 1.26.0
 
 require (
+	github.com/clipperhouse/uax29/v2 v2.7.0
 	github.com/google/uuid v1.6.0
 	github.com/gorilla/websocket v1.5.4-0.20240701034025-d67f41855da4
 	github.com/slack-go/slack v0.36.1-0.20261208221245-a62293e7019b
+	github.com/yuin/goldmark v1.4.13
 	github.com/viant/afs v1.30.1
 	github.com/viant/agently-core v0.1.60-0.20261130155241-dfb7077e2f9e
 	github.com/viant/scy v0.35.1
@@ -177,7 +179,6 @@ require (
 	github.com/aws/aws-sdk-go-v2/service/secretsmanager v1.41.9 // indirect
 	github.com/aws/aws-sdk-go-v2/service/ssm v1.68.8 // indirect
 	github.com/blevesearch/snowballstem v0.9.0 // indirect
-	github.com/clipperhouse/uax29/v2 v2.7.0 // indirect
 	github.com/dustin/go-humanize v1.0.1 // indirect
 	github.com/go-errors/errors v1.5.1 // indirect
 	github.com/mattn/go-isatty v0.0.24 // indirect

@@ -25,6 +25,7 @@ type DeliveryDiagnostics struct {
 	JSON          *DeliveryJSONDiagnostics       `json:"json,omitempty"`
 	RetryAfter    *DeliveryRetryDiagnostics      `json:"retry_after,omitempty"`
 	Shortening    *DeliveryShorteningDiagnostics `json:"shortening,omitempty"`
+	Recovery      *DeliveryRecoveryDiagnostics   `json:"recovery,omitempty"`
 	Truncated     bool                           `json:"truncated,omitempty"`
 	Redacted      bool                           `json:"redacted,omitempty"`
 }
@@ -83,6 +84,16 @@ type DeliveryRetryDiagnostics struct {
 type DeliveryShorteningDiagnostics struct {
 	FromCharacters int `json:"from_characters"`
 	ToCharacters   int `json:"to_characters"`
+}
+
+// DeliveryRecoveryDiagnostics describes a lossless change of representation,
+// not a shorter response. The original outbox row and its payload remain intact.
+type DeliveryRecoveryDiagnostics struct {
+	Mode                    string `json:"mode"`
+	SourceOutgoingMessageID int64  `json:"source_outgoing_message_id"`
+	ReplacementParts        int    `json:"replacement_parts"`
+	FirstPartIndex          int    `json:"first_part_index"`
+	LastPartIndex           int    `json:"last_part_index"`
 }
 
 const maxDeliveryDiagnosticBytes = 32 * 1024
@@ -193,6 +204,11 @@ func safeDeliveryDiagnostics(in *DeliveryDiagnostics, budget int) *DeliveryDiagn
 		r := *in.Shortening
 		out.Shortening = &r
 	}
+	if in.Recovery != nil {
+		r := *in.Recovery
+		r.Mode = s.text(r.Mode)
+		out.Recovery = &r
+	}
 	out.Redacted, out.Truncated = s.redacted, s.truncated
 	return &out
 }
@@ -214,7 +230,9 @@ func DeliveryResultDiagnostics(result DeliveryResult) *DeliveryDiagnostics {
 		return d
 	}
 	switch {
-	case result.Replacement != nil:
+	case result.Replacement != nil && result.Replacement.Mode == ReplacementPlainFallback:
+		d.Summary = "Full response scheduled as plain text after Slack rejected Markdown."
+	case result.Replacement != nil && result.Replacement.Mode == ReplacementShorten:
 		d.Summary = "Response shortened after Slack rejected its size."
 	case result.Code == "interrupted":
 		d.Summary = "Publication was interrupted before its result was recorded; delivery is uncertain."

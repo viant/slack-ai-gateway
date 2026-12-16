@@ -3,18 +3,18 @@ package gateway
 import (
 	"strings"
 	"unicode/utf8"
+
+	"github.com/clipperhouse/uax29/v2/graphemes"
 )
 
 const MaxMarkdownCharacters = 12000
 
 type codeFence struct{ marker, opening string }
 
-// RenderMarkdown preserves standard Markdown for Slack's native markdown block.
-// Part limits count Unicode characters, including fences added at boundaries.
-func RenderMarkdown(text string) []ReplyPart {
-	if strings.TrimSpace(text) == "" {
-		return RenderText(text)
-	}
+// renderFencedMarkdown retains the original fence while closing and reopening
+// it at multipart boundaries. The structural renderer calls it only for a
+// complete, top-level fenced-code construct.
+func renderFencedMarkdown(text string) []ReplyPart {
 	remaining := []rune(text)
 	var parts []ReplyPart
 	var fence codeFence
@@ -23,7 +23,16 @@ func RenderMarkdown(text string) []ReplyPart {
 	for len(remaining) > 0 {
 		end := min(len(remaining), MaxMarkdownCharacters-utf8.RuneCountInString(prefix))
 		if end < len(remaining) {
-			end = markdownBoundary(remaining, end)
+			boundary := markdownBoundary(remaining, end)
+			// A long first code line must not emit an empty code part just
+			// because the opening delimiter is its only earlier newline.
+			if fence.marker != "" || markdownPrefixHasContent(string(remaining[:boundary])) {
+				end = boundary
+			}
+			end = markdownGraphemeBoundary(remaining, end)
+			if end == 0 {
+				return RenderText(text)
+			}
 		}
 		var next codeFence
 		var suffix string
@@ -37,7 +46,10 @@ func RenderMarkdown(text string) []ReplyPart {
 			if overflow <= 0 {
 				break
 			}
-			end -= overflow
+			end = markdownGraphemeBoundary(remaining, end-overflow)
+			if end == 0 {
+				return RenderText(text)
+			}
 		}
 		part := prefix + string(remaining[:end]) + suffix
 		parts = append(parts, ReplyPart{Text: part, Format: ReplyMarkdown})
@@ -50,6 +62,30 @@ func RenderMarkdown(text string) []ReplyPart {
 		}
 	}
 	return parts
+}
+
+// Keep normal graphemes intact at hard code cuts. A single grapheme larger than
+// the entire payload budget cannot be represented by a Markdown part; the
+// caller then retains its literal source through the existing plain renderer.
+func markdownGraphemeBoundary(text []rune, end int) int {
+	if end >= len(text) {
+		return len(text)
+	}
+	if end <= 0 {
+		return 0
+	}
+	// Only the next rune is needed to decide whether the proposed boundary
+	// continues a cluster. Avoid copying the complete remaining code payload.
+	iterator := graphemes.FromString(string(text[:min(len(text), end+1)]))
+	count, boundary := 0, 0
+	for iterator.Next() {
+		count += utf8.RuneCountInString(iterator.Value())
+		if count > end {
+			break
+		}
+		boundary = count
+	}
+	return boundary
 }
 
 func markdownBoundary(text []rune, end int) int {

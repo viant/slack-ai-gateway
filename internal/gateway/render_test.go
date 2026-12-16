@@ -46,15 +46,19 @@ func TestRenderNativeMarkdown(t *testing.T) {
 		parts := gateway.RenderMarkdown(text)
 		var joined strings.Builder
 		for _, p := range parts {
-			if p.Format != gateway.ReplyMarkdown || !utf8.ValidString(p.Text) || utf8.RuneCountInString(p.Text) > 12000 {
+			if !utf8.ValidString(p.Text) || utf8.RuneCountInString(p.Text) > 12000 {
 				t.Fatal("wrong native Markdown part")
 			}
-			joined.WriteString(p.Text)
+			if p.Format == gateway.ReplyPlain {
+				joined.WriteString(html.UnescapeString(p.Text))
+			} else {
+				joined.WriteString(p.Text)
+			}
 		}
 		if joined.String() != text {
 			t.Fatal("Markdown modified/escaped")
 		}
-		if utf8.RuneCountInString(text) <= 12000 && len(parts) != 1 {
+		if utf8.RuneCountInString(text) <= 12000 && !strings.Contains(text, "| A | B |") && len(parts) != 1 {
 			t.Fatal("short answer split")
 		}
 	}

@@ -102,7 +102,7 @@ func TestDeliveryDiagnostics041NativeHistorySurvivesRetryShorteningAndReceipts(t
 			second := delivery040Claim(t, f.store)
 			shorten := delivery040Result(gateway.DeliveryOutcomeRejected)
 			shorten.Stage, shorten.ErrorOrigin, shorten.Code, shorten.Category = "send_message", "slack_api", "msg_too_long", "slack_api_error"
-			shorten.Replacement = &gateway.ReplyPart{Text: "Krótszy tekst 🙂", Format: gateway.ReplyMarkdown}
+			shorten.Replacement = &gateway.DeliveryReplacement{Mode: gateway.ReplacementShorten, Parts: []gateway.ReplyPart{{Text: "Krótszy tekst 🙂", Format: gateway.ReplyMarkdown}}}
 			shorten.Diagnostics = &gateway.DeliveryDiagnostics{Messages: []string{"This message exceeds the accepted size."}}
 			storetest.Must(t, f.store.FinishDelivery(ctx, *second, shorten))
 			two := delivery041One(t, f, first.ID, 2)
@@ -111,7 +111,7 @@ func TestDeliveryDiagnostics041NativeHistorySurvivesRetryShorteningAndReceipts(t
 				t.Fatalf("shortening did not preserve its actual workflow decision: %+v", two)
 			}
 			details := delivery041Details(t, two)
-			if details.Shortening == nil || details.Shortening.FromCharacters != utf8.RuneCountInString(first.Text) || details.Shortening.ToCharacters != utf8.RuneCountInString(shorten.Replacement.Text) {
+			if details.Shortening == nil || details.Shortening.FromCharacters != utf8.RuneCountInString(first.Text) || details.Shortening.ToCharacters != utf8.RuneCountInString(shorten.Replacement.Parts[0].Text) {
 				t.Fatal("shortening lost controlled old/new character facts")
 			}
 			if !reflect.DeepEqual(one, delivery041One(t, f, first.ID, 1)) {
@@ -120,7 +120,7 @@ func TestDeliveryDiagnostics041NativeHistorySurvivesRetryShorteningAndReceipts(t
 
 			delivery040Due(t, f.db, first.ID)
 			third := delivery040Claim(t, f.store)
-			if third.Kind != gateway.DeliveryResponseTruncated || third.Text != shorten.Replacement.Text {
+			if third.Kind != gateway.DeliveryResponseTruncated || third.Text != shorten.Replacement.Parts[0].Text {
 				t.Fatal("third claim lost persisted shortened payload")
 			}
 			delivery041AssertPayload(t, delivery041One(t, f, first.ID, 3), third)

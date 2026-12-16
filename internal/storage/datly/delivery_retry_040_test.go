@@ -515,7 +515,7 @@ func TestDeliveryRetry040PersistsTruncatedMultipartPayloadAcrossRestart(t *testi
 					offending := delivery040Claim(t, f.store)
 					replacement := gateway.ReplyPart{Text: "shorter preserved body 漢字 &amp;\n\n⚠️ RESPONSE SHORTENED\nOpen the full response: https://backend.example.test/conversation/existing", Format: format}
 					failure := delivery040Result(gateway.DeliveryOutcomeRejected)
-					failure.Code, failure.Category, failure.Replacement = "msg_too_long", "length", &replacement
+					failure.Code, failure.Category, failure.Replacement = "msg_too_long", "length", &gateway.DeliveryReplacement{Mode: gateway.ReplacementShorten, Parts: []gateway.ReplyPart{replacement}}
 					storetest.Must(t, f.store.FinishDelivery(ctx, *offending, failure))
 					rows := delivery040OutgoingRows(t, f.db, f.job.ID)
 					if len(rows) != 4 || rows[0].State != "delivered" || rows[0].Text.String != "already published prefix" || rows[1].Kind != gateway.DeliveryResponseTruncated || rows[1].Text.String != replacement.Text || rows[1].Format != string(format) || rows[2].State != "skipped" || rows[3].State != "skipped" || rows[2].Attempts != 0 || rows[3].Attempts != 0 {
@@ -553,7 +553,7 @@ func TestDeliveryRetry040PersistsTruncatedMultipartPayloadAcrossRestart(t *testi
 					}
 					invalid := delivery040Result(gateway.DeliveryOutcomeRejected)
 					invalid.Code, invalid.Category = "msg_too_long", "length"
-					invalid.Replacement = &gateway.ReplyPart{Text: "x", Format: wrongFormat}
+					invalid.Replacement = &gateway.DeliveryReplacement{Mode: gateway.ReplacementShorten, Parts: []gateway.ReplyPart{{Text: "x", Format: wrongFormat}}}
 					storetest.Must(t, f.store.FinishDelivery(ctx, *next, invalid))
 					if rows := delivery040OutgoingRows(t, f.db, nextJob.ID); rows[0].State != "abandoned" || rows[0].Text.String != "independent next answer" || rows[0].Format != string(format) || rows[0].Kind != gateway.DeliveryResponse {
 						t.Fatal("invalid replacement converted format or stranded a rejected send")

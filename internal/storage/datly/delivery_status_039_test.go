@@ -462,7 +462,7 @@ func TestDeliveryStatus039DifferentThreadRemainsDeliverable(t *testing.T) {
 func TestDeliveryStatus039NativeBlockerPredicateMatchesDeliveryOrdering(t *testing.T) {
 	for _, driver := range []string{"sqlite", "mysql"} {
 		t.Run(driver, func(t *testing.T) {
-			for _, variant := range []string{"earlier_failed", "non_response", "later_id", "other_integration", "other_channel", "other_root", "conversation_closed", "conversation_closed_reason", "own_sending"} {
+			for _, variant := range []string{"earlier_failed", "non_response", "later_id_same_response_anchor", "later_response_anchor", "other_integration", "other_channel", "other_root", "conversation_closed", "conversation_closed_reason", "own_sending"} {
 				t.Run(variant, func(t *testing.T) {
 					ctx := context.Background()
 					f := delivery039Blocked(t, driver)
@@ -472,15 +472,25 @@ func TestDeliveryStatus039NativeBlockerPredicateMatchesDeliveryOrdering(t *testi
 						_, err = f.db.Exec("UPDATE slack_outgoing_message SET slack_delivery_state='failed' WHERE id=?", f.blockerID)
 					case "non_response":
 						_, err = f.db.Exec("UPDATE slack_outgoing_message SET slack_message_kind=? WHERE id=?", gateway.DeliveryAuthenticationNotice, f.blockerID)
-					case "later_id":
+					case "later_id_same_response_anchor", "later_response_anchor":
 						var lastID int64
 						storetest.Must(t, f.db.QueryRow("SELECT MAX(id) FROM slack_outgoing_message").Scan(&lastID))
-						// Model a legacy row without history before moving its ID.
-						// The 040 history FK intentionally prevents renumbering a
-						// message with recorded attempts in a real database.
-						_, err = f.db.Exec("DELETE FROM slack_delivery_attempt WHERE outgoing_message_id=?", f.blockerID)
-						storetest.Must(t, err)
-						_, err = f.db.Exec("UPDATE slack_outgoing_message SET id=? WHERE id=?", lastID+1000, f.blockerID)
+						// These two legacy fixtures separate physical row IDs
+						// from the response's stable first-publication anchor.
+						// The 040 history FK forbids moving recorded IDs; only
+						// this legacy fixture removes those references first.
+						offset := lastID + 1000
+						if variant == "later_response_anchor" {
+							_, err = f.db.Exec("DELETE FROM slack_delivery_attempt WHERE outgoing_message_id IN (SELECT id FROM slack_outgoing_message WHERE job_id=?)", f.priorID)
+							storetest.Must(t, err)
+							_, err = f.db.Exec("UPDATE slack_outgoing_message SET id=id+? WHERE job_id=?", offset, f.priorID)
+							f.blockerID += offset
+						} else {
+							_, err = f.db.Exec("DELETE FROM slack_delivery_attempt WHERE outgoing_message_id=?", f.blockerID)
+							storetest.Must(t, err)
+							_, err = f.db.Exec("UPDATE slack_outgoing_message SET id=? WHERE id=?", offset, f.blockerID)
+							f.blockerID = offset
+						}
 					case "other_integration":
 						other := storetest.DefaultIntegration()
 						other.Name, other.AppID = "other-app", "B"
@@ -509,11 +519,12 @@ func TestDeliveryStatus039NativeBlockerPredicateMatchesDeliveryOrdering(t *testi
 					}
 					storetest.Must(t, err)
 					outbox := delivery039Outbox(t, f)
+					history := delivery040Attempts(t, f.db, f.blockerID)
 					status, err := f.store.ClaimStatus(ctx, f.now, "urgent")
 					storetest.Must(t, err)
-					if variant == "earlier_failed" {
+					if variant == "earlier_failed" || variant == "later_id_same_response_anchor" {
 						if status == nil || !status.DeliveryBlocked || status.Phase != "delivery_uncertain" || !status.Terminal {
-							t.Fatalf("earlier failed response was not a delivery blocker: %+v", status)
+							t.Fatalf("logically earlier response was not a delivery blocker: %+v", status)
 						}
 					} else if strings.HasPrefix(variant, "conversation_closed") {
 						if status == nil || status.DeliveryBlocked || !gateway.ConversationClosed(status.Phase) {
@@ -525,8 +536,18 @@ func TestDeliveryStatus039NativeBlockerPredicateMatchesDeliveryOrdering(t *testi
 							t.Fatalf("nonblocking delivery facts incorrectly finalized status: claim=%+v job=%+v", status, paused)
 						}
 					}
-					if !reflect.DeepEqual(outbox, delivery039Outbox(t, f)) {
-						t.Fatal("reading the delivery-blocked predicate mutated the outbox")
+					if !reflect.DeepEqual(outbox, delivery039Outbox(t, f)) || !reflect.DeepEqual(history, delivery040Attempts(t, f.db, f.blockerID)) {
+						t.Fatal("reading the delivery-blocked predicate mutated the outbox or attempt history")
+					}
+					if variant == "later_id_same_response_anchor" || variant == "later_response_anchor" {
+						claimed := delivery040Claim(t, f.store)
+						wantJob := f.priorID
+						if variant == "later_response_anchor" {
+							wantJob = f.job.ID
+						}
+						if claimed.JobID != wantJob || (variant == "later_id_same_response_anchor" && (!claimed.FinalizeOnly || claimed.ID != f.blockerID)) {
+							t.Fatalf("status blocker disagrees with native logical delivery order: variant=%s claim=%+v", variant, claimed)
+						}
 					}
 				})
 			}

@@ -190,7 +190,12 @@ AND (candidate.conversation_binding_id IS NULL OR NOT EXISTS (
  AND NOT EXISTS (SELECT 1 FROM slack_outgoing_message earlier JOIN gateway_job earlier_job ON earlier_job.id=earlier.job_id
   WHERE m.slack_message_kind<>'delivery_failure_notice' AND earlier.slack_message_kind<>'delivery_failure_notice'
   AND earlier_job.integration_id=candidate.integration_id AND earlier_job.slack_channel_id=candidate.slack_channel_id
-  AND earlier_job.slack_thread_root_message_id=candidate.slack_thread_root_message_id AND earlier.id<m.id
+  AND earlier_job.slack_thread_root_message_id=candidate.slack_thread_root_message_id AND (
+ CASE WHEN earlier.slack_message_kind IN ('response','response_truncated') THEN (SELECT MIN(response_order.id) FROM slack_outgoing_message response_order WHERE response_order.job_id=earlier.job_id AND response_order.slack_message_kind IN ('response','response_truncated')) ELSE earlier.id END,
+ CASE WHEN earlier.slack_message_kind IN ('response','response_truncated') THEN earlier.slack_message_index ELSE 0 END, earlier.id
+ ) < (
+ CASE WHEN m.slack_message_kind IN ('response','response_truncated') THEN (SELECT MIN(response_order.id) FROM slack_outgoing_message response_order WHERE response_order.job_id=m.job_id AND response_order.slack_message_kind IN ('response','response_truncated')) ELSE m.id END,
+ CASE WHEN m.slack_message_kind IN ('response','response_truncated') THEN m.slack_message_index ELSE 0 END, m.id)
   AND (earlier.slack_delivery_state IN ('pending','sending') OR (earlier.slack_delivery_state IN ('failed','delivery_unknown')
   AND earlier.slack_message_kind IN ('response','response_truncated') AND m.slack_message_kind IN ('response','response_truncated') AND candidate.gateway_execution_reason<>'conversation_closed'
   AND SUBSTR(candidate.gateway_execution_reason,1,20)<>'conversation_closed:')))

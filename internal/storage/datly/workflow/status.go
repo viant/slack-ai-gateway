@@ -214,6 +214,11 @@ func projectMessageStatus(j *graphread.GatewayJob, now time.Time) statusProjecti
 		case "delivered":
 			p.delivered++
 			p.shortened = p.shortened || d.SlackMessageKind == gateway.DeliveryResponseTruncated
+		case "skipped":
+			// A legacy shortened Markdown row can be losslessly replaced by
+			// plain parts. The representation recovery cannot restore source
+			// content already removed by an earlier gateway version.
+			p.shortened = p.shortened || d.SlackMessageKind == gateway.DeliveryResponseTruncated
 		case "failed", "delivery_unknown", "abandoned":
 			p.bad++
 		}
