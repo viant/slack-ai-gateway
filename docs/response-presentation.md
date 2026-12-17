@@ -8,6 +8,7 @@ display_name: Viant Steward # Optional; omit for neutral wording.
 slack:
   response:
     mode: summary
+    markdown_max_split_depth: 3
 ```
 
 Omitting this section selects `raw`. The setting is
@@ -15,10 +16,11 @@ shared by channels and DM of that integration. Other integrations have independe
 presentation settings. Restart the gateway after changing it. It applies to
 answers finalized by the new process, including queries recovered after restart.
 Already-persisted outbox messages retain their content through ordinary retries.
-A confirmed Slack length rejection can persist a smaller same-format replacement,
-as described below; it never changes the stored backend result.
+A confirmed Slack format/size rejection can persist smaller Markdown or full
+plain-text replacements, as described below; it never changes the stored backend result.
 `validate-config` reports
-`response_mode` and rejects unknown values before startup/network calls.
+`response_mode` and the effective `markdown_max_split_depth`, and rejects invalid
+configuration before startup/network calls.
 
 | Mode | Behavior |
 | --- | --- |
@@ -28,7 +30,8 @@ as described below; it never changes the stored backend result.
 | `normalized_summary` | Prose and summary of the final native assembled report after accepted changes |
 | `report_text` | Prose and authored textual parts of final `report-document-v1` reports |
 
-All modes put the conversation link first when the adapter supplies one.
+All modes put the conversation link in a separate first message when the adapter
+supplies one. It uses the same durable queue and ordering as the answer parts.
 
 For Agently, every mode includes the exact canonical turn's standalone
 public assistant messages before its final answer/report. This preserves
@@ -58,13 +61,16 @@ It does not evaluate expressions or convert KPI, tables, chart configuration or
 datasets. Other grammars produce prose and a notice, with a link when available.
 Existing native report bounds and the gateway's Markdown chunker still apply.
 
-When the adapter supplies a conversation URL, all five modes begin with
+When the adapter supplies a conversation URL, all five modes publish
 `[View full response](URL)`, or `[View full response in Viant Steward](URL)`
-when `display_name: Viant Steward` is configured. The same integration name is
+when `display_name: Viant Steward` is configured, as a dedicated short Markdown
+message. The same integration name is
 used in textual progress and sign-in. Omitted, empty and whitespace-only names
 select neutral wording. Names are plain text, not authored Markdown.
 
-The link occurs once, before chunking, including for greetings and empty answers.
+The link occurs once before the body parts, including for greetings and empty
+answers. It is not included in their text, so replacing or splitting an answer
+part cannot duplicate the link or expose it as literal Markdown in a text fallback.
 The Agently adapter builds its URL from `backend.base_url` and the confirmed
 conversation ID, preserving a deployment prefix and escaping the ID. Normal
 execution and recovery use that same adapter path. Generic AG-UI currently
@@ -83,10 +89,10 @@ relative links are not repaired during retry. The gateway does not fetch or
 upload files; browser authentication and download authorization remain unchanged.
 
 Non-raw modes retain available public prose and summaries and never revert to raw
-Forge. With a URL, omission/incomplete-content notices refer to the full response
-using neutral wording or the configured name. Without a URL they only explain
-that content could not be presented in Slack; a name alone does not advertise
-another interface. Only one notice is added across messages, with incomplete
+Forge. Native omission/incomplete-content notices explain that content could not
+be presented in Slack, using neutral wording or the configured name. The separate
+conversation link provides browser access when available; a name alone does not
+invent another interface. Only one notice is added across public messages, with incomplete
 presentation taking precedence. It is a
 presentation limitation, not a failed backend query. The gateway stores the
 original final result in `gateway_job.gateway_execution_result_text`; complete
@@ -96,52 +102,50 @@ capabilities and progress/status behavior remain on their existing paths.
 Logs include mode, duration, character count and fixed diagnostic codes without
 answer payloads.
 
-## Slack delivery limits and shortened responses
+## Slack delivery limits and emergency Markdown splitting
 
-Normal long answers use the existing renderer and chunking: Markdown parts up to
-12,000 Unicode characters and plain parts up to 4000 characters including escaped
-entities. Answers are not proactively shortened to fit an assumed smaller limit.
-Ordinary retries resend the exact stored part, without changing presentation mode
-or asking a model to summarize it.
+Normal long answers retain the existing preventive renderer: Markdown parts up
+to 12,000 Unicode characters and 50 estimated expanded blocks. Tables and code
+have their existing structural safeguards. These bounds do not guarantee Slack
+acceptance: the server can reject a smaller rich message with
+`msg_blocks_too_long` because its internal size accounting also depends on content
+and structure. Plain parts retain their 4000-character escaped-text budget and
+are sent as native `plain_text` sections.
 
-Only an explicit length rejection, `msg_too_long` or `msg_blocks_too_long`, can
-trigger shortening while another delivery attempt remains. A generic
-`invalid_blocks_format`, timeout, HTTP failure or missing acknowledgement does
-not justify changing the text. Other permanent rejections end that response.
+After an explicit `invalid_blocks`, `invalid_blocks_format`, `msg_too_long` or
+`msg_blocks_too_long` rejection of a Markdown response part, the gateway tries to
+replace it with two smaller Markdown parts. The split uses parsed section and
+paragraph boundaries near a balance of length and estimated blocks, keeps a
+heading with following content, protects inline constructs and containers, and
+preserves table headers and code fences when splitting those supported constructs.
+Each replacement part must be nonempty and smaller than its parent, including
+any repeated framing. Unsplittable content uses the existing full text fallback.
 
-The replacement retains a prefix of the rejected part in its original
-Markdown/plain format. Its total budget is half the current persisted payload,
-including any closing code fence and the complete warning footer. The existing
-renderer preserves Unicode, prefers paragraph/line boundaries and keeps plain
-entities intact. The footer is outside a Markdown code block and clearly says:
+`slack.response.markdown_max_split_depth` is a nonnegative integer, independent
+for each integration. It defaults to `3` when omitted; `0` disables emergency
+Markdown splitting, while values such as `5` and `10` allow more levels. Original
+preventively rendered parts have depth zero. Each Markdown split increases its
+children's depth by one. Only a rejected branch is divided again; confirmed parts
+are never republished. At the depth limit the rejected part is rendered in full
+as plain text. The current configured limit applies to the next rejection;
+changing it never reopens parts already delivered or replaced.
 
-```text
-⚠️ RESPONSE SHORTENED
-This response was shortened to fit Slack.
-Open the full response: <existing conversation URL, when available>
-```
+The rejected source remains in the outbox as `skipped`. Its replacement parts,
+stable parent IDs, depth, ordering and attempt history are committed together
+before another publication. A restart resumes those persisted parts and does
+not reset their depth. Delivery attempt numbers remain separate from the split
+depth. Timeout, rate limiting, an authentication error or an uncertain receipt
+does not trigger a new split.
 
-Markdown uses a bold warning heading and the existing full-response link label.
-Link labels use `display_name` when configured and neutral wording otherwise.
-The URL comes from the same backend browser-route provider as the normal
-conversation link; no new URL setting or upstream change is required. If that
-provider has no browser address, the warning remains and no link is invented.
-
-For multipart answers, already delivered prefixes remain. The rejected part
-becomes `response_truncated`; later unsent parts of that same answer become
-`skipped` atomically, so text cannot continue after a missing middle. The complete
-backend result and web conversation remain unchanged. Other jobs are unaffected.
-The replacement and its marker are committed before the next POST. Restart or
-an ambiguous send retries exactly that saved version, with one footer. A further
-explicit length rejection can halve it again only within the same three-attempt
-budget. If a useful replacement cannot fit or the budget ends, delivery finishes
-as `abandoned` and queues one bounded failure notice instead.
-
-A confirmed shortened response ends with `completed_shortened` progress. The
-ordinary `completed` message is reserved for confirmation of every planned part
-without delivery shortening. Details about attempt limits, recovery, failure
-notices and accepted duplicate risk are in
+The transition to text preserves source text, including literal Markdown
+markers. Existing bounded delivery retries and final text-size shortening remain
+available; any actual shortening retains its explicit warning. A lossless split
+or format change is not reported as a shortened answer. Confirmed earlier parts
+and later parts retain their logical order. Details about delivery attempts,
+failure notices and retained history are in
 [delivery operation](operations.md#automatic-delivery-and-attempt-history).
+See [Markdown recovery](markdown-recovery.md) for examples and job-scoped SQL
+which distinguishes a successful Markdown recovery from a switch to text.
 
 ## Local verification
 

@@ -86,14 +86,28 @@ type DeliveryShorteningDiagnostics struct {
 	ToCharacters   int `json:"to_characters"`
 }
 
-// DeliveryRecoveryDiagnostics describes a lossless change of representation,
-// not a shorter response. The original outbox row and its payload remain intact.
+// DeliveryRecoveryDiagnostics describes a lossless replacement of one source.
+// The durable parent links retain ancestry after indices move or details expire.
 type DeliveryRecoveryDiagnostics struct {
 	Mode                    string `json:"mode"`
 	SourceOutgoingMessageID int64  `json:"source_outgoing_message_id"`
 	ReplacementParts        int    `json:"replacement_parts"`
 	FirstPartIndex          int    `json:"first_part_index"`
 	LastPartIndex           int    `json:"last_part_index"`
+	ParentOutgoingMessageID int64  `json:"parent_outgoing_message_id,omitempty"`
+	SplitDepth              int    `json:"split_depth"`
+	MaxSplitDepth           int    `json:"max_split_depth"`
+	Reason                  string `json:"reason,omitempty"`
+}
+
+func RecoveryDiagnostics(source SlackOutgoingMessage, replacement *DeliveryReplacement) *DeliveryRecoveryDiagnostics {
+	if !replacement.Expands() {
+		return nil
+	}
+	return &DeliveryRecoveryDiagnostics{Mode: string(replacement.Mode), SourceOutgoingMessageID: source.ID,
+		ParentOutgoingMessageID: source.ParentOutgoingMessageID, SplitDepth: source.MarkdownSplitDepth,
+		MaxSplitDepth: replacement.MaxSplitDepth, Reason: replacement.Reason,
+		ReplacementParts: len(replacement.Parts), FirstPartIndex: source.Part + 1, LastPartIndex: source.Part + len(replacement.Parts)}
 }
 
 const maxDeliveryDiagnosticBytes = 32 * 1024
@@ -207,6 +221,7 @@ func safeDeliveryDiagnostics(in *DeliveryDiagnostics, budget int) *DeliveryDiagn
 	if in.Recovery != nil {
 		r := *in.Recovery
 		r.Mode = s.text(r.Mode)
+		r.Reason = s.text(r.Reason)
 		out.Recovery = &r
 	}
 	out.Redacted, out.Truncated = s.redacted, s.truncated
@@ -230,6 +245,8 @@ func DeliveryResultDiagnostics(result DeliveryResult) *DeliveryDiagnostics {
 		return d
 	}
 	switch {
+	case result.Replacement != nil && result.Replacement.Mode == ReplacementMarkdownSplit:
+		d.Summary = "Full response scheduled as smaller Markdown parts after Slack rejected Markdown."
 	case result.Replacement != nil && result.Replacement.Mode == ReplacementPlainFallback:
 		d.Summary = "Full response scheduled as plain text after Slack rejected Markdown."
 	case result.Replacement != nil && result.Replacement.Mode == ReplacementShorten:

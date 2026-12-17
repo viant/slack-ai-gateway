@@ -3,6 +3,7 @@ package gateway
 import "time"
 
 const MaxDeliveryAttempts = 3
+const DefaultMarkdownMaxSplitDepth = 3
 
 type DeliveryOutcome string
 
@@ -19,6 +20,7 @@ type DeliveryReplacementMode string
 const (
 	ReplacementShorten       DeliveryReplacementMode = "shorten"
 	ReplacementPlainFallback DeliveryReplacementMode = "plain_fallback"
+	ReplacementMarkdownSplit DeliveryReplacementMode = "markdown_split"
 )
 
 // DeliveryReplacement is committed with the rejected attempt. Shortening
@@ -27,6 +29,15 @@ const (
 type DeliveryReplacement struct {
 	Mode  DeliveryReplacementMode
 	Parts []ReplyPart
+	// MaxSplitDepth is the effective configuration used for this decision.
+	// The durable source depth, not the HTTP attempt number, fences recursion.
+	MaxSplitDepth int
+	Reason        string
+}
+
+// Expands distinguishes lossless replacement rows from in-place shortening.
+func (r *DeliveryReplacement) Expands() bool {
+	return r != nil && (r.Mode == ReplacementPlainFallback || r.Mode == ReplacementMarkdownSplit)
 }
 
 // MarkdownRejection only recognizes machine codes of definite format/size

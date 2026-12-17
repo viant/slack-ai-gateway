@@ -29,7 +29,11 @@ func delivery040Prior(t *testing.T, empty bool) (string, map[string][]string) {
 	}
 	before := map[string][]string{}
 	for _, table := range []string{"integration", "gateway_job", "slack_outgoing_message", "slack_delivery_resolution"} {
-		before[table] = deliveryRows(t, db, "SELECT * FROM "+table+" ORDER BY 1")
+		columns := "*"
+		if table == "slack_outgoing_message" {
+			columns = markdown046LegacyColumns
+		}
+		before[table] = deliveryRows(t, db, "SELECT "+columns+" FROM "+table+" ORDER BY 1")
 	}
 	storetest.Must(t, db.Close())
 	return path, before
@@ -53,7 +57,11 @@ func TestDeliveryAttempt040SQLiteUpgradePreservesRowsAndSequence(t *testing.T) {
 			storetest.Must(t, s.Migrate(t.Context()))
 			db := fixtureDB(t, s)
 			for table, want := range before {
-				if got := deliveryRows(t, db, "SELECT * FROM "+table+" ORDER BY 1"); !reflect.DeepEqual(got, want) {
+				columns := "*"
+				if table == "slack_outgoing_message" {
+					columns = markdown046LegacyColumns
+				}
+				if got := deliveryRows(t, db, "SELECT "+columns+" FROM "+table+" ORDER BY 1"); !reflect.DeepEqual(got, want) {
 					t.Fatalf("migration changed %s: got %v want %v", table, got, want)
 				}
 			}
@@ -61,7 +69,7 @@ func TestDeliveryAttempt040SQLiteUpgradePreservesRowsAndSequence(t *testing.T) {
 			var enabled, versions int
 			storetest.Must(t, db.QueryRow("PRAGMA foreign_keys").Scan(&enabled))
 			storetest.Must(t, db.QueryRow("SELECT COUNT(*) FROM schema_migrations").Scan(&versions))
-			if enabled != 1 || versions != 3 || len(deliveryRows(t, db, "PRAGMA foreign_key_check")) != 0 {
+			if enabled != 1 || versions != 4 || len(deliveryRows(t, db, "PRAGMA foreign_key_check")) != 0 {
 				t.Fatal("migration lost FK enforcement or complete version history")
 			}
 			result, err := db.Exec("INSERT INTO slack_outgoing_message(job_id,slack_message_index,slack_delivery_state,created_at,updated_at) VALUES(43,100,'pending','2026-01-01','2026-01-01')")

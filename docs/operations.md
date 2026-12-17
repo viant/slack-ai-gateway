@@ -2,8 +2,8 @@
 
 The current storage schema includes inbox/outbox, execution observation,
 progress publications and delivery-attempt history. SQLite validates ordered
-migrations and checksums through version 3; MySQL uses explicitly provisioned
-version-5 DDL. MySQL startup performs no DDL or schema-version checks.
+migrations and checksums through version 4; MySQL uses explicitly provisioned
+version-6 DDL. MySQL startup performs no DDL or schema-version checks.
 See [MySQL setup](mysql.md).
 See [request status](request-status.md) and [DM setup](direct-messages.md).
 
@@ -55,8 +55,9 @@ Existing files must have a current, compatible gateway schema. `run` does not
 initialize an existing empty file or upgrade an older schema. Use `migrate` for
 offline initialization, including an existing empty file. The current SQLite source
 uses the unchanged version-1 baseline, `002_delivery_attempt.sql` and
-`003_delivery_attempt_diagnostics.sql`. Explicit offline migration upgrades a
-canonical version-1 or version-2 file without dropping its outbox, resolution
+`003_delivery_attempt_diagnostics.sql`, followed by
+`004_markdown_split_lineage.sql`. Explicit offline migration upgrades a
+canonical version-1, version-2 or version-3 file without dropping its outbox, resolution
 audit or existing attempt history. Unsupported earlier development histories remain
 incompatible; they are neither silently rebaselined nor automatically deleted.
 `migrate` can also create a database offline using only storage configuration. `status` and
@@ -80,13 +81,14 @@ go run ./cmd/slack-ai-gateway migrate --config "$HOME/.slack-ai-gateway/config/g
 ```
 
 For a canonical version-1 database, `migrate` validates the original
-`001_initial.sql` checksum and applies migrations 002 and 003 transactionally.
+`001_initial.sql` checksum and applies migrations 002 through 004 transactionally.
 Migration 002 expands outgoing-message state/kind checks and creates attempt
 history. Its table rebuild preserves existing outbox payloads, counters,
 resolution rows, foreign keys and identity-sequence high-water marks.
 Migration 003 adds nullable diagnostic columns and indexes without rebuilding
-the attempt table or inventing historical facts. A fresh database receives all
-three migrations. Unsupported development histories
+the attempt table or inventing historical facts. Migration 004 adds nullable
+parent IDs, depth defaulting to zero and a parent index. A fresh database receives
+all four migrations. Unsupported development histories
 or unrelated databases are rejected, not erased or reset.
 
 Take consistent backups with no process using the database, using SQLite backup
@@ -115,6 +117,10 @@ Jobs include workspace/channel/thread IDs and the original Slack author ID;
 outgoing messages include the Slack address for multi-channel diagnosis.
 Prompt text, result text, protocol history, rendered replies and credentials are
 excluded. IDs and principal/owner names can still be sensitive operational metadata.
+Outgoing metadata also includes nullable `parent_outgoing_message_id` and
+`markdown_split_depth`, preserving recovery ancestry independently of changing
+part indices. The bounded snapshot may omit older ancestors; use the job-scoped
+[recovery queries](markdown-recovery.md#investigation) for a complete tree.
 
 Counts cover six independent state dimensions:
 `gateway_job.gateway_execution_state`, `gateway_job.slack_progress_state`,
@@ -505,7 +511,9 @@ A shortened retry therefore has a different snapshot without changing earlier ro
 
 At receipt time the same transaction records the operation, stage, error origin,
 code/category, available native error details and the workflow decision
-(`delivered`, `retry`, `shorten_then_retry` or `abandon`). A received Retry-After and
+(`delivered`, `retry`, `markdown_split`, `plain_fallback`, `shorten_then_retry` or
+`abandon`). Markdown recovery records its effective depth limit and text-fallback
+reason in the same diagnostic JSON. A received Retry-After and
 the selected next-attempt date remain attached to that attempt after later success.
 Optional HTTP status, measured Sender.Send duration and confirmed Slack ID retain
 their original meanings; a claim date is not a network-start measurement.
@@ -649,8 +657,8 @@ it cannot reconstruct errors from an older runtime.
 
 ## Retention
 
-Canonical SQLite version-1/version-2 files need explicit offline migration
-through 003; deployed MySQL databases need [version 5](mysql.md#prepare-an-existing-database-for-delivery-recovery)
+Canonical SQLite version-1/version-2/version-3 files need explicit offline migration
+through 004; deployed MySQL databases need [version 6](mysql.md#prepare-an-existing-database-for-delivery-recovery)
 before this runtime starts. Unsupported SQLite development histories are rejected.
 Runtime startup does not upgrade an existing schema.
 
@@ -779,7 +787,8 @@ disk reclamation are separate operations. See [the storage contract](schema.md#r
 `001_initial.sql` remains unchanged. `002_delivery_attempt.sql` upgrades it to
 version 2 while preserving outbox, resolution audit and identity sequences.
 `003_delivery_attempt_diagnostics.sql` adds nullable attempt diagnostics and
-indexes, preserving the existing history and migration checksums.
+indexes. `004_markdown_split_lineage.sql` adds durable Markdown recovery ancestry,
+preserving the existing history and earlier migration checksums.
 Reapplying through `migrate` validates checksums and preserves rows.
 Unsupported earlier histories are not silently rebaselined. `migrate` can use storage-only
 configuration and does not contact Slack or the backend. `run` initializes a
@@ -890,8 +899,9 @@ date, and `backend_observation_uncertain_since_ms` exposes its UTC epoch time.
 These observation fields are part of the supported baseline and remain separate
 from delivery-attempt diagnostics. Existing SQLite migration 001 is unchanged;
 explicit migration 002 adds delivery history and the expanded outgoing checks,
-and 003 adds nullable diagnostics without resetting old history.
-MySQL uses exact versioned transitions through version 5. Deploy the matching
+003 adds nullable diagnostics without resetting old history, and 004 adds
+Markdown split ancestry while retaining existing message IDs and counters.
+MySQL uses exact versioned transitions through version 6. Deploy the matching
 schema before the binary; runtime startup does not migrate an existing database.
 Skeema maintains table definitions, while the gateway script owns MySQL version
 metadata. Unsupported SQLite histories are not silently rebaselined.

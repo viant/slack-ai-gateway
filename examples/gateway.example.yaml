@@ -37,6 +37,8 @@ integrations:
         # raw, cli_compatible, summary, normalized_summary, or report_text.
         # Already-persisted answer parts keep their original content on retry.
         mode: raw
+        # Maximum successive emergency Markdown splits per branch; 0 disables.
+        markdown_max_split_depth: 3
       status:
         # message, agent_session, or hybrid. Existing jobs keep their saved mode.
         mode: message

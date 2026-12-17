@@ -181,12 +181,8 @@ type liveCase044 struct {
 // It never starts Agently, Socket Mode, an LLM or the configured gateway DB.
 // Authorization for synthetic publications in the fixed test DM is required
 // in addition to setting the explicit environment switch.
-func TestLiveMarkdownRecovery044(t *testing.T) {
-	if os.Getenv("SLACK_AI_GATEWAY_LIVE_044") != "1" {
-		t.Skip("opt-in synthetic Slack verification; see plan_044")
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 12*time.Minute)
-	defer cancel()
+func authenticatedLiveTarget044(t *testing.T, ctx context.Context) (string, gateway.Route, *http.Client) {
+	t.Helper()
 	home, err := os.UserHomeDir()
 	storetest.Must(t, err)
 	c, err := config.Load(filepath.Join(home, ".slack-ai-gateway/config/config_5_user_oauth_ready.yaml"))
@@ -224,6 +220,16 @@ func TestLiveMarkdownRecovery044(t *testing.T) {
 	if auth == nil || auth.TeamID != liveWorkspace044 || auth.BotID != "B0CH37FAYNR" || auth.UserID != "U0CH8AKT3V0" {
 		t.Fatal("live044 authenticated bot differs from recorded development target")
 	}
+	return tokens.Bot, route, base
+}
+
+func TestLiveMarkdownRecovery044(t *testing.T) {
+	if os.Getenv("SLACK_AI_GATEWAY_LIVE_044") != "1" {
+		t.Skip("opt-in synthetic Slack verification; see plan_044")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 12*time.Minute)
+	defer cancel()
+	token, route, base := authenticatedLiveTarget044(t, ctx)
 	repo, err := filepath.Abs("../..")
 	storetest.Must(t, err)
 	parent := filepath.Join(repo, "_LOCAL/verification/plan_044")
@@ -231,7 +237,7 @@ func TestLiveMarkdownRecovery044(t *testing.T) {
 	dir, err := os.MkdirTemp(parent, "live-"+time.Now().UTC().Format("20060102-150405")+"-")
 	storetest.Must(t, err)
 	recorder := &liveRecorder044{base: base, dir: dir}
-	api := sdk.New(tokens.Bot, sdk.OptionHTTPClient(recorder), sdk.OptionDebug(false))
+	api := sdk.New(token, sdk.OptionHTTPClient(recorder), sdk.OptionDebug(false))
 	t.Logf("Live verification report: %s", dir)
 	var results []*liveCase044
 	binaryPath, err := os.Executable()
@@ -311,7 +317,8 @@ func TestLiveMarkdownRecovery044(t *testing.T) {
 			if tc.withTail {
 				record.JobIDs = append(record.JobIDs, f.complete(t, tc.name+"-next", "044 NEXT JOB", []gateway.ReplyPart{{Text: "044 NEXT JOB", Format: gateway.ReplyPlain}}))
 			}
-			worker := gateway.DeliveryWorker{Store: f.store, Sender: &Sender{api: api, route: route}}
+			zero := 0 // Keep the original direct-to-plain recovery control explicit.
+			worker := gateway.DeliveryWorker{Store: f.store, Sender: &Sender{api: api, route: route}, MaxMarkdownSplitDepth: &zero}
 			rejected, restartedAfterPlain := false, false
 			for step := 0; step < 100; step++ {
 				var unfinished int

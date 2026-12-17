@@ -576,6 +576,26 @@ func (entity *SlackOutgoingMessage) SetSlackMessageFormat(value string) {
 	}
 	entity.Has.SlackMessageFormat = true
 }
+func (entity *SlackOutgoingMessage) GetParentOutgoingMessageId() *int {
+	return entity.ParentOutgoingMessageId
+}
+func (entity *SlackOutgoingMessage) SetParentOutgoingMessageId(value *int) {
+	entity.ParentOutgoingMessageId = value
+	if entity.Has == nil {
+		entity.Has = &SlackOutgoingMessageHas{}
+	}
+	entity.Has.ParentOutgoingMessageId = true
+}
+func (entity *SlackOutgoingMessage) GetMarkdownSplitDepth() int {
+	return entity.MarkdownSplitDepth
+}
+func (entity *SlackOutgoingMessage) SetMarkdownSplitDepth(value int) {
+	entity.MarkdownSplitDepth = value
+	if entity.Has == nil {
+		entity.Has = &SlackOutgoingMessageHas{}
+	}
+	entity.Has.MarkdownSplitDepth = true
+}
 func (entity *GatewayJobAttachment) GetId() int {
 	return entity.Id
 }

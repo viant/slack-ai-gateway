@@ -64,9 +64,12 @@ func deliveryDetails(d *dr.SlackOutgoingMessage, r gateway.DeliveryResult) *stri
 			ToCharacters:   utf8.RuneCountInString(r.Replacement.Parts[0].Text),
 		}
 	}
-	if r.Replacement != nil && r.Replacement.Mode == gateway.ReplacementPlainFallback {
+	if r.Replacement.Expands() {
 		diagnostic.Shortening = nil
-		diagnostic.Recovery = &gateway.DeliveryRecoveryDiagnostics{Mode: string(gateway.ReplacementPlainFallback), SourceOutgoingMessageID: int64(d.Id), ReplacementParts: len(r.Replacement.Parts), FirstPartIndex: d.SlackMessageIndex + 1, LastPartIndex: d.SlackMessageIndex + len(r.Replacement.Parts)}
+		diagnostic.Recovery = gateway.RecoveryDiagnostics(gateway.SlackOutgoingMessage{
+			ID: int64(d.Id), ParentOutgoingMessageID: int64(deref(d.ParentOutgoingMessageId)),
+			MarkdownSplitDepth: d.MarkdownSplitDepth, Part: d.SlackMessageIndex,
+		}, r.Replacement)
 	}
 	encoded := gateway.DeliveryDiagnosticsJSON(*diagnostic)
 	return &encoded
@@ -152,6 +155,21 @@ func validReplacement(d *dr.SlackOutgoingMessage, r gateway.DeliveryResult) bool
 		return len(parts) == 1 && (r.Code == "msg_too_long" || r.Code == "msg_blocks_too_long") &&
 			d.SlackDeliveryAttempts < gateway.MaxDeliveryAttempts && string(parts[0].Format) == d.SlackMessageFormat &&
 			utf8.RuneCountInString(parts[0].Text) > 0 && utf8.RuneCountInString(parts[0].Text) < utf8.RuneCountInString(deref(d.SlackMessageText))
+	case gateway.ReplacementMarkdownSplit:
+		if d.SlackMessageFormat != string(gateway.ReplyMarkdown) || !gateway.MarkdownRejection(r.Code) ||
+			d.MarkdownSplitDepth < 0 || d.MarkdownSplitDepth >= r.Replacement.MaxSplitDepth {
+			return false
+		}
+		expected, ok := gateway.SplitMarkdown(deref(d.SlackMessageText))
+		if !ok || len(parts) != len(expected) {
+			return false
+		}
+		for i, part := range parts {
+			if part != expected[i] {
+				return false
+			}
+		}
+		return true
 	case gateway.ReplacementPlainFallback:
 		if d.SlackMessageFormat != string(gateway.ReplyMarkdown) || !gateway.MarkdownRejection(r.Code) {
 			return false
@@ -175,7 +193,7 @@ func validReplacement(d *dr.SlackOutgoingMessage, r gateway.DeliveryResult) bool
 // conflicts with UNIQUE(job_id,slack_message_index); the caller's native
 // transaction owns all shifts, insertions and the observed rejection receipt.
 // The native writer reserves new IDs before applying the batch updates.
-func (x *execution) expandPlainDelivery(ctx context.Context, d *dr.SlackOutgoingMessage, parts []gateway.ReplyPart, now time.Time) ([]*dw.SlackOutgoingMessage, error) {
+func (x *execution) expandReplacementDelivery(ctx context.Context, d *dr.SlackOutgoingMessage, parts []gateway.ReplyPart, now time.Time) ([]*dw.SlackOutgoingMessage, error) {
 	j, err := x.publicationJob(ctx, int64(d.JobId), true)
 	if err != nil {
 		return nil, err
@@ -214,9 +232,14 @@ func (x *execution) expandPlainDelivery(ctx context.Context, d *dr.SlackOutgoing
 		result = append(result, patch)
 	}
 	for i, part := range parts {
-		value := part.Text
+		value, parent := part.Text, d.Id
+		depth := d.MarkdownSplitDepth
+		if part.Format == gateway.ReplyMarkdown {
+			depth++
+		}
 		result = append(result, &dw.SlackOutgoingMessage{JobId: d.JobId, SlackMessageIndex: temporaryStart + i, SlackMessageKind: gateway.DeliveryResponse,
-			SlackMessageText: &value, SlackMessageFormat: string(gateway.ReplyPlain), SlackDeliveryState: "pending", CreatedAt: now, UpdatedAt: now})
+			ParentOutgoingMessageId: &parent, MarkdownSplitDepth: depth,
+			SlackMessageText: &value, SlackMessageFormat: string(part.Format), SlackDeliveryState: "pending", CreatedAt: now, UpdatedAt: now})
 	}
 	return result, nil
 }
@@ -224,7 +247,8 @@ func (x *execution) expandPlainDelivery(ctx context.Context, d *dr.SlackOutgoing
 // Every source/tail row now lies below the staged children. Re-read through the
 // native graph to obtain their allocated IDs, and move those existing rows into
 // the vacant interval immediately after the skipped source.
-func (x *execution) positionPlainDelivery(ctx context.Context, d *dr.SlackOutgoingMessage, count int, now time.Time) error {
+func (x *execution) positionReplacementDelivery(ctx context.Context, d *dr.SlackOutgoingMessage, parts []gateway.ReplyPart, now time.Time) error {
+	count := len(parts)
 	j, err := x.publicationJob(ctx, int64(d.JobId), true)
 	if err != nil {
 		return err
@@ -235,11 +259,18 @@ func (x *execution) positionPlainDelivery(ctx context.Context, d *dr.SlackOutgoi
 		return gateway.ErrConflict
 	}
 	patches := make([]*dw.SlackOutgoingMessage, 0, count)
-	// expandPlainDelivery deliberately stages the new children as the final N
+	// expandReplacementDelivery deliberately stages the new children as the final N
 	// rows, above every shifted existing index, including technical notices.
 	for i := count - 1; i >= 0; i-- {
 		child := rows[i]
-		if child.SlackMessageKind != gateway.DeliveryResponse || child.SlackMessageFormat != string(gateway.ReplyPlain) || child.SlackDeliveryState != "pending" || child.SlackDeliveryAttempts != 0 {
+		part := parts[count-1-i]
+		expectedDepth := d.MarkdownSplitDepth
+		if part.Format == gateway.ReplyMarkdown {
+			expectedDepth++
+		}
+		if child.SlackMessageKind != gateway.DeliveryResponse || child.SlackMessageFormat != string(part.Format) ||
+			deref(child.ParentOutgoingMessageId) != d.Id || child.MarkdownSplitDepth != expectedDepth ||
+			child.SlackDeliveryState != "pending" || child.SlackDeliveryAttempts != 0 {
 			return gateway.ErrConflict
 		}
 		patch := &dw.SlackOutgoingMessage{}
@@ -306,11 +337,11 @@ func (x *execution) finishDelivery(ctx context.Context, d *dr.SlackOutgoingMessa
 	case r.Outcome == gateway.DeliveryOutcomeDelivered:
 		row.SetSlackDeliveryState("delivered")
 		row.SetSlackMessageId(r.SlackTS)
-	case r.Replacement != nil && r.Replacement.Mode == gateway.ReplacementPlainFallback:
-		decision = "plain_fallback"
+	case r.Replacement.Expands():
+		decision = string(r.Replacement.Mode)
 		row.SetSlackDeliveryState("skipped")
 		var err error
-		extra, err = x.expandPlainDelivery(ctx, d, r.Replacement.Parts, now)
+		extra, err = x.expandReplacementDelivery(ctx, d, r.Replacement.Parts, now)
 		if err != nil {
 			return err
 		}
@@ -355,8 +386,8 @@ func (x *execution) finishDelivery(ctx context.Context, d *dr.SlackOutgoingMessa
 	if err := x.writeDeliveries(ctx, append([]*dw.SlackOutgoingMessage{row}, extra...)); err != nil {
 		return err
 	}
-	if r.Replacement != nil && r.Replacement.Mode == gateway.ReplacementPlainFallback {
-		if err := x.positionPlainDelivery(ctx, d, len(r.Replacement.Parts), now); err != nil {
+	if r.Replacement.Expands() {
+		if err := x.positionReplacementDelivery(ctx, d, r.Replacement.Parts, now); err != nil {
 			return err
 		}
 	}

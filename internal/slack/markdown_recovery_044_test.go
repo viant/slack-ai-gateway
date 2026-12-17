@@ -201,7 +201,8 @@ func TestMarkdownRecovery044NativeSDKPreservesFullTextAndQueueAcrossRestart(t *t
 			}))
 			defer server.Close()
 			sender := &Sender{api: sdk.New("offline044", sdk.OptionAPIURL(server.URL+"/"), sdk.OptionHTTPClient(server.Client())), route: testRoute}
-			worker := gateway.DeliveryWorker{Store: f.store, Sender: sender}
+			zero := 0 // This regression exercises the direct, lossless plain fallback.
+			worker := gateway.DeliveryWorker{Store: f.store, Sender: sender, MaxMarkdownSplitDepth: &zero}
 			recoveryStep044(t, &worker) // confirmed prefix
 			recoveryStep044(t, &worker) // original rejection and atomic replacement
 			f.reopen(t)

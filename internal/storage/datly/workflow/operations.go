@@ -181,8 +181,14 @@ func projectStatus(limit int, s *snapshot.Snapshot) *storage.Status {
 		})
 	}
 	for _, d := range s.SlackOutgoingMessages {
+		var parent *int64
+		if d.ParentOutgoingMessageId != nil {
+			id := int64(*d.ParentOutgoingMessageId)
+			parent = &id
+		}
 		out.SlackOutgoingMessages = append(out.SlackOutgoingMessages, storage.SlackOutgoingMessageMetadata{
 			ID: int64(d.Id), IntegrationID: int64(d.IntegrationId), IntegrationName: d.IntegrationName, IntegrationActive: d.IntegrationActive != 0, JobID: int64(d.JobId), WorkspaceID: d.SlackWorkspaceId,
+			ParentOutgoingMessageID: parent, MarkdownSplitDepth: d.MarkdownSplitDepth,
 			ChannelID: d.SlackChannelId, ThreadTS: d.SlackThreadRootMessageId, Part: d.SlackMessageIndex,
 			State: d.SlackDeliveryState, SlackTS: d.SlackMessageId, Kind: d.SlackMessageKind, Attempts: d.SlackDeliveryAttempts, NextAttemptAt: diagnosticMillis(d.SlackDeliveryNextAttemptAt), CreatedAt: diagnosticMillis(&d.CreatedAt), UpdatedAt: diagnosticMillis(&d.UpdatedAt),
 		})

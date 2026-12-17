@@ -2594,6 +2594,101 @@ func (index WriterHandlerCurrentSlackOutgoingMessagesGroupedBySlackMessageFormat
 	_, ok := index[key]
 	return ok
 }
+func WriterHandlerCurrentSlackOutgoingMessagesIndexByParentOutgoingMessageIdKey(value *CurrentSlackOutgoingMessagesView) (int, bool) {
+	var zero int
+	if value == nil {
+		return zero, false
+	}
+	if value.ParentOutgoingMessageId == nil {
+		return zero, false
+	}
+	return *value.ParentOutgoingMessageId, true
+}
+
+type WriterHandlerCurrentSlackOutgoingMessagesIndexedByParentOutgoingMessageId map[int]*CurrentSlackOutgoingMessagesView
+
+func (rows WriterHandlerCurrentSlackOutgoingMessagesSlice) IndexByParentOutgoingMessageId() (WriterHandlerCurrentSlackOutgoingMessagesIndexedByParentOutgoingMessageId, error) {
+	result := make(WriterHandlerCurrentSlackOutgoingMessagesIndexedByParentOutgoingMessageId)
+	for _, row := range rows {
+		key, ok := WriterHandlerCurrentSlackOutgoingMessagesIndexByParentOutgoingMessageIdKey(row)
+		if !ok {
+			continue
+		}
+		if _, exists := result[key]; exists {
+			return nil, fmt.Errorf("ambiguous application index WriterHandlerCurrentSlackOutgoingMessagesSlice.IndexByParentOutgoingMessageId")
+		}
+		result[key] = row
+	}
+	return result, nil
+}
+func (index WriterHandlerCurrentSlackOutgoingMessagesIndexedByParentOutgoingMessageId) Has(key int) bool {
+	_, ok := index[key]
+	return ok
+}
+
+type WriterHandlerCurrentSlackOutgoingMessagesGroupedByParentOutgoingMessageId map[int][]*CurrentSlackOutgoingMessagesView
+
+func (rows WriterHandlerCurrentSlackOutgoingMessagesSlice) GroupByParentOutgoingMessageId() WriterHandlerCurrentSlackOutgoingMessagesGroupedByParentOutgoingMessageId {
+	result := make(WriterHandlerCurrentSlackOutgoingMessagesGroupedByParentOutgoingMessageId)
+	for _, row := range rows {
+		key, ok := WriterHandlerCurrentSlackOutgoingMessagesIndexByParentOutgoingMessageIdKey(row)
+		if !ok {
+			continue
+		}
+		result[key] = append(result[key], row)
+	}
+	return result
+}
+func (index WriterHandlerCurrentSlackOutgoingMessagesGroupedByParentOutgoingMessageId) Has(key int) bool {
+	_, ok := index[key]
+	return ok
+}
+func WriterHandlerCurrentSlackOutgoingMessagesIndexByMarkdownSplitDepthKey(value *CurrentSlackOutgoingMessagesView) (int, bool) {
+	var zero int
+	if value == nil {
+		return zero, false
+	}
+	return value.MarkdownSplitDepth, true
+}
+
+type WriterHandlerCurrentSlackOutgoingMessagesIndexedByMarkdownSplitDepth map[int]*CurrentSlackOutgoingMessagesView
+
+func (rows WriterHandlerCurrentSlackOutgoingMessagesSlice) IndexByMarkdownSplitDepth() (WriterHandlerCurrentSlackOutgoingMessagesIndexedByMarkdownSplitDepth, error) {
+	result := make(WriterHandlerCurrentSlackOutgoingMessagesIndexedByMarkdownSplitDepth)
+	for _, row := range rows {
+		key, ok := WriterHandlerCurrentSlackOutgoingMessagesIndexByMarkdownSplitDepthKey(row)
+		if !ok {
+			continue
+		}
+		if _, exists := result[key]; exists {
+			return nil, fmt.Errorf("ambiguous application index WriterHandlerCurrentSlackOutgoingMessagesSlice.IndexByMarkdownSplitDepth")
+		}
+		result[key] = row
+	}
+	return result, nil
+}
+func (index WriterHandlerCurrentSlackOutgoingMessagesIndexedByMarkdownSplitDepth) Has(key int) bool {
+	_, ok := index[key]
+	return ok
+}
+
+type WriterHandlerCurrentSlackOutgoingMessagesGroupedByMarkdownSplitDepth map[int][]*CurrentSlackOutgoingMessagesView
+
+func (rows WriterHandlerCurrentSlackOutgoingMessagesSlice) GroupByMarkdownSplitDepth() WriterHandlerCurrentSlackOutgoingMessagesGroupedByMarkdownSplitDepth {
+	result := make(WriterHandlerCurrentSlackOutgoingMessagesGroupedByMarkdownSplitDepth)
+	for _, row := range rows {
+		key, ok := WriterHandlerCurrentSlackOutgoingMessagesIndexByMarkdownSplitDepthKey(row)
+		if !ok {
+			continue
+		}
+		result[key] = append(result[key], row)
+	}
+	return result
+}
+func (index WriterHandlerCurrentSlackOutgoingMessagesGroupedByMarkdownSplitDepth) Has(key int) bool {
+	_, ok := index[key]
+	return ok
+}
 
 type WriterHandlerCurrentGatewayJobAttachmentsSlice []*CurrentGatewayJobAttachmentsView
 
@@ -3510,6 +3605,12 @@ func BuildWriterHandlerReadIndexes(ctx context.Context, input *Input) (*WriterHa
 			}
 			if (xshape.Runtime{}).IsNil(loaded) || !loaded.Has("SlackMessageFormat") {
 				return nil, fmt.Errorf("application index field was not loaded: CurrentSlackOutgoingMessages.SlackMessageFormat")
+			}
+			if (xshape.Runtime{}).IsNil(loaded) || !loaded.Has("ParentOutgoingMessageId") {
+				return nil, fmt.Errorf("application index field was not loaded: CurrentSlackOutgoingMessages.ParentOutgoingMessageId")
+			}
+			if (xshape.Runtime{}).IsNil(loaded) || !loaded.Has("MarkdownSplitDepth") {
+				return nil, fmt.Errorf("application index field was not loaded: CurrentSlackOutgoingMessages.MarkdownSplitDepth")
 			}
 		}
 		cloned, err := (xshape.Runtime{}).CloneValue(rows, xshape.CloneOptions{})

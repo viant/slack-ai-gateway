@@ -163,10 +163,10 @@ func TestResponsePresentationThroughHTTPAndDurableOutbox(t *testing.T) {
 					time.Sleep(3 * time.Millisecond)
 					step()
 				}
-				want, err := presentation.PresentResponse(presentation.ResponseInput{Content: content, StandaloneMessages: []*sdk.TurnMessageState{{Content: standalone}}, Mode: mode, ConversationURL: backend.URL + "/app/conversation/example", DisplayName: displayName})
+				want, err := presentation.PresentResponse(presentation.ResponseInput{Content: content, StandaloneMessages: []*sdk.TurnMessageState{{Content: standalone}}, Mode: mode, DisplayName: displayName})
 				storetest.Must(t, err)
-				if !strings.HasPrefix(want.Text, "["+responseLabel+"]("+backend.URL+"/app/conversation/example)\n\n### Public findings") || strings.Count(want.Text, "Independent public findings.") != 1 || strings.Count(want.Text, "Public conclusion.") != 700 {
-					t.Fatal("link, public findings or final missing/duplicated")
+				if !strings.HasPrefix(want.Text, "### Public findings") || strings.Count(want.Text, "Independent public findings.") != 1 || strings.Count(want.Text, "Public conclusion.") != 700 {
+					t.Fatal("public findings or final missing/duplicated")
 				}
 				for _, hidden := range []string{"EXECUTION_ONLY", "INTERNAL_ONLY", "TOOL_ONLY", "WRONG TURN"} {
 					if strings.Contains(want.Text, hidden) {
@@ -187,8 +187,9 @@ func TestResponsePresentationThroughHTTPAndDurableOutbox(t *testing.T) {
 					"[Final download](" + backend.URL + "/app/v1/api/generated-files/final-opaque/download?format=csv#final)",
 					"[Public download](" + backend.URL + "/app/v1/api/generated-files/public-opaque/download?format=xlsx#public)",
 				}
-				parts := gateway.RenderMarkdown(want.Text)
-				if len(parts) < 2 {
+				linkText := "[" + responseLabel + "](" + backend.URL + "/app/conversation/example)"
+				parts := append(gateway.RenderMarkdown(linkText), gateway.RenderMarkdown(want.Text)...)
+				if len(parts) < 3 {
 					t.Fatal("long answer did not exercise multipart delivery")
 				}
 				// Inspect the durable source directly; operational status intentionally
@@ -197,9 +198,27 @@ func TestResponsePresentationThroughHTTPAndDurableOutbox(t *testing.T) {
 				storetest.Must(t, err)
 				var stored string
 				storetest.Must(t, db.QueryRowContext(ctx, "SELECT gateway_execution_result_text FROM gateway_job WHERE slack_event_id=?", m.EventID).Scan(&stored))
+				rows, err := db.QueryContext(ctx, "SELECT o.slack_message_text,o.slack_message_format FROM slack_outgoing_message o JOIN gateway_job j ON j.id=o.job_id WHERE j.slack_event_id=? ORDER BY o.slack_message_index", m.EventID)
+				storetest.Must(t, err)
+				var persisted []gateway.ReplyPart
+				for rows.Next() {
+					var part gateway.ReplyPart
+					storetest.Must(t, rows.Scan(&part.Text, &part.Format))
+					persisted = append(persisted, part)
+				}
+				storetest.Must(t, rows.Err())
+				storetest.Must(t, rows.Close())
 				storetest.Must(t, db.Close())
 				if stored != content {
 					t.Fatal("presentation replaced canonical result")
+				}
+				if len(persisted) != len(parts) {
+					t.Fatalf("persisted parts=%d, want %d", len(persisted), len(parts))
+				}
+				for i, part := range persisted {
+					if part != parts[i] {
+						t.Fatalf("persisted part %d was reformatted or reordered", i)
+					}
 				}
 				// A claim returned to pending before any POST is a safe retry. Its
 				// persisted content survives restart and a different presentation mode.
@@ -207,11 +226,6 @@ func TestResponsePresentationThroughHTTPAndDurableOutbox(t *testing.T) {
 				storetest.Must(t, err)
 				if claimed == nil {
 					t.Fatal("presentation was not persisted")
-				}
-				for _, link := range wantPublicLinks {
-					if strings.Count(claimed.Text, link) != 1 {
-						t.Errorf("persisted generated-file destination missing or duplicated: %s", link)
-					}
 				}
 				if claimed.Text != parts[0].Text {
 					t.Fatal("wrong persisted presentation")
@@ -293,6 +307,9 @@ func TestResponsePresentationThroughHTTPAndDurableOutbox(t *testing.T) {
 				defer mu.Unlock()
 				if len(sent) != len(parts) {
 					t.Fatal("wrong number of Slack posts")
+				}
+				if sent[0] != (gateway.ReplyPart{Text: linkText, Format: gateway.ReplyMarkdown}) {
+					t.Fatal("conversation link was not delivered as a dedicated first Markdown message")
 				}
 				var readable strings.Builder
 				for _, part := range sent {

@@ -35,6 +35,7 @@ type Runtime struct {
 	StatusMode            gateway.StatusMode
 	StatusRefreshInterval time.Duration
 	ResponseMode          slackpresentation.ResponseMode
+	MaxMarkdownSplitDepth *int
 	delivered             atomic.Int64
 }
 
@@ -96,6 +97,9 @@ func (r *Runtime) validate() error {
 	}
 	if err := r.ResponseMode.Validate(); err != nil {
 		return err
+	}
+	if r.MaxMarkdownSplitDepth != nil && *r.MaxMarkdownSplitDepth < 0 {
+		return fmt.Errorf("Markdown split depth must be nonnegative")
 	}
 	if r.Store == nil || r.Source == nil || r.Policy == nil || r.Clients == nil || r.Sender == nil {
 		return fmt.Errorf("runtime components are incomplete")
@@ -340,7 +344,7 @@ func (r *Runtime) runPrepared(ctx context.Context, scheduler *workScheduler) err
 			OnThreadClosed: func(jobID int64, requestID, reason string) {
 				log.Warn("thread_closed", "job_id", jobID, "gateway_request_id", requestID, "reason", reason)
 			}}
-		delivery := gateway.DeliveryWorker{Store: r.Store, Sender: r.Sender, Policy: deliveryPolicy, DisplayName: r.DisplayName, Log: log, OnDelivered: func(d gateway.SlackOutgoingMessage) {
+		delivery := gateway.DeliveryWorker{Store: r.Store, Sender: r.Sender, Policy: deliveryPolicy, DisplayName: r.DisplayName, MaxMarkdownSplitDepth: r.MaxMarkdownSplitDepth, Log: log, OnDelivered: func(d gateway.SlackOutgoingMessage) {
 			r.delivered.Add(1)
 			log.Info("reply_delivered", "delivery_id", d.ID, "job_id", d.JobID, "kind", d.Kind, "workspace_id", d.WorkspaceID, "channel_id", d.ChannelID, "slack_thread_root_message_id", d.RootTS, "slack_message_id", d.SlackTS)
 		}}

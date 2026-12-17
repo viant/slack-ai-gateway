@@ -192,20 +192,22 @@ type ConversationBindingMetadata struct {
 }
 
 type SlackOutgoingMessageMetadata struct {
-	IntegrationID     int64  `json:"integration_id"`
-	IntegrationName   string `json:"integration_name"`
-	IntegrationActive bool   `json:"integration_active"`
-	ID                int64  `json:"id"`
-	JobID             int64  `json:"job_id"`
-	WorkspaceID       string `json:"slack_workspace_id"`
-	ChannelID         string `json:"slack_channel_id"`
-	ThreadTS          string `json:"slack_thread_root_message_id"`
-	Part              int    `json:"slack_message_index"`
-	State             string `json:"slack_delivery_state"`
-	SlackTS           string `json:"slack_message_id"`
-	Kind              string `json:"slack_message_kind"`
-	Attempts          int    `json:"slack_delivery_attempts"`
-	NextAttemptAt     int64  `json:"slack_delivery_next_attempt_at_ms"`
-	CreatedAt         int64  `json:"created_at_ms"`
-	UpdatedAt         int64  `json:"updated_at_ms"`
+	IntegrationID           int64  `json:"integration_id"`
+	IntegrationName         string `json:"integration_name"`
+	IntegrationActive       bool   `json:"integration_active"`
+	ID                      int64  `json:"id"`
+	JobID                   int64  `json:"job_id"`
+	ParentOutgoingMessageID *int64 `json:"parent_outgoing_message_id"`
+	MarkdownSplitDepth      int    `json:"markdown_split_depth"`
+	WorkspaceID             string `json:"slack_workspace_id"`
+	ChannelID               string `json:"slack_channel_id"`
+	ThreadTS                string `json:"slack_thread_root_message_id"`
+	Part                    int    `json:"slack_message_index"`
+	State                   string `json:"slack_delivery_state"`
+	SlackTS                 string `json:"slack_message_id"`
+	Kind                    string `json:"slack_message_kind"`
+	Attempts                int    `json:"slack_delivery_attempts"`
+	NextAttemptAt           int64  `json:"slack_delivery_next_attempt_at_ms"`
+	CreatedAt               int64  `json:"created_at_ms"`
+	UpdatedAt               int64  `json:"updated_at_ms"`
 }

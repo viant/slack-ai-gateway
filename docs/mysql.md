@@ -64,7 +64,7 @@ schema explicitly and configure the gateway's DSN for that database. The gateway
 `run`, `status` and `resolve-delivery` commands do not create, migrate or repair a
 MySQL schema and do not check its version. `migrate` supports SQLite only.
 
-The current MySQL schema is **version 5**. The version-1 baseline contains the
+The current MySQL schema is **version 6**. The version-1 baseline contains the
 original eight business tables, individual authentication, account-command
 classification, runtime indexes and the two delivery-leaf cascades.
 `schema_upgrade_2` adds the retention timestamps and supporting indexes.
@@ -73,18 +73,23 @@ existing tables or rows. `schema_upgrade_4` adds `slack_delivery_attempt` throug
 the exact `3 -> 4` transition. `schema_upgrade_5` extends that history through the
 exact `4 -> 5` transition with fourteen nullable diagnostic columns and the
 `(error_code, finished_at, id)` and `slack_request_id` indexes.
+`schema_upgrade_6` adds nullable `parent_outgoing_message_id`, non-null
+`markdown_split_depth` with default zero, and the parent index through `5 -> 6`.
+It can adopt the same complete definition provisioned by Skeema. No self-referencing
+foreign key is added; deletion remains owned by the existing job cascade.
 
-An empty database receives all five steps. Compatible unversioned gateway tables
+An empty database receives all six steps. Compatible unversioned gateway tables
 are retained through native `CREATE TABLE IF NOT EXISTS`; no row-emptiness check
 is required. Applying the current script preserves existing rows along each path:
 
 | Installed version | Applied transitions |
 | --- | --- |
-| 1 | `1 -> 2 -> 3 -> 4 -> 5` |
-| 2 | `2 -> 3 -> 4 -> 5` |
-| 3 | `3 -> 4 -> 5` |
-| 4 | `4 -> 5` |
-| 5 | No business-table DDL |
+| 1 | `1 -> 2 -> 3 -> 4 -> 5 -> 6` |
+| 2 | `2 -> 3 -> 4 -> 5 -> 6` |
+| 3 | `3 -> 4 -> 5 -> 6` |
+| 4 | `4 -> 5 -> 6` |
+| 5 | `5 -> 6` |
+| 6 | No business-table DDL |
 
 Reapplication does not repair arbitrary schema drift. Recognizably incompatible
 unversioned definitions are rejected. The script applies only exact known
@@ -121,7 +126,7 @@ SELECT @@hostname AS server_host, @@port AS server_port,
 
 For databases managed solely through Skeema, applying the complete matching
 table definitions is sufficient for runtime compatibility. MySQL runtime does
-not require `schema_version` or `get_schema_version()`. Version 5 describes the
+not require `schema_version` or `get_schema_version()`. Version 6 describes the
 repository's versioned provisioning path; Skeema maintains definitions only.
 If that path is used and its function exists, inspect `SELECT get_schema_version()`
 separately. Do not call a nonexistent version function to verify the target host.
@@ -141,7 +146,12 @@ definitions are rejected before that transition changes tables or its version.
 The `4 -> 5` step extends a conforming twelve-column table or adopts an already
 complete Skeema table, then records version 5 only after validation succeeds.
 
-Verify `get_schema_version() = 5`, `SHOW CREATE TABLE slack_delivery_attempt`, and
+The `5 -> 6` step then adds or adopts split ancestry on `slack_outgoing_message`,
+preserving all existing rows, IDs, counters and attempt history. Historical
+messages retain a NULL parent and depth zero.
+
+Verify `get_schema_version() = 6`, `SHOW CREATE TABLE slack_delivery_attempt`,
+`SHOW CREATE TABLE slack_outgoing_message`, and
 the retained attempt rows and counters before starting the new binary. Compare
 the row count with the pre-upgrade count; it need not be zero if 040 has been
 used. The upgrade never fabricates old attempts or fills unobserved diagnostic
@@ -163,7 +173,7 @@ empty. Creating the child FK can briefly wait for a metadata lock on `gateway_jo
 Never use the destructive `endly -t=init` fixture for a deployed database.
 
 Before applying the script, check `SELECT DATABASE(), get_schema_version()` on
-the intended connection. The current script finishes at version 5. The newly
+the intended connection. The current script finishes at version 6. The newly
 created `gateway_job_attachment` table is empty only when uploads have not
 already been used; an existing table and its rows are preserved. The script
 itself contains `USE slack_ai_gateway`; selecting a different Workbench tab does
@@ -262,16 +272,19 @@ unindexed `TEXT NOT NULL DEFAULT ('')`. The native Agently session ID is stored
 directly in `session_value`, without an application session-encryption key.
 
 SQLite uses the unchanged `001_initial.sql` baseline followed by
-`002_delivery_attempt.sql` and additive `003_delivery_attempt_diagnostics.sql`.
+`002_delivery_attempt.sql`, additive `003_delivery_attempt_diagnostics.sql` and
+`004_markdown_split_lineage.sql`.
 Stop every runtime and operator process, take a consistent backup, then run
-explicit offline `migrate` before opening a canonical version-1 or version-2
+explicit offline `migrate` before opening a canonical version-1, version-2 or version-3
 database with this release. Migration 002 expands the outgoing-message state/kind
 checks, preserves outbox rows, resolution audit and identity sequences while
 rebuilding those existing leaves, and creates the attempt table. Migration 003
 adds the fourteen nullable diagnostics and two indexes without rebuilding attempt
 history. It preserves rows, IDs, FK cascades and `sqlite_sequence`; migration
 002 and its checksum remain unchanged. Newly added facts for old attempts remain
-NULL.
+NULL. Migration 004 adds nullable parent IDs, depth defaulting to zero and a
+parent index without rebuilding the outbox. Earlier migration checksums remain
+unchanged.
 
 An older SQLite runtime rejects the newer migration history by design; additive
 MySQL compatibility is not a SQLite rollback guarantee. Unsupported earlier
@@ -280,7 +293,7 @@ See [offline SQLite migration](operations.md#initialize-a-database-offline).
 
 Stop the gateway before applying this DDL. Use direct DDL application when
 keeping existing data: **`endly -t=init` still drops and recreates its local
-database**. Fresh MySQL databases finish at version 5.
+database**. Fresh MySQL databases finish at version 6.
 
 The [ten business tables](schema.md) use thirteen single-column foreign keys to
 stable parent IDs. `integration` records Slack app/workspace and backend/agent

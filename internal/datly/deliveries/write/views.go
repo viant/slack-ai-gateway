@@ -20,6 +20,8 @@ type SlackOutgoingMessage struct {
 	CreatedAt                  time.Time                  `sqlx:"created_at,required=true"`
 	UpdatedAt                  time.Time                  `sqlx:"updated_at,required=true"`
 	SlackMessageFormat         string                     `sqlx:"slack_message_format,required=true"`
+	ParentOutgoingMessageId    *int                       `json:",omitempty" sqlx:"parent_outgoing_message_id"`
+	MarkdownSplitDepth         int                        `sqlx:"markdown_split_depth,required=true"`
 	SlackDeliveryResolutions   []*SlackDeliveryResolution `on:"Id:slack_outgoing_messages.id=OutgoingMessageId:slack_delivery_resolutions.outgoing_message_id" view:"slack_delivery_resolutions,type=SlackDeliveryResolution,table=slack_delivery_resolution"`
 	DeliveryAttempts           []*SlackDeliveryAttempt    `on:"Id:slack_outgoing_messages.id=OutgoingMessageId:delivery_attempts.outgoing_message_id" view:"delivery_attempts,type=SlackDeliveryAttempt,table=slack_delivery_attempt"`
 	Has                        *SlackOutgoingMessageHas   `diff:"-" format:"-" json:"-" setMarker:"true" sqlx:"-" typeName:"SlackOutgoingMessageHas"`
@@ -38,6 +40,8 @@ type SlackOutgoingMessageHas struct {
 	CreatedAt                  bool
 	UpdatedAt                  bool
 	SlackMessageFormat         bool
+	ParentOutgoingMessageId    bool
+	MarkdownSplitDepth         bool
 	SlackDeliveryResolutions   bool
 	DeliveryAttempts           bool
 }
@@ -136,6 +140,8 @@ type CurrentWriterView struct {
 	CreatedAt                  time.Time  `json:"createdAt" sqlx:"created_at,required=true"`
 	UpdatedAt                  time.Time  `json:"updatedAt" sqlx:"updated_at,required=true"`
 	SlackMessageFormat         string     `json:"slackMessageFormat" sqlx:"slack_message_format,required=true"`
+	ParentOutgoingMessageId    *int       `json:"parentOutgoingMessageId,omitempty" sqlx:"parent_outgoing_message_id"`
+	MarkdownSplitDepth         int        `json:"markdownSplitDepth" sqlx:"markdown_split_depth,required=true"`
 }
 
 // CurrentSlackDeliveryResolutionsView is generated canonical view metadata for writer.

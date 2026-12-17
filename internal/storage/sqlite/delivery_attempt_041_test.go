@@ -51,7 +51,7 @@ func TestDeliveryAttempt041SQLiteAdditiveUpgradePreservesHistory(t *testing.T) {
 			db := fixtureDB(t, s)
 			queries := []string{
 				"SELECT * FROM integration ORDER BY id", "SELECT * FROM gateway_job ORDER BY id",
-				"SELECT * FROM slack_outgoing_message ORDER BY id", "SELECT * FROM slack_delivery_resolution ORDER BY id",
+				"SELECT " + markdown046LegacyColumns + " FROM slack_outgoing_message ORDER BY id", "SELECT * FROM slack_delivery_resolution ORDER BY id",
 				"SELECT " + attempt041LegacyColumns + " FROM slack_delivery_attempt ORDER BY id",
 				"SELECT * FROM schema_migrations WHERE version<=2 ORDER BY version", "SELECT * FROM sqlite_sequence ORDER BY name",
 			}

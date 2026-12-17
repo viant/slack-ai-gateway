@@ -10,8 +10,8 @@ Slack thread under the original backend account without resending the file.
 
 - Grant the Slack bot `files:read` and reinstall/reauthorize its installation.
   Keep the existing Socket Mode events and routing rules.
-- Provision MySQL schema version 3 before deploying this version. The unused
-  SQLite developer backend starts with one complete version-1 baseline.
+- Provision MySQL schema version 6 (or matching Skeema table definitions) before
+  deploying this version. SQLite uses the ordered migrations through version 4.
 - Use the existing Agently backend/session configuration and `backend.base_url`.
   There is no separate upload URL, public gateway download proxy or upload flag.
 - Agently owns file/model capabilities. The generic AG-UI backend currently

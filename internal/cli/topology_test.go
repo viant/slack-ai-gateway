@@ -121,16 +121,21 @@ func (b integrationBackend) ReadTurn(context.Context, string, string, func(gatew
 }
 
 type integrationSender struct {
-	want string
-	sent *atomic.Int32
-	stop context.CancelFunc
+	want     string
+	wantLink string
+	sent     *atomic.Int32
+	stop     context.CancelFunc
 }
 
 func (s integrationSender) Send(_ context.Context, delivery gateway.SlackOutgoingMessage) (string, error) {
-	if delivery.Text != s.want {
+	want := s.want
+	if delivery.Part == 0 {
+		want = s.wantLink
+	}
+	if delivery.Text != want {
 		return "", fmt.Errorf("response crossed integration boundary")
 	}
-	if s.sent.Add(1) == 2 {
+	if s.sent.Add(1) == 4 {
 		s.stop()
 	}
 	return "2.000001", nil
@@ -185,7 +190,7 @@ func TestRunUsesOneDatabaseAndKeepsDifferentIntegrationsSeparate(t *testing.T) {
 					id, agent, displayName = "support", "support-agent", "Support helper"
 					base = integrations[1].(map[string]any)["backend"].(map[string]any)["base_url"].(string)
 				}
-				want := "[View full response in " + displayName + "](" + base + "/conversation/same-native-id-in-different-integrations)\n\nreply-from-" + agent
+				wantLink := "[View full response in " + displayName + "](" + base + "/conversation/same-native-id-in-different-integrations)"
 				return idleSource(func(ctx context.Context, sink gateway.EventSink, ready func()) error {
 					ready()
 					select {
@@ -200,7 +205,7 @@ func TestRunUsesOneDatabaseAndKeepsDifferentIntegrationsSeparate(t *testing.T) {
 					}
 					<-ctx.Done()
 					return nil
-				}), integrationSender{want: want, sent: &sent, stop: cancel}, nil
+				}), integrationSender{want: "reply-from-" + agent, wantLink: wantLink, sent: &sent, stop: cancel}, nil
 			},
 		}
 
@@ -211,7 +216,7 @@ func TestRunUsesOneDatabaseAndKeepsDifferentIntegrationsSeparate(t *testing.T) {
 			states.mu.Unlock()
 			t.Fatalf("runtime failed after %s: %v\nruntime logs:\n%s", time.Since(runStarted), err, logs)
 		}
-		if sent.Load() != 2 {
+		if sent.Load() != 4 {
 			states.mu.Lock()
 			logs := states.logs.String()
 			states.mu.Unlock()
@@ -229,7 +234,7 @@ func TestRunUsesOneDatabaseAndKeepsDifferentIntegrationsSeparate(t *testing.T) {
 		for _, id := range []string{"steward", "support"} {
 			status, err := root.ScopeName(id).Status(context.Background(), 10)
 			storetest.Must(t, err)
-			if len(status.GatewayJobs) != 1 || len(status.ConversationBindings) != 1 || len(status.SlackOutgoingMessages) != 1 || status.SlackOutgoingMessages[0].State != "delivered" {
+			if len(status.GatewayJobs) != 1 || len(status.ConversationBindings) != 1 || len(status.SlackOutgoingMessages) != 2 || status.SlackOutgoingMessages[0].State != "delivered" || status.SlackOutgoingMessages[1].State != "delivered" {
 				t.Fatalf("incorrect persisted integration %s: %#v", id, status)
 			}
 		}

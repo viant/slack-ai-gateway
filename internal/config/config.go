@@ -56,7 +56,8 @@ type AgentlySettings struct {
 
 // Response selects presentation of completed responses only.
 type Response struct {
-	Mode slackpresentation.ResponseMode `yaml:"mode"`
+	Mode                  slackpresentation.ResponseMode `yaml:"mode"`
+	MarkdownMaxSplitDepth *int                           `yaml:"markdown_max_split_depth"`
 }
 
 func (c Config) ResponseMode() slackpresentation.ResponseMode {
@@ -64,6 +65,15 @@ func (c Config) ResponseMode() slackpresentation.ResponseMode {
 		return slackpresentation.ResponseRaw
 	}
 	return c.Slack.Response.Mode
+}
+
+// MarkdownMaxSplitDepth preserves the distinction between an omitted setting
+// and an explicit zero, which disables only emergency Markdown splitting.
+func (c Config) MarkdownMaxSplitDepth() int {
+	if c.Slack.Response.MarkdownMaxSplitDepth == nil {
+		return gateway.DefaultMarkdownMaxSplitDepth
+	}
+	return *c.Slack.Response.MarkdownMaxSplitDepth
 }
 
 // Status controls periodic presentation only, independently of backend liveness
@@ -304,6 +314,9 @@ func (c Config) ValidateAgently() error {
 func (c Config) ValidateSlack() error {
 	if err := c.ResponseMode().Validate(); err != nil {
 		return fmt.Errorf("slack.response.mode: %w", err)
+	}
+	if c.MarkdownMaxSplitDepth() < 0 {
+		return fmt.Errorf("slack.response.markdown_max_split_depth must be nonnegative")
 	}
 	if c.StatusMode() != gateway.StatusMessage && c.StatusMode() != gateway.StatusAgentSession && c.StatusMode() != gateway.StatusHybrid {
 		return fmt.Errorf("slack.status.mode must be message, agent_session or hybrid")

@@ -86,7 +86,7 @@ func authenticationUpgradeCurrent(t *testing.T, db *sql.DB) {
 	var version, tables int
 	storetest.Must(t, db.QueryRowContext(t.Context(), "SELECT get_schema_version()").Scan(&version))
 	storetest.Must(t, db.QueryRowContext(t.Context(), "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=DATABASE() AND table_name IN ('integration','conversation_binding','gateway_job','gateway_job_attachment','slack_outgoing_message','slack_delivery_resolution','slack_delivery_attempt','slack_agent_session_publication','backend_user_session','backend_login_attempt')").Scan(&tables))
-	if version != 5 || tables != 10 {
+	if version != 6 || tables != 10 {
 		t.Fatalf("incomplete baseline: version=%d tables=%d", version, tables)
 	}
 	var defaultMode, nullable string

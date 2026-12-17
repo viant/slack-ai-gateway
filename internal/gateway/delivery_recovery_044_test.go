@@ -28,6 +28,8 @@ func TestDelivery044DefiniteMarkdownRejectionPreservesCompleteSource(t *testing.
 					}
 					return "", &SendError{Kind: SendRejected, Code: code, Diagnostics: &DeliveryDiagnostics{Summary: code, Messages: []string{"original API diagnostic"}}}
 				})}
+				zero := 0 // Exercise the still-supported direct-to-text configuration.
+				w.MaxMarkdownSplitDepth = &zero
 				worked, err := w.Step(context.Background())
 				var issue *DeliveryIssue
 				if !worked || !errors.As(err, &issue) || issue.State != "skipped" || calls != 1 || s.d != original {

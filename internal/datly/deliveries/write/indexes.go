@@ -571,6 +571,101 @@ func (index WriterHandlerCurrentWriterGroupedBySlackMessageFormat) Has(key strin
 	_, ok := index[key]
 	return ok
 }
+func WriterHandlerCurrentWriterIndexByParentOutgoingMessageIdKey(value *CurrentWriterView) (int, bool) {
+	var zero int
+	if value == nil {
+		return zero, false
+	}
+	if value.ParentOutgoingMessageId == nil {
+		return zero, false
+	}
+	return *value.ParentOutgoingMessageId, true
+}
+
+type WriterHandlerCurrentWriterIndexedByParentOutgoingMessageId map[int]*CurrentWriterView
+
+func (rows WriterHandlerCurrentWriterSlice) IndexByParentOutgoingMessageId() (WriterHandlerCurrentWriterIndexedByParentOutgoingMessageId, error) {
+	result := make(WriterHandlerCurrentWriterIndexedByParentOutgoingMessageId)
+	for _, row := range rows {
+		key, ok := WriterHandlerCurrentWriterIndexByParentOutgoingMessageIdKey(row)
+		if !ok {
+			continue
+		}
+		if _, exists := result[key]; exists {
+			return nil, fmt.Errorf("ambiguous application index WriterHandlerCurrentWriterSlice.IndexByParentOutgoingMessageId")
+		}
+		result[key] = row
+	}
+	return result, nil
+}
+func (index WriterHandlerCurrentWriterIndexedByParentOutgoingMessageId) Has(key int) bool {
+	_, ok := index[key]
+	return ok
+}
+
+type WriterHandlerCurrentWriterGroupedByParentOutgoingMessageId map[int][]*CurrentWriterView
+
+func (rows WriterHandlerCurrentWriterSlice) GroupByParentOutgoingMessageId() WriterHandlerCurrentWriterGroupedByParentOutgoingMessageId {
+	result := make(WriterHandlerCurrentWriterGroupedByParentOutgoingMessageId)
+	for _, row := range rows {
+		key, ok := WriterHandlerCurrentWriterIndexByParentOutgoingMessageIdKey(row)
+		if !ok {
+			continue
+		}
+		result[key] = append(result[key], row)
+	}
+	return result
+}
+func (index WriterHandlerCurrentWriterGroupedByParentOutgoingMessageId) Has(key int) bool {
+	_, ok := index[key]
+	return ok
+}
+func WriterHandlerCurrentWriterIndexByMarkdownSplitDepthKey(value *CurrentWriterView) (int, bool) {
+	var zero int
+	if value == nil {
+		return zero, false
+	}
+	return value.MarkdownSplitDepth, true
+}
+
+type WriterHandlerCurrentWriterIndexedByMarkdownSplitDepth map[int]*CurrentWriterView
+
+func (rows WriterHandlerCurrentWriterSlice) IndexByMarkdownSplitDepth() (WriterHandlerCurrentWriterIndexedByMarkdownSplitDepth, error) {
+	result := make(WriterHandlerCurrentWriterIndexedByMarkdownSplitDepth)
+	for _, row := range rows {
+		key, ok := WriterHandlerCurrentWriterIndexByMarkdownSplitDepthKey(row)
+		if !ok {
+			continue
+		}
+		if _, exists := result[key]; exists {
+			return nil, fmt.Errorf("ambiguous application index WriterHandlerCurrentWriterSlice.IndexByMarkdownSplitDepth")
+		}
+		result[key] = row
+	}
+	return result, nil
+}
+func (index WriterHandlerCurrentWriterIndexedByMarkdownSplitDepth) Has(key int) bool {
+	_, ok := index[key]
+	return ok
+}
+
+type WriterHandlerCurrentWriterGroupedByMarkdownSplitDepth map[int][]*CurrentWriterView
+
+func (rows WriterHandlerCurrentWriterSlice) GroupByMarkdownSplitDepth() WriterHandlerCurrentWriterGroupedByMarkdownSplitDepth {
+	result := make(WriterHandlerCurrentWriterGroupedByMarkdownSplitDepth)
+	for _, row := range rows {
+		key, ok := WriterHandlerCurrentWriterIndexByMarkdownSplitDepthKey(row)
+		if !ok {
+			continue
+		}
+		result[key] = append(result[key], row)
+	}
+	return result
+}
+func (index WriterHandlerCurrentWriterGroupedByMarkdownSplitDepth) Has(key int) bool {
+	_, ok := index[key]
+	return ok
+}
 
 type WriterHandlerCurrentSlackDeliveryResolutionsSlice []*CurrentSlackDeliveryResolutionsView
 
@@ -2214,6 +2309,12 @@ func BuildWriterHandlerReadIndexes(ctx context.Context, input *Input) (*WriterHa
 			}
 			if (xshape.Runtime{}).IsNil(loaded) || !loaded.Has("SlackMessageFormat") {
 				return nil, fmt.Errorf("application index field was not loaded: CurrentWriter.SlackMessageFormat")
+			}
+			if (xshape.Runtime{}).IsNil(loaded) || !loaded.Has("ParentOutgoingMessageId") {
+				return nil, fmt.Errorf("application index field was not loaded: CurrentWriter.ParentOutgoingMessageId")
+			}
+			if (xshape.Runtime{}).IsNil(loaded) || !loaded.Has("MarkdownSplitDepth") {
+				return nil, fmt.Errorf("application index field was not loaded: CurrentWriter.MarkdownSplitDepth")
 			}
 		}
 		cloned, err := (xshape.Runtime{}).CloneValue(rows, xshape.CloneOptions{})

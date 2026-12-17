@@ -160,10 +160,21 @@ func TestUserUnsentQueryFinishesWithoutReplayAndReusesConversation(t *testing.T)
 				storetest.Must(t, err)
 				response, err := scoped.ClaimDelivery(ctx)
 				storetest.Must(t, err)
-				if response == nil || response.Kind != gateway.DeliveryResponse {
-					t.Fatalf("missing successful initial turn: %+v", response)
+				if response == nil || response.Kind != gateway.DeliveryResponse || response.Part != 0 || response.Format != gateway.ReplyMarkdown || !strings.HasPrefix(response.Text, "[View full response]("+core.server.URL+"/conversation/conv-") || !strings.HasSuffix(response.Text, ")") {
+					t.Fatalf("missing separate link for successful initial turn: %+v", response)
 				}
 				storetest.Must(t, scoped.Delivered(ctx, response.ID, "1.000003"))
+				body, err := scoped.ClaimDelivery(ctx)
+				storetest.Must(t, err)
+				if body == nil || body.JobID != response.JobID || body.RootTS != "same-thread" || body.Kind != gateway.DeliveryResponse || body.Part != 1 || body.Format != gateway.ReplyMarkdown || body.Text != "query followup" {
+					t.Fatalf("missing body for successful initial turn: %+v", body)
+				}
+				storetest.Must(t, scoped.Delivered(ctx, body.ID, "1.000004"))
+				remaining, err := scoped.ClaimDelivery(ctx)
+				storetest.Must(t, err)
+				if remaining != nil {
+					t.Fatalf("initial turn left an unexpected delivery queued: %+v", remaining)
+				}
 			}
 			beforeQueries := queries.Load()
 

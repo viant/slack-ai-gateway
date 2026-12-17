@@ -480,6 +480,7 @@ func (w Worker) settle(ctx context.Context, j *GatewayJob, turn Turn, err error)
 		return w.closeThread(ctx, j, "unsupported_turn_state")
 	}
 	result := text
+	var linkParts []ReplyPart
 	if turn.State == "completed" {
 		started := time.Now()
 		// Keep result_text's final-only contract, but do not add a misleading
@@ -491,12 +492,21 @@ func (w Worker) settle(ctx context.Context, j *GatewayJob, turn Turn, err error)
 			}
 		}
 		presented, presentErr := slackpresentation.PresentResponse(slackpresentation.ResponseInput{
-			Content: text, StandaloneMessages: turn.StandaloneMessages, ConversationURL: turn.ConversationURL, DisplayName: w.DisplayName, Mode: w.ResponseMode,
+			Content: text, StandaloneMessages: turn.StandaloneMessages, DisplayName: w.DisplayName, Mode: w.ResponseMode,
 		})
 		if presentErr != nil {
 			return presentErr
 		}
 		text = qualifyGeneratedFileLinks(presented.Text, turn.ResourceBaseURL)
+		if strings.TrimSpace(turn.ConversationURL) != "" {
+			link, linkErr := slackpresentation.PresentResponse(slackpresentation.ResponseInput{
+				ConversationURL: turn.ConversationURL, DisplayName: w.DisplayName, Mode: w.ResponseMode,
+			})
+			if linkErr != nil {
+				return linkErr
+			}
+			linkParts = RenderMarkdown(link.Text)
+		}
 		if w.Log != nil {
 			mode := w.ResponseMode
 			if mode == "" {
@@ -511,7 +521,7 @@ func (w Worker) settle(ctx context.Context, j *GatewayJob, turn Turn, err error)
 	}
 	parts := RenderText(text)
 	if turn.State == "completed" {
-		parts = RenderMarkdown(text)
+		parts = append(linkParts, RenderMarkdown(text)...)
 	}
 	if turn.ProtocolMessages != nil || turn.ProtocolState != nil {
 		return w.Store.Complete(ctx, j.ID, turn.ID, result, parts, ProtocolSnapshot{Messages: turn.ProtocolMessages, State: turn.ProtocolState})

@@ -152,10 +152,12 @@ type ReplyPart struct {
 }
 
 type SlackOutgoingMessage struct {
-	ID                    int64
-	JobID                 int64
-	ConversationBindingID int64
-	ContextOwned          bool
+	ID                      int64
+	JobID                   int64
+	ParentOutgoingMessageID int64
+	MarkdownSplitDepth      int
+	ConversationBindingID   int64
+	ContextOwned            bool
 	ThreadKey
 	// Surface is reconstructed from the original persisted job, never from an ID prefix.
 	Surface  MessageSurface

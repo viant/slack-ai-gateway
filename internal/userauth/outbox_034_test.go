@@ -155,12 +155,17 @@ func TestSubmittedTaskResumesThroughNativeLoginInAnotherThread034(t *testing.T) 
 			}
 			f.pollNow(t, jobID)
 			f.step(t)
-			answer := f.deliver(t)
+			link := f.deliver(t)
 			responseLabel := "View full response"
 			if displayName != "" {
 				responseLabel += " in " + displayName
 			}
-			wantAnswer := "[" + responseLabel + "](" + f.backendURL + "/conversation/conversation-alice)\n\nthe original task finished"
+			wantLink := "[" + responseLabel + "](" + f.backendURL + "/conversation/conversation-alice)"
+			if link.JobID != jobID || link.RootTS != "100.1" || link.ChannelID != question.ChannelID || link.Kind != gateway.DeliveryResponse || link.Format != gateway.ReplyMarkdown || link.Text != wantLink {
+				t.Fatalf("conversation link did not return separately to original W1: %+v", link)
+			}
+			answer := f.deliver(t)
+			wantAnswer := "the original task finished"
 			if answer.JobID != jobID || answer.RootTS != "100.1" || answer.ChannelID != question.ChannelID || answer.Kind != gateway.DeliveryResponse || answer.Text != wantAnswer {
 				t.Fatalf("final answer did not return to original W1: %+v", answer)
 			}
@@ -179,8 +184,8 @@ func TestSubmittedTaskResumesThroughNativeLoginInAnotherThread034(t *testing.T) 
 					answers++
 				}
 			}
-			if answers != 1 {
-				t.Fatalf("delivered %d answers for one original execution", answers)
+			if answers != 2 {
+				t.Fatalf("delivered %d response parts for one original execution", answers)
 			}
 			// Slack redelivery exercises native admission deduplication after the
 			// account round trip, without any fixture-side idempotency behavior.

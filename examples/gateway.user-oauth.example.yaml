@@ -26,6 +26,8 @@ integrations:
         Key: blowfish://default
       response:
         mode: report_text
+        # Independent per integration; defaults to 3 when omitted.
+        markdown_max_split_depth: 3
       status:
         mode: hybrid
         refresh_interval_sec: 30

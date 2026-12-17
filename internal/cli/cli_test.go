@@ -59,12 +59,13 @@ access:
 		// Nil dependencies panic if validation unexpectedly logs in or connects.
 		storetest.Must(t, execute(context.Background(), []string{"validate-config", "--config", path, "--integration", "steward", "--channel-id", id}, &out, dependencies{}))
 		var report struct {
-			Valid        bool                             `json:"valid"`
-			ResponseMode string                           `json:"response_mode"`
-			Policies     []gateway.EffectiveChannelPolicy `json:"effective_policies"`
+			Valid                 bool                             `json:"valid"`
+			ResponseMode          string                           `json:"response_mode"`
+			MarkdownMaxSplitDepth int                              `json:"markdown_max_split_depth"`
+			Policies              []gateway.EffectiveChannelPolicy `json:"effective_policies"`
 		}
 		storetest.Must(t, json.Unmarshal(out.Bytes(), &report))
-		if !report.Valid || report.ResponseMode != "raw" || len(report.Policies) != 1 || report.Policies[0].ChannelID != id {
+		if !report.Valid || report.ResponseMode != "raw" || report.MarkdownMaxSplitDepth != 3 || len(report.Policies) != 1 || report.Policies[0].ChannelID != id {
 			t.Fatal("incorrect report")
 		}
 		if report.Policies[0].AllowsUser("alice") != (id == "OTHER") || report.Policies[0].AllowsUser("blocked") {
@@ -82,6 +83,21 @@ access:
 			t.Fatal("policy diagnostics use obsolete field names")
 		}
 
+	}
+}
+
+func TestValidateConfigReportsMarkdownSplitDepth(t *testing.T) {
+	for _, depth := range []int{0, 3, 5, 10} {
+		t.Run(fmt.Sprint(depth), func(t *testing.T) {
+			path := writeConfig(t, fmt.Sprintf("storage: {driver: sqlite, path: nonexistent.sqlite}\ntransport: socket\nslack: {app_id: A, workspace_id: T, response: {markdown_max_split_depth: %d}}\n", depth)+agentlyTestConfig)
+			var out bytes.Buffer
+			storetest.Must(t, execute(context.Background(), []string{"validate-config", "--config", path, "--integration", "steward"}, &out, dependencies{}))
+			var report policyReport
+			storetest.Must(t, json.Unmarshal(out.Bytes(), &report))
+			if !report.Valid || report.MarkdownMaxSplitDepth != depth || report.ResponseMode != "raw" {
+				t.Fatalf("incorrect effective response settings: %s", out.String())
+			}
+		})
 	}
 }
 
@@ -121,16 +137,21 @@ type routedSender struct {
 	statuses     atomic.Int64
 	cancel       context.CancelFunc
 	wantResponse string
+	wantLink     string
 }
 
 func (s *routedSender) Send(_ context.Context, d gateway.SlackOutgoingMessage) (string, error) {
 	if d.ChannelID != "C" && d.ChannelID != "C2" {
 		return "", errors.New("wrong route")
 	}
-	if s.wantResponse != "" && d.Text != s.wantResponse {
+	want := s.wantResponse
+	if d.Part == 0 {
+		want = s.wantLink
+	}
+	if want != "" && d.Text != want {
 		return "", errors.New("configured presentation did not reach delivery")
 	}
-	if s.calls.Add(1) == 2 {
+	if s.calls.Add(1) == 4 {
 		s.cancel()
 	}
 	return "2.001", nil
@@ -157,7 +178,7 @@ access:
 		backendReady := make(chan struct{})
 		out := &backendStateWriter{state: "ready", reached: backendReady}
 		directory := &routedDirectory{}
-		sender := &routedSender{cancel: cancel, wantResponse: "[View full response](http://127.0.0.1:9191/conversation/offline-conversation)\n\noffline reply"}
+		sender := &routedSender{cancel: cancel, wantLink: "[View full response](http://127.0.0.1:9191/conversation/offline-conversation)", wantResponse: "offline reply"}
 		deps := dependencies{
 			login: func(context.Context, string, string, string, *scy.Resource, agently.OOBLoginMode) (gateway.AgentlyClientFactory, error) {
 				return backend, nil
@@ -198,7 +219,7 @@ access:
 			}
 			t.Fatalf("runtime failed after %s: %v\nruntime logs:\n%s", time.Since(runStarted), err, out.String())
 		}
-		if backend.queries.Load() != 2 || sender.calls.Load() != 2 || directory.fresh.Load() != 2+sender.statuses.Load() {
+		if backend.queries.Load() != 2 || sender.calls.Load() != 4 || directory.fresh.Load() != 2+sender.statuses.Load() {
 			t.Fatalf("queries=%d sends=%d statuses=%d fresh=%d", backend.queries.Load(), sender.calls.Load(), sender.statuses.Load(), directory.fresh.Load())
 		}
 		s, err := sqlite.Open(context.Background(), filepath.Join(filepath.Dir(path), "real.sqlite"), false)
@@ -206,7 +227,7 @@ access:
 		defer s.Close()
 		status, err := s.Status(context.Background(), 10)
 		storetest.Must(t, err)
-		if status.Counts["gateway_job.gateway_execution_state"]["rejected"] != 1 || status.Counts["slack_outgoing_message.slack_delivery_state"]["delivered"] != 2 {
+		if status.Counts["gateway_job.gateway_execution_state"]["rejected"] != 1 || status.Counts["slack_outgoing_message.slack_delivery_state"]["delivered"] != 4 {
 			t.Fatal("policy not applied to durable runtime")
 		}
 

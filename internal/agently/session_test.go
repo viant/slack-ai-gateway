@@ -684,7 +684,7 @@ func TestSessionSharedThreadFollowupUsesExistingConversation(t *testing.T) {
 	}
 	status, err := scoped.Status(ctx, 10)
 	storetest.Must(t, err)
-	if len(status.ConversationBindings) != 1 || len(status.GatewayJobs) != 2 || len(status.SlackOutgoingMessages) != 2 || f.count("/v1/conversations") != 1 || f.count("agui.chat") != 2 {
+	if len(status.ConversationBindings) != 1 || len(status.GatewayJobs) != 2 || len(status.SlackOutgoingMessages) != 4 || f.count("/v1/conversations") != 1 || f.count("agui.chat") != 2 {
 		t.Fatal("shared-thread followup lost its conversation or response")
 	}
 	for _, job := range status.GatewayJobs {
@@ -732,14 +732,20 @@ func testSessionWorkerReconciliation(t *testing.T, mode string) {
 	storetest.Must(t, err)
 	status, err = scoped.Status(ctx, 10)
 	storetest.Must(t, err)
-	if status.GatewayJobs[0].State != "completed" || len(status.SlackOutgoingMessages) != 1 || f.count("agui.chat") != 1 || f.count("agui.run.attach") != 1 || f.count("/v1/ag-ui/run") != 2 || f.count("/v1/conversations") != 1 {
+	if status.GatewayJobs[0].State != "completed" || len(status.SlackOutgoingMessages) != 2 || f.count("agui.chat") != 1 || f.count("agui.run.attach") != 1 || f.count("/v1/ag-ui/run") != 2 || f.count("/v1/conversations") != 1 {
 		t.Fatal("query replayed or persisted answer lost")
 	}
 	delivery, err := scoped.ClaimDelivery(ctx)
 	storetest.Must(t, err)
-	wantText := "[View full response](" + f.server.URL + "/conversation/c)\n\nverified answer"
+	wantText := "[View full response](" + f.server.URL + "/conversation/c)"
 	if delivery == nil || delivery.Text != wantText || delivery.RootTS != "123.456" {
-		t.Fatal("wrong persisted delivery")
+		t.Fatal("wrong persisted conversation link")
+	}
+	storetest.Must(t, scoped.FinishDelivery(ctx, *delivery, gateway.DeliveryResult{Outcome: gateway.DeliveryOutcomeDelivered, SlackTS: "2.000001", FinishedAt: time.Now()}))
+	delivery, err = scoped.ClaimDelivery(ctx)
+	storetest.Must(t, err)
+	if delivery == nil || delivery.Text != "verified answer" || delivery.RootTS != "123.456" || delivery.Part != 1 {
+		t.Fatal("wrong persisted answer after conversation link")
 	}
 }
 

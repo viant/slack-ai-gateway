@@ -64,6 +64,8 @@ type DeliveryWorker struct {
 	DisplayName     string
 	Log             *slog.Logger
 	ConversationURL func(string) string
+	// Nil preserves the documented default; explicit zero disables Markdown splitting.
+	MaxMarkdownSplitDepth *int
 	// Interval is zero for isolated worker tests; the runtime enforces >=1s.
 	Interval    time.Duration
 	OnDelivered func(SlackOutgoingMessage)
@@ -205,12 +207,11 @@ func (w *DeliveryWorker) Prepare(ctx context.Context, local Store) (*PreparedOut
 				case SendRejected:
 					result.Outcome = DeliveryOutcomeRejected
 					if d.Format == ReplyMarkdown && ResponseDelivery(d.Kind) && MarkdownRejection(classified.Code) {
-						parts := RenderText(d.Text)
-						result.Replacement = &DeliveryReplacement{Mode: ReplacementPlainFallback, Parts: parts}
+						result.Replacement = w.markdownRecovery(d)
 						if result.Diagnostics == nil {
 							result.Diagnostics = &DeliveryDiagnostics{}
 						}
-						result.Diagnostics.Recovery = &DeliveryRecoveryDiagnostics{Mode: string(ReplacementPlainFallback), SourceOutgoingMessageID: d.ID, ReplacementParts: len(parts), FirstPartIndex: d.Part + 1, LastPartIndex: d.Part + len(parts)}
+						result.Diagnostics.Recovery = RecoveryDiagnostics(d, result.Replacement)
 					} else if d.Attempts < MaxDeliveryAttempts && (classified.Code == "msg_too_long" || classified.Code == "msg_blocks_too_long") {
 						if replacement, ok := ShortenDelivery(d, w.conversationURL(metadata), w.DisplayName); ok {
 							result.Replacement = &DeliveryReplacement{Mode: ReplacementShorten, Parts: []ReplyPart{*replacement}}
@@ -225,7 +226,7 @@ func (w *DeliveryWorker) Prepare(ctx context.Context, local Store) (*PreparedOut
 			}
 		}
 		state := "pending"
-		if result.Replacement != nil && result.Replacement.Mode == ReplacementPlainFallback {
+		if result.Replacement.Expands() {
 			state = "skipped"
 		} else if d.Attempts >= MaxDeliveryAttempts || result.Permanent || result.Outcome == DeliveryOutcomeRejected && result.Replacement == nil {
 			state = "abandoned"
@@ -234,6 +235,21 @@ func (w *DeliveryWorker) Prepare(ctx context.Context, local Store) (*PreparedOut
 		return w.deliveryResult(d, result, issue)
 	}
 	return prepared, nil
+}
+
+func (w *DeliveryWorker) markdownRecovery(d SlackOutgoingMessage) *DeliveryReplacement {
+	limit := DefaultMarkdownMaxSplitDepth
+	if w.MaxMarkdownSplitDepth != nil {
+		limit = *w.MaxMarkdownSplitDepth
+	}
+	reason := "split_depth_exhausted"
+	if d.MarkdownSplitDepth < limit {
+		if parts, ok := SplitMarkdown(d.Text); ok {
+			return &DeliveryReplacement{Mode: ReplacementMarkdownSplit, Parts: parts, MaxSplitDepth: limit}
+		}
+		reason = "no_safe_markdown_split"
+	}
+	return &DeliveryReplacement{Mode: ReplacementPlainFallback, Parts: RenderText(d.Text), MaxSplitDepth: limit, Reason: reason}
 }
 
 func (w *DeliveryWorker) conversationURL(metadata *DeliveryContext) string {

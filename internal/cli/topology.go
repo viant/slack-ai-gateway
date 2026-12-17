@@ -26,6 +26,7 @@ type policyReport struct {
 	AuthenticationMode             string                           `json:"backend_auth_mode,omitempty"`
 	Warnings                       []string                         `json:"warnings,omitempty"`
 	ResponseMode                   string                           `json:"response_mode"`
+	MarkdownMaxSplitDepth          int                              `json:"markdown_max_split_depth"`
 	StatusMode                     gateway.StatusMode               `json:"status_mode"`
 	MessageRefreshIntervalSec      int64                            `json:"message_refresh_interval_sec"`
 	AgentSessionRefreshIntervalSec int64                            `json:"agent_session_refresh_interval_sec"`
@@ -50,7 +51,7 @@ func staticPolicy(c config.Config, integrationName, channelID string) (policyRep
 	for _, id := range ids {
 		policies = append(policies, route.Resolver.Resolve(id))
 	}
-	report := policyReport{IntegrationName: integrationName, AuthenticationMode: c.Agently.Auth.Mode, ResponseMode: string(c.ResponseMode()), StatusMode: c.StatusMode(), MessageRefreshIntervalSec: int64(c.StatusRefreshInterval().Seconds()), AgentSessionRefreshIntervalSec: int64(gateway.AgentSessionRefresh.Seconds()), Valid: true, AppID: route.AppID, WorkspaceID: route.WorkspaceID, Scope: route.Resolver.Scope(), Policies: policies, DirectMessages: route.Resolver.ResolveDirectMessages()}
+	report := policyReport{IntegrationName: integrationName, AuthenticationMode: c.Agently.Auth.Mode, ResponseMode: string(c.ResponseMode()), MarkdownMaxSplitDepth: c.MarkdownMaxSplitDepth(), StatusMode: c.StatusMode(), MessageRefreshIntervalSec: int64(c.StatusRefreshInterval().Seconds()), AgentSessionRefreshIntervalSec: int64(gateway.AgentSessionRefresh.Seconds()), Valid: true, AppID: route.AppID, WorkspaceID: route.WorkspaceID, Scope: route.Resolver.Scope(), Policies: policies, DirectMessages: route.Resolver.ResolveDirectMessages()}
 	if c.Agently.Auth.Mode == "user_oauth" {
 		report.Warnings = []string{"user_oauth is not production-ready while the known Agently Core OAuth state issue remains unresolved"}
 	}
@@ -268,7 +269,8 @@ func runTopology(ctx context.Context, c config.Config, root storage.Store, out i
 		if deps.directory != nil {
 			directory = deps.directory(tokens, route)
 		}
-		runtime := &runner.Runtime{StatusMode: local.StatusMode(), StatusRefreshInterval: local.StatusRefreshInterval(), Store: scope, Route: route, Backend: backend,
+		splitDepth := local.MarkdownMaxSplitDepth()
+		runtime := &runner.Runtime{StatusMode: local.StatusMode(), StatusRefreshInterval: local.StatusRefreshInterval(), MaxMarkdownSplitDepth: &splitDepth, Store: scope, Route: route, Backend: backend,
 			Source: source, Sender: sender, AgentID: local.Agently.AgentID, DisplayName: integration.DisplayName, Log: integrationLog, ResponseMode: local.ResponseMode(),
 			Policy: gateway.ConfiguredPolicy{Route: route, PrincipalID: local.Agently.PrincipalID, Directory: directory}}
 		if integration.Backend.Auth.Mode == "user_oauth" {

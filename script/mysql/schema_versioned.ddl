@@ -602,4 +602,51 @@ END $$
 CALL schema_upgrade_5() $$
 DROP PROCEDURE schema_upgrade_5 $$
 DROP PROCEDURE check_delivery_attempt_schema $$
+
+-- The existing job foreign key owns deletion of the complete lineage. Avoid a
+-- self-referencing cascade, whose depth would limit configurable split trees.
+DROP PROCEDURE IF EXISTS schema_upgrade_6 $$
+CREATE PROCEDURE schema_upgrade_6()
+BEGIN
+    DECLARE installed_columns INT;
+    IF get_schema_version() = 5 THEN
+        SELECT COUNT(*) INTO installed_columns FROM information_schema.columns
+            WHERE table_schema=DATABASE() AND table_name='slack_outgoing_message'
+              AND column_name IN ('parent_outgoing_message_id','markdown_split_depth');
+        IF installed_columns = 0 THEN
+            ALTER TABLE slack_outgoing_message
+                ADD COLUMN parent_outgoing_message_id BIGINT NULL,
+                ADD COLUMN markdown_split_depth INT NOT NULL DEFAULT 0,
+                ADD KEY slack_outgoing_message_parent (parent_outgoing_message_id);
+        ELSEIF installed_columns <> 2 THEN
+            SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Incompatible Markdown split columns';
+        END IF;
+        IF (SELECT COUNT(*) FROM information_schema.columns
+            WHERE table_schema=DATABASE() AND table_name='slack_outgoing_message'
+              AND column_name='parent_outgoing_message_id' AND data_type='bigint'
+              AND column_type NOT LIKE '%unsigned%' AND is_nullable='YES'
+              AND column_default IS NULL AND extra='') <> 1
+           OR (SELECT COUNT(*) FROM information_schema.columns
+            WHERE table_schema=DATABASE() AND table_name='slack_outgoing_message'
+              AND column_name='markdown_split_depth' AND data_type='int'
+              AND column_type NOT LIKE '%unsigned%' AND is_nullable='NO'
+              AND column_default='0' AND extra='') <> 1 THEN
+            SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Incompatible Markdown split columns';
+        END IF;
+        IF (SELECT COUNT(*) FROM information_schema.statistics
+            WHERE table_schema=DATABASE() AND table_name='slack_outgoing_message'
+              AND index_name='slack_outgoing_message_parent' AND seq_in_index=1
+              AND column_name='parent_outgoing_message_id' AND non_unique=1
+              AND sub_part IS NULL AND index_type='BTREE' AND collation='A'
+              AND is_visible='YES') <> 1
+           OR (SELECT COUNT(*) FROM information_schema.statistics
+            WHERE table_schema=DATABASE() AND table_name='slack_outgoing_message'
+              AND index_name='slack_outgoing_message_parent') <> 1 THEN
+            SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Incompatible Markdown split index';
+        END IF;
+        CALL set_schema_version(6);
+    END IF;
+END $$
+CALL schema_upgrade_6() $$
+DROP PROCEDURE schema_upgrade_6 $$
 DELIMITER ;

@@ -190,11 +190,13 @@ func TestHTTPQueryReconciliationAcrossRestart(t *testing.T) {
 			}
 			sender := &fakeSlack{}
 			delivery := gateway.DeliveryWorker{Store: s, Sender: sender}
-			if ok, err := delivery.Step(ctx); !ok || err != nil {
-				t.Fatalf("delivery: %v %v", ok, err)
+			for range 2 {
+				if ok, err := delivery.Step(ctx); !ok || err != nil {
+					t.Fatalf("delivery: %v %v", ok, err)
+				}
 			}
 			msgs := sender.snapshot()
-			if len(msgs) != 1 || msgs[0].Text != "[View full response]("+srv.URL+"/conversation/c)\n\nverified answer" || msgs[0].RootTS != m.RootTS {
+			if len(msgs) != 2 || msgs[0].Text != "[View full response]("+srv.URL+"/conversation/c)" || msgs[1].Text != "verified answer" || msgs[0].RootTS != m.RootTS || msgs[1].RootTS != m.RootTS {
 				t.Fatalf("wrong reply: %+v", msgs)
 			}
 			if creates.Load() != 1 || queries.Load() != 1 || reads.Load() < 1 {
@@ -280,12 +282,20 @@ func TestHTTPPresentationPersistsSlackDeduplicationAcrossRestart(t *testing.T) {
 			delivery := gateway.DeliveryWorker{Store: s, Sender: sender}
 			worked, err := delivery.Step(ctx)
 			storetest.Must(t, err)
+			if !worked {
+				t.Fatal("missing persisted conversation link")
+			}
+			worked, err = delivery.Step(ctx)
+			storetest.Must(t, err)
 			messages := sender.snapshot()
-			if !worked || len(messages) != 1 {
+			if !worked || len(messages) != 2 {
 				t.Fatalf("missing persisted delivery: %+v", messages)
 			}
-			got := messages[0]
-			prefix := "[View full response in Example Assistant](" + srv.URL + "/conversation/c)\n\n### Key findings\nPublic findings.\n\n"
+			if messages[0].Text != "[View full response in Example Assistant]("+srv.URL+"/conversation/c)" || messages[0].Format != gateway.ReplyMarkdown {
+				t.Fatal("conversation link was not persisted separately")
+			}
+			got := messages[1]
+			prefix := "### Key findings\nPublic findings.\n\n"
 			if !strings.HasPrefix(got.Text, prefix) || strings.Count(got.Text, "Public findings.") != 1 || strings.Contains(got.Text, "Later duplicate.") || strings.Contains(got.Text, "Internal routing.") || strings.Contains(got.Text, "Execution narration.") {
 				t.Fatalf("wrong public presentation: %q", got.Text)
 			}

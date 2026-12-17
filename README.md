@@ -171,7 +171,7 @@ DM needs `im:read`,
 includes the agent experience used by optional native progress indicators.
 
 Files uploaded directly to Slack can be sent to Agently with or without text.
-Grant the bot `files:read`, reinstall/reauthorize the app, and prepare MySQL version-5 table definitions (or their canonical Skeema equivalents)
+Grant the bot `files:read`, reinstall/reauthorize the app, and prepare MySQL version-6 table definitions (or their canonical Skeema equivalents)
 before deploying this version. Files are uploaded before Query, with a 64 MiB limit per
 file; a failed file never falls back to a text-only question. See
 [file uploads](docs/attachments.md) and
@@ -189,8 +189,9 @@ These directories are a recommended layout, not a dependency on Agently's own st
 file mode `0600`. The parent directory must already exist. Existing databases are
 checked, never automatically migrated or overwritten. `migrate` remains available
 for offline initialization, including an existing empty file. The current SQLite
-schema is version 2: explicit `migrate` preserves a canonical version-1 database
-while adding delivery history. Unsupported prerelease histories remain incompatible.
+schema is version 4: explicit `migrate` preserves canonical version-1, version-2
+and version-3 databases while adding delivery history, diagnostics and Markdown
+split ancestry. Unsupported prerelease histories remain incompatible.
 See [operations](docs/operations.md) for backups, schema checks and recovery.
 
 For MySQL, replace the example's entire `storage` section with:
@@ -254,10 +255,14 @@ message (`message`, default), a native indicator (`agent_session`), or both
 whole seconds, default 30. Existing questions keep their saved status mode.
 
 `slack.response.mode` selects `raw` (default), `cli_compatible`, `summary`,
-`normalized_summary`, or `report_text`. All start with a link to the full Agently
-response. Start with `summary` for readable rich-report summaries; `report_text`
-includes authored report prose. Already-persisted replies retain their content
-through retries. See [response presentation](docs/response-presentation.md).
+`normalized_summary`, or `report_text`. A separate link to the full response
+precedes the answer when the backend supplies a browser URL. Start with `summary`
+for readable rich-report summaries; `report_text` includes authored report prose.
+`slack.response.markdown_max_split_depth` limits successive emergency Markdown
+splits per branch (default `3`; `0` goes directly to the existing text fallback).
+Ordinary retries retain their persisted content; confirmed format rejections can
+replace a part with smaller Markdown or plain-text parts without resubmitting
+the question. See [response presentation](docs/response-presentation.md).
 
 ## Documentation
 

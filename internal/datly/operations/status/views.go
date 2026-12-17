@@ -115,6 +115,8 @@ type SlackOutgoingMessageMetadata struct {
 	SlackMessageId             string     `json:"slackMessageId" sqlx:"slack_message_id,required=true"`
 	SlackDeliveryAttempts      int        `json:"slackDeliveryAttempts" sqlx:"slack_delivery_attempts,required=true"`
 	SlackDeliveryNextAttemptAt *time.Time `json:"slackDeliveryNextAttemptAt" sqlx:"slack_delivery_next_attempt_at"`
+	ParentOutgoingMessageId    *int       `json:"parentOutgoingMessageId" sqlx:"parent_outgoing_message_id"`
+	MarkdownSplitDepth         int        `json:"markdownSplitDepth" sqlx:"markdown_split_depth,required=true"`
 	CreatedAt                  time.Time  `json:"createdAt" sqlx:"created_at,required=true"`
 	UpdatedAt                  time.Time  `json:"updatedAt" sqlx:"updated_at,required=true"`
 }

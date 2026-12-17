@@ -10,15 +10,16 @@ The authoritative definitions are the ordered migrations in `migrations/sqlite/`
 and the versioned MySQL script in `script/mysql/schema_versioned.ddl`. Generated
 Datly readers/writers use the same physical names on both engines. Version
 metadata is separate from these ten tables. SQLite uses the immutable
-`001_initial.sql` baseline followed by `002_delivery_attempt.sql` and
-`003_delivery_attempt_diagnostics.sql`. Explicit offline migrations preserve
+`001_initial.sql` baseline followed by `002_delivery_attempt.sql`,
+`003_delivery_attempt_diagnostics.sql` and `004_markdown_split_lineage.sql`. Explicit offline migrations preserve
 outbox/resolution/attempt rows, foreign keys and identity-sequence high-water
 values; migration 003 adds only nullable columns and indexes to existing history.
-The current MySQL version is 5: an empty database receives the version-1 baseline
-followed by exact `1 -> 2` retention, `2 -> 3` attachment, `3 -> 4` attempt-history
-and `4 -> 5` diagnostic transitions. Provisioning can adopt the complete legacy
+The current MySQL version is 6: an empty database receives the version-1 baseline
+followed by exact `1 -> 2` retention, `2 -> 3` attachment, `3 -> 4` attempt-history,
+`4 -> 5` diagnostic and `5 -> 6` Markdown split-lineage transitions. Provisioning can adopt the complete legacy
 12-column or canonical 26-column attempt table prepared through Skeema, retaining
-all rows and leaving new historical facts NULL. Reapplication at version 5 skips
+all rows and leaving new historical facts NULL. Split-lineage additions preserve
+historical messages as roots with a NULL parent and depth zero. Reapplication at version 6 skips
 completed business-table DDL; it does not repair arbitrary schema drift.
 Compatible unversioned gateway tables
 are retained when completing the baseline through native `CREATE TABLE IF NOT EXISTS`.
@@ -30,7 +31,7 @@ version only after its changes succeed. Provision the schema through explicit
 [MySQL upgrade](mysql.md#prepare-an-existing-database-for-delivery-recovery) before running
 this version against an existing database; startup does not upgrade it. The
 empty delivery-history table can precede application deployment on MySQL; the
-versioned provisioning path can then adopt it and advance to version 5. A
+versioned provisioning path can then adopt it and advance to version 6. A
 Skeema-managed MySQL deployment only needs the complete matching table definitions;
 runtime does not require version tables or functions. See [the rollout boundary](mysql.md#prepare-an-existing-database-for-delivery-recovery).
 
@@ -230,6 +231,7 @@ submission date, observation date or first-publication date is SQL `NULL`.
 |---|---|
 | Identity and parent | `id`, `job_id` |
 | Message | `slack_message_index`, `slack_message_kind`, `slack_message_text`, `slack_message_format`, `slack_message_id` |
+| Markdown split ancestry | `parent_outgoing_message_id`, `markdown_split_depth` |
 | Delivery | `slack_delivery_state`, `slack_delivery_attempts`, `slack_delivery_next_attempt_at` |
 | Row dates | `created_at`, `updated_at` |
 
@@ -241,6 +243,12 @@ and bounded `delivery_failure_notice` messages. Authentication and failure
 notices do not count as answer parts or block subsequent final-answer delivery.
 A Slack message ID confirms a known send or an
 operator's explicit delivered assertion; it is separate from the prompt ID.
+
+Root parts have `parent_outgoing_message_id=NULL` and `markdown_split_depth=0`.
+Emergency Markdown children retain the replaced part's ID and increase its depth
+by one. The parent index supports reconstruction of repeated splits. Ancestry
+does not add a self-referencing foreign key: the existing job cascade removes the
+whole outbox and its history without imposing a database cascade-depth limit.
 
 Each part permits three total claims, including failures before HTTP. Ordinary
 retry dates are local to that row; actual Slack 429 responses retain a shared bot
