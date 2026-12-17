@@ -71,7 +71,7 @@ func TestAccountReplacementWhileOldExchangeReturnsPreservesNewClient(t *testing.
 	case <-time.After(5 * time.Second):
 		t.Fatal("old exchange retained ownership")
 	}
-	if _, err := winner.CreateConversation(context.Background(), "steward"); err != nil {
+	if _, err := winner.CreateConversation(context.Background(), gateway.CreateConversationInput{AgentID: "steward"}); err != nil {
 		t.Fatalf("late old exchange retired the newer execution client: %v", err)
 	}
 	row, err := store.UserSession(context.Background(), "alice")

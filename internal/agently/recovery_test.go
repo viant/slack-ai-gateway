@@ -99,7 +99,7 @@ func TestManagerReusesSessionAndRejectsStaleWorkers(t *testing.T) {
 	oldGeneration := old.(*managedFileClient).generation
 	f.mode.Store("metadata_unavailable")
 	waitBackend(t, m, gateway.BackendRecovering)
-	_, err := old.CreateConversation(context.Background(), "steward")
+	_, err := old.CreateConversation(context.Background(), gateway.CreateConversationInput{AgentID: "steward"})
 	if !errors.Is(err, gateway.ErrBackendUnavailable) || f.count("/v1/conversations") != 0 {
 		t.Fatal("old worker sent a mutation during outage")
 	}
@@ -108,7 +108,7 @@ func TestManagerReusesSessionAndRejectsStaleWorkers(t *testing.T) {
 	if f.count("/authorize") != 1 || f.count("/v1/api/auth/session") != 1 || recovering.Load() != 1 {
 		t.Fatal("valid cookie was replaced instead of verified")
 	}
-	_, err = old.CreateConversation(context.Background(), "steward")
+	_, err = old.CreateConversation(context.Background(), gateway.CreateConversationInput{AgentID: "steward"})
 	if !errors.Is(err, gateway.ErrBackendUnavailable) {
 		t.Fatal("old generation revived after recovery")
 	}
@@ -116,7 +116,7 @@ func TestManagerReusesSessionAndRejectsStaleWorkers(t *testing.T) {
 	if m.State() != gateway.BackendReady {
 		t.Fatal("a late failure poisoned the replacement generation")
 	}
-	_, err = managerClient(t, m).CreateConversation(context.Background(), "steward")
+	_, err = managerClient(t, m).CreateConversation(context.Background(), gateway.CreateConversationInput{AgentID: "steward"})
 	storetest.Must(t, err)
 	if f.count("/v1/conversations") != 1 {
 		t.Fatal("conversation was replayed")
@@ -132,7 +132,7 @@ func TestManagerConfirmedMissingSessionTriggersOneLogin(t *testing.T) {
 	native := current.(*Factory)
 	u, _ := url.Parse(f.server.URL)
 	native.http.Jar.SetCookies(u, []*http.Cookie{{Name: "agently_session", Path: "/", MaxAge: -1}})
-	_, err := old.CreateConversation(context.Background(), "steward")
+	_, err := old.CreateConversation(context.Background(), gateway.CreateConversationInput{AgentID: "steward"})
 	var missing *missingSession
 	if !errors.As(err, &missing) || native.session.invalid.Load() {
 		t.Fatal("missing session was treated as an identity mismatch")
@@ -163,7 +163,10 @@ func TestManagerLateIdentityRejectionCannotPoisonRecoveredGeneration(t *testing.
 	f.mode.Store("wrong_subject")
 	block.Store(true)
 	done := make(chan error, 1)
-	go func() { _, err := old.CreateConversation(context.Background(), "steward"); done <- err }()
+	go func() {
+		_, err := old.CreateConversation(context.Background(), gateway.CreateConversationInput{AgentID: "steward"})
+		done <- err
+	}()
 	<-entered
 	m.failed(old.generation, &APIError{Status: 503})
 	f.mode.Store("")
@@ -173,7 +176,7 @@ func TestManagerLateIdentityRejectionCannotPoisonRecoveredGeneration(t *testing.
 	if !errors.Is(<-done, gateway.ErrBackendAuth) || m.State() != gateway.BackendReady {
 		t.Fatal("late identity rejection changed recovered backend state")
 	}
-	_, err = managerClient(t, m).CreateConversation(context.Background(), "steward")
+	_, err = managerClient(t, m).CreateConversation(context.Background(), gateway.CreateConversationInput{AgentID: "steward"})
 	storetest.Must(t, err)
 	if f.count("/v1/conversations") != 1 {
 		t.Fatal("late worker mutated backend or poisoned replacement identity")
@@ -313,7 +316,7 @@ func TestManagerIdentityMismatchBlocksWithoutLogin(t *testing.T) {
 	m := testManager(t, f, nil)
 	waitBackend(t, m, gateway.BackendReady)
 	f.mode.Store("wrong_subject")
-	_, err := managerClient(t, m).CreateConversation(context.Background(), "steward")
+	_, err := managerClient(t, m).CreateConversation(context.Background(), gateway.CreateConversationInput{AgentID: "steward"})
 	if !errors.Is(err, gateway.ErrBackendAuth) {
 		t.Fatal("wrong subject was accepted")
 	}
@@ -415,7 +418,7 @@ func (f genericFactory) ForPrincipal(context.Context, string) (gateway.AgentlyCl
 
 type failingClient struct{}
 
-func (failingClient) CreateConversation(context.Context, string) (string, error) {
+func (failingClient) CreateConversation(context.Context, gateway.CreateConversationInput) (string, error) {
 	return "", &APIError{Status: 503}
 }
 func (failingClient) Query(context.Context, gateway.Query, func(gateway.Turn) error) (gateway.Turn, error) {
@@ -452,7 +455,7 @@ func TestManagerConcurrentFailuresHaveSingleSharedRecovery(t *testing.T) {
 	}
 	var wg sync.WaitGroup
 	for _, client := range clients {
-		wg.Go(func() { _, _ = client.CreateConversation(ctx, "steward") })
+		wg.Go(func() { _, _ = client.CreateConversation(ctx, gateway.CreateConversationInput{AgentID: "steward"}) })
 	}
 	wg.Wait()
 	waitBackend(t, m, gateway.BackendReady)

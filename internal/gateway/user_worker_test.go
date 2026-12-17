@@ -57,7 +57,7 @@ func (b *userWorkerClient028) ForIdentity(_ context.Context, id ExecutionIdentit
 	b.identities = append(b.identities, id)
 	return b, nil
 }
-func (b *userWorkerClient028) CreateConversation(context.Context, string) (string, error) {
+func (b *userWorkerClient028) CreateConversation(context.Context, CreateConversationInput) (string, error) {
 	b.createCount++
 	return "", errors.New("unexpected create")
 }

@@ -70,7 +70,7 @@ type Client struct {
 }
 
 // Base AG-UI accepts a caller-owned thread ID and has no separate create API.
-func (c *Client) CreateConversation(ctx context.Context, _ string) (string, error) {
+func (c *Client) CreateConversation(ctx context.Context, _ gateway.CreateConversationInput) (string, error) {
 	if ctx.Err() != nil {
 		return "", ctx.Err()
 	}

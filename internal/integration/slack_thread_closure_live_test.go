@@ -199,7 +199,7 @@ func (b *closureLiveBackend) ForPrincipal(_ context.Context, principal string) (
 	return b, nil
 }
 
-func (*closureLiveBackend) CreateConversation(ctx context.Context, agent string) (string, error) {
+func (*closureLiveBackend) CreateConversation(ctx context.Context, agent gateway.CreateConversationInput) (string, error) {
 	return (&smokeBackend{}).CreateConversation(ctx, agent)
 }
 

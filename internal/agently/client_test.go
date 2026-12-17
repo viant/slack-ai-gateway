@@ -153,7 +153,7 @@ func TestWireContractAndExactTurn(t *testing.T) {
 		}
 	})
 	ctx := context.Background()
-	id, err := c.CreateConversation(ctx, "steward")
+	id, err := c.CreateConversation(ctx, gateway.CreateConversationInput{AgentID: "steward"})
 	if err != nil || id != "conversation-1" {
 		t.Fatalf("create: %q %v", id, err)
 	}
@@ -307,7 +307,7 @@ func TestFailuresAreRedactedAndNeverRetried(t *testing.T) {
 	}
 	for _, body := range []string{"secret-marker", `{"id":"c"} {}`, strings.Repeat("x", maxResponseBytes+1)} {
 		c := testClient(t, func(w http.ResponseWriter, _ *http.Request) { io.WriteString(w, body) })
-		if _, err := c.CreateConversation(context.Background(), "a"); !errors.Is(err, gateway.ErrBackendProtocol) || strings.Contains(err.Error(), "secret-marker") {
+		if _, err := c.CreateConversation(context.Background(), gateway.CreateConversationInput{AgentID: "a"}); !errors.Is(err, gateway.ErrBackendProtocol) || strings.Contains(err.Error(), "secret-marker") {
 			t.Fatalf("malformed response: %v", err)
 		}
 	}

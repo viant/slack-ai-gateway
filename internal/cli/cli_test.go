@@ -93,7 +93,7 @@ func (b *routedBackend) ForPrincipal(_ context.Context, p string) (gateway.Agent
 	}
 	return b, nil
 }
-func (b *routedBackend) CreateConversation(context.Context, string) (string, error) {
+func (b *routedBackend) CreateConversation(context.Context, gateway.CreateConversationInput) (string, error) {
 	return "offline-conversation", nil
 }
 func (b *routedBackend) Query(_ context.Context, q gateway.Query, _ func(gateway.Turn) error) (gateway.Turn, error) {

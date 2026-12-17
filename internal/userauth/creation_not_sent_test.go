@@ -46,7 +46,7 @@ func TestUserCreationPreservesUnsentEvidenceAndAuthenticationDisposition(t *test
 				core.createStatus = http.StatusUnauthorized
 				core.mu.Unlock()
 			}
-			_, err = client.CreateConversation(ctx, "steward")
+			_, err = client.CreateConversation(ctx, gateway.CreateConversationInput{AgentID: "steward"})
 			if err == nil || !errors.Is(err, gateway.ErrUserAuthenticationUnavailable) && !errors.Is(err, gateway.ErrUserAuthenticationRequired) {
 				t.Fatalf("wrong user-auth disposition: %v", err)
 			}

@@ -34,7 +34,7 @@ func (b *recovery021Backend) ForPrincipal(_ context.Context, principal string) (
 	return b, nil
 }
 
-func (b *recovery021Backend) CreateConversation(context.Context, string) (string, error) {
+func (b *recovery021Backend) CreateConversation(context.Context, gateway.CreateConversationInput) (string, error) {
 	b.creates.Add(1)
 	return "unexpected-new-conversation", nil
 }

@@ -258,8 +258,15 @@ type Turn struct {
 	StandaloneMessages []*sdk.TurnMessageState
 }
 
+// CreateConversationInput carries metadata for a new backend conversation.
+// Adapters without a title API may ignore Title.
+type CreateConversationInput struct {
+	AgentID string
+	Title   string
+}
+
 type AgentlyClient interface {
-	CreateConversation(context.Context, string) (string, error)
+	CreateConversation(context.Context, CreateConversationInput) (string, error)
 	Query(context.Context, Query, func(Turn) error) (Turn, error)
 	ReadTurn(context.Context, string, string, func(Turn) error) (Turn, error)
 }

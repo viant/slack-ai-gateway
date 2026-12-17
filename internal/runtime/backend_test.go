@@ -151,7 +151,7 @@ type attachOnlyBackend struct {
 func (b *attachOnlyBackend) ForPrincipal(context.Context, string) (gateway.AgentlyClient, error) {
 	return b, nil
 }
-func (b *attachOnlyBackend) CreateConversation(context.Context, string) (string, error) {
+func (b *attachOnlyBackend) CreateConversation(context.Context, gateway.CreateConversationInput) (string, error) {
 	b.creates.Add(1)
 	return "unexpected", nil
 }
@@ -308,7 +308,7 @@ type lateCreateClient struct {
 func (b lateCreateClient) ForPrincipal(context.Context, string) (gateway.AgentlyClient, error) {
 	return b, nil
 }
-func (b lateCreateClient) CreateConversation(ctx context.Context, _ string) (string, error) {
+func (b lateCreateClient) CreateConversation(ctx context.Context, _ gateway.CreateConversationInput) (string, error) {
 	return b.create(ctx)
 }
 

@@ -50,7 +50,7 @@ func (b *status027Lifecycle) ForPrincipal(context.Context, string) (gateway.Agen
 	}
 	return b, nil
 }
-func (b *status027Lifecycle) CreateConversation(context.Context, string) (string, error) {
+func (b *status027Lifecycle) CreateConversation(context.Context, gateway.CreateConversationInput) (string, error) {
 	return "", gateway.ErrBackendProtocol
 }
 func (b *status027Lifecycle) Query(context.Context, gateway.Query, func(gateway.Turn) error) (gateway.Turn, error) {

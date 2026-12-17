@@ -67,7 +67,7 @@ type individualClient028 struct {
 	user    string
 }
 
-func (c individualClient028) CreateConversation(context.Context, string) (string, error) {
+func (c individualClient028) CreateConversation(context.Context, gateway.CreateConversationInput) (string, error) {
 	c.backend.mu.Lock()
 	c.backend.created[c.user]++
 	c.backend.mu.Unlock()

@@ -128,7 +128,7 @@ func TestNativeProtocolHistoryStateAndRootOutput(t *testing.T) {
 	}))
 	defer server.Close()
 	c := client(t, server)
-	thread, err := c.CreateConversation(context.Background(), "agent")
+	thread, err := c.CreateConversation(context.Background(), gateway.CreateConversationInput{AgentID: "agent", Title: "Ignored by standard AG-UI"})
 	if err != nil || thread == "" {
 		t.Fatalf("local conversation: %q %v", thread, err)
 	}

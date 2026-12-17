@@ -39,7 +39,7 @@ func (b *dmAccessBackend) ForPrincipal(_ context.Context, principal string) (gat
 	return b, nil
 }
 
-func (b *dmAccessBackend) CreateConversation(context.Context, string) (string, error) {
+func (b *dmAccessBackend) CreateConversation(context.Context, gateway.CreateConversationInput) (string, error) {
 	b.creates++
 	return "dm-access-conversation", nil
 }

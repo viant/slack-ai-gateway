@@ -594,7 +594,7 @@ func TestHTTPAccountLinkingTwoUsersAndNativeRestore(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				if _, err = client.CreateConversation(context.Background(), "steward"); err != nil {
+				if _, err = client.CreateConversation(context.Background(), gateway.CreateConversationInput{AgentID: "steward"}); err != nil {
 					t.Fatal(err)
 				}
 				store.mu.Lock()
@@ -975,7 +975,7 @@ func TestNativeIdentityFailureIsLocalToUser(t *testing.T) {
 	core.mu.Lock()
 	core.wrongSubject = true
 	core.mu.Unlock()
-	if _, err = alice.CreateConversation(context.Background(), "steward"); !errors.Is(err, gateway.ErrDenied) || errors.Is(err, gateway.ErrBackendAuth) {
+	if _, err = alice.CreateConversation(context.Background(), gateway.CreateConversationInput{AgentID: "steward"}); !errors.Is(err, gateway.ErrDenied) || errors.Is(err, gateway.ErrBackendAuth) {
 		t.Fatalf("identity failure escaped user scope: %v", err)
 	}
 	core.mu.Lock()
@@ -985,7 +985,7 @@ func TestNativeIdentityFailureIsLocalToUser(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err = bob.CreateConversation(context.Background(), "steward"); err != nil {
+	if _, err = bob.CreateConversation(context.Background(), gateway.CreateConversationInput{AgentID: "steward"}); err != nil {
 		t.Fatalf("other user affected: %v", err)
 	}
 }
@@ -1116,7 +1116,7 @@ func TestOldClientCannotSendAfterDifferentAccountLogin(t *testing.T) {
 	if second.callback(t, second.state, "code-"+second.state).Code != 200 {
 		t.Fatal("second login failed")
 	}
-	if _, err = old.CreateConversation(context.Background(), "steward"); !errors.Is(err, gateway.ErrUserAuthenticationUnavailable) {
+	if _, err = old.CreateConversation(context.Background(), gateway.CreateConversationInput{AgentID: "steward"}); !errors.Is(err, gateway.ErrUserAuthenticationUnavailable) {
 		t.Fatalf("stale client was not fenced: %v", err)
 	}
 	if core.creates != 0 {
@@ -1152,7 +1152,7 @@ func TestStaleCallbackDoesNotRetireSuccessfulLogin(t *testing.T) {
 	if principal, err := s.Resolve(context.Background(), "alice", "sid-2"); err != nil || principal != "sid-2" {
 		t.Fatalf("winner no longer ready: %q %v", principal, err)
 	}
-	if _, err := winner.CreateConversation(context.Background(), "steward"); err != nil {
+	if _, err := winner.CreateConversation(context.Background(), gateway.CreateConversationInput{AgentID: "steward"}); err != nil {
 		t.Fatalf("stale callback fenced winner: %v", err)
 	}
 	store.mu.Lock()
@@ -1263,7 +1263,7 @@ func TestBoundCancellationFailsAttemptWithoutChangingSignedOutSession(t *testing
 			if calls != 1 {
 				t.Fatal("cancellation reached native token exchange")
 			}
-			if _, err = client.CreateConversation(context.Background(), "steward"); !errors.Is(err, gateway.ErrUserAuthenticationRequired) && !errors.Is(err, gateway.ErrUserAuthenticationUnavailable) {
+			if _, err = client.CreateConversation(context.Background(), gateway.CreateConversationInput{AgentID: "steward"}); !errors.Is(err, gateway.ErrUserAuthenticationRequired) && !errors.Is(err, gateway.ErrUserAuthenticationUnavailable) {
 				t.Fatalf("logout left the old client usable: %v", err)
 			}
 			if w = flow.callback(t, flow.state, "code-"+flow.state); w.Code != http.StatusBadRequest {
@@ -1387,7 +1387,7 @@ func TestNativeClientRateLimitPreservesServerRetryFloor(t *testing.T) {
 	core.createStatus = http.StatusTooManyRequests
 	core.createRetryAfter = "120"
 	core.mu.Unlock()
-	if _, err = client.CreateConversation(context.Background(), "steward"); !errors.Is(err, gateway.ErrUserAuthenticationUnavailable) {
+	if _, err = client.CreateConversation(context.Background(), gateway.CreateConversationInput{AgentID: "steward"}); !errors.Is(err, gateway.ErrUserAuthenticationUnavailable) {
 		t.Fatalf("create=%v", err)
 	}
 	clock = clock.Add(119 * time.Second)

@@ -29,8 +29,8 @@ func (b *dmCleanupBackend) ForPrincipal(_ context.Context, principal string) (ga
 	return b, nil
 }
 
-func (b *dmCleanupBackend) CreateConversation(_ context.Context, agent string) (string, error) {
-	if agent != "steward" {
+func (b *dmCleanupBackend) CreateConversation(_ context.Context, agent gateway.CreateConversationInput) (string, error) {
+	if agent.AgentID != "steward" {
 		return "", fmt.Errorf("unexpected backend agent")
 	}
 	b.creates++

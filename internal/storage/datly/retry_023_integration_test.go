@@ -188,7 +188,7 @@ type retry023Backend struct{ creates, queries, reads atomic.Int32 }
 func (b *retry023Backend) ForPrincipal(context.Context, string) (gateway.AgentlyClient, error) {
 	return b, nil
 }
-func (b *retry023Backend) CreateConversation(context.Context, string) (string, error) {
+func (b *retry023Backend) CreateConversation(context.Context, gateway.CreateConversationInput) (string, error) {
 	b.creates.Add(1)
 	return "owned-fake-conversation", nil
 }

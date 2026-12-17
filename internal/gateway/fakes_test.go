@@ -17,6 +17,7 @@ type queryCall struct {
 type fakeAgently struct {
 	mu                                  sync.Mutex
 	created                             []string
+	creationInputs                      []gateway.CreateConversationInput
 	queries                             []queryCall
 	state                               string
 	credentialsErr, createErr, queryErr error
@@ -37,11 +38,12 @@ func (f *fakeAgently) ForPrincipal(_ context.Context, p string) (gateway.Agently
 	return &fakeClient{backend: f, principal: p}, nil
 }
 
-func (c *fakeClient) CreateConversation(_ context.Context, _ string) (string, error) {
+func (c *fakeClient) CreateConversation(_ context.Context, input gateway.CreateConversationInput) (string, error) {
 	f := c.backend
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.created = append(f.created, c.principal)
+	f.creationInputs = append(f.creationInputs, input)
 	if f.createErr != nil {
 		return "", f.createErr
 	}

@@ -43,6 +43,7 @@ type loginFixture struct {
 	challenge, requestID    string
 	discovery               oauthDiscovery
 	expectedScopes          string
+	expectedCreationTitle   string
 }
 
 func newLoginFixture(t *testing.T) *loginFixture {
@@ -270,7 +271,11 @@ func (f *loginFixture) handle(w http.ResponseWriter, r *http.Request) {
 			if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
 				f.t.Error(err)
 			}
-			if len(input) != 1 || input["agentId"] != "steward" {
+			wantFields := 1
+			if _, hasTitle := input["title"]; hasTitle {
+				wantFields++
+			}
+			if len(input) != wantFields || input["agentId"] != "steward" || (f.expectedCreationTitle != "" && input["title"] != f.expectedCreationTitle) {
 				f.t.Error("create impersonation")
 			}
 			fmt.Fprint(w, `{"id":"c"}`)
@@ -372,7 +377,7 @@ func TestOOBSessionPreflightAndServerCookieRenewal(t *testing.T) {
 	}
 	client, err := factory.ForPrincipal(context.Background(), "agently_scheduler")
 	storetest.Must(t, err)
-	id, err := client.CreateConversation(context.Background(), "steward")
+	id, err := client.CreateConversation(context.Background(), gateway.CreateConversationInput{AgentID: "steward"})
 	storetest.Must(t, err)
 	turn, err := client.Query(context.Background(), gateway.Query{ConversationID: id, MessageID: "request", AgentID: "steward", Text: "question"}, nil)
 	storetest.Must(t, err)
@@ -585,7 +590,7 @@ func TestSessionRejectionPoisonsAllClients(t *testing.T) {
 				t.Fatalf("not fatal: %v", err)
 			}
 			f.mode.Store("") // A server recovery cannot silently revive a poisoned factory.
-			_, err = client.CreateConversation(context.Background(), "steward")
+			_, err = client.CreateConversation(context.Background(), gateway.CreateConversationInput{AgentID: "steward"})
 			if !errors.Is(err, gateway.ErrBackendAuth) || f.count("/v1/conversations") != 0 || f.count("/v1/ag-ui/run") != 0 || f.count("/v1/conversations/c/transcript") != 0 {
 				t.Fatal("rejection did not stop further operations")
 			}
@@ -651,7 +656,7 @@ func TestAGUIForbiddenIsRequestLocal(t *testing.T) {
 			}
 			f.mode.Store("")
 			storetest.Must(t, factory.Verify(context.Background()))
-			_, err = client.CreateConversation(context.Background(), "steward")
+			_, err = client.CreateConversation(context.Background(), gateway.CreateConversationInput{AgentID: "steward"})
 			storetest.Must(t, err)
 		})
 	}

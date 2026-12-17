@@ -492,11 +492,11 @@ type userClient struct {
 	inner   gateway.AgentlyClient
 }
 
-func (c *userClient) CreateConversation(ctx context.Context, agent string) (string, error) {
+func (c *userClient) CreateConversation(ctx context.Context, input gateway.CreateConversationInput) (string, error) {
 	if err := c.current(); err != nil {
 		return "", errors.Join(gateway.ErrConversationNotSent, err)
 	}
-	id, err := c.inner.CreateConversation(ctx, agent)
+	id, err := c.inner.CreateConversation(ctx, input)
 	result := c.service.clientFailure(ctx, c.user, c.entry, err)
 	if errors.Is(err, gateway.ErrConversationNotSent) && !errors.Is(result, gateway.ErrConversationNotSent) {
 		result = errors.Join(gateway.ErrConversationNotSent, result)

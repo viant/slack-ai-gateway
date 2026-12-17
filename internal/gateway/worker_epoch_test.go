@@ -150,7 +150,7 @@ type epochWorkerClient struct {
 	queries int
 }
 
-func (c *epochWorkerClient) CreateConversation(ctx context.Context, _ string) (string, error) {
+func (c *epochWorkerClient) CreateConversation(ctx context.Context, _ CreateConversationInput) (string, error) {
 	return c.create(ctx)
 }
 func (c *epochWorkerClient) Query(_ context.Context, q Query, _ func(Turn) error) (Turn, error) {

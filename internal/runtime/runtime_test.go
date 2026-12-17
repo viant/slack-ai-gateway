@@ -52,7 +52,7 @@ type backend struct {
 }
 
 func (b *backend) ForPrincipal(context.Context, string) (gateway.AgentlyClient, error) { return b, nil }
-func (b *backend) CreateConversation(context.Context, string) (string, error) {
+func (b *backend) CreateConversation(context.Context, gateway.CreateConversationInput) (string, error) {
 	return "test-conversation", nil
 }
 func (b *backend) ReadTurn(context.Context, string, string, func(gateway.Turn) error) (gateway.Turn, error) {

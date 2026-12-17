@@ -131,6 +131,10 @@ func TestIndividualLoginThroughNativeCoreAndDurableGatewayRestart(t *testing.T) 
 		case "/v1/workspace/metadata":
 			_ = json.NewEncoder(w).Encode(map[string]any{"agentInfos": []any{map[string]string{"id": "steward"}}})
 		case "/v1/conversations":
+			var input map[string]string
+			if err := json.NewDecoder(r.Body).Decode(&input); err != nil || input["title"] != "Question for "+subject || input["agentId"] != "steward" {
+				t.Errorf("native creation metadata: %+v, err=%v", input, err)
+			}
 			createCalls.Add(1)
 			_ = json.NewEncoder(w).Encode(map[string]any{"id": "conversation-" + subject, "createdByUserId": subject, "agentId": "steward"})
 		default:
@@ -226,7 +230,7 @@ func TestIndividualLoginThroughNativeCoreAndDurableGatewayRestart(t *testing.T) 
 		}
 		client, err := service.ForIdentity(ctx, gateway.ExecutionIdentity{PrincipalID: subject, SlackUserID: "U_" + subject})
 		storetest.Must(t, err)
-		id, err := client.CreateConversation(ctx, "steward")
+		id, err := client.CreateConversation(ctx, gateway.CreateConversationInput{AgentID: "steward", Title: "Question for " + subject})
 		storetest.Must(t, err)
 		if id != "conversation-"+subject {
 			t.Fatal("protected native request used another identity")
@@ -296,7 +300,7 @@ func TestIndividualLoginThroughNativeCoreAndDurableGatewayRestart(t *testing.T) 
 	if row.State != "signed_out" || row.SessionValue != "" || row.Revision <= oldRow.Revision {
 		t.Fatal("native logout did not clear and advance the durable account link")
 	}
-	if _, err := oldClient.CreateConversation(ctx, "steward"); !errors.Is(err, gateway.ErrUserAuthenticationRequired) && !errors.Is(err, gateway.ErrUserAuthenticationUnavailable) {
+	if _, err := oldClient.CreateConversation(ctx, gateway.CreateConversationInput{AgentID: "steward"}); !errors.Is(err, gateway.ErrUserAuthenticationRequired) && !errors.Is(err, gateway.ErrUserAuthenticationUnavailable) {
 		t.Fatalf("old native execution client remained usable: %v", err)
 	}
 	// No native logout endpoint was invoked: the backend session remains

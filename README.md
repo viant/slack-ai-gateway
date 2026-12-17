@@ -6,6 +6,11 @@ Each Slack thread maps to a conversation under its saved backend execution ident
 Questions in a channel require a bot mention, including thread follow-ups. Direct
 messages use a separate access policy and do not require mentions.
 
+New Agently conversations receive a title from the first question, with whitespace
+collapsed and a limit of 200 Unicode characters including a trailing ellipsis when
+shortened. The full question is unchanged. Follow-ups and restarts do not rename
+conversations; existing conversations are not backfilled.
+
 DM reply broadcasts (`thread_broadcast`, shown as "Also sent as direct message")
 are intentionally ignored. Send an ordinary threaded reply to continue; see
 [broadcast replies](docs/direct-messages.md#broadcast-replies).

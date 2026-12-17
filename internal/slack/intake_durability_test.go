@@ -259,7 +259,7 @@ type durabilityBackend struct {
 func (b *durabilityBackend) ForPrincipal(context.Context, string) (gateway.AgentlyClient, error) {
 	return b, nil
 }
-func (b *durabilityBackend) CreateConversation(context.Context, string) (string, error) {
+func (b *durabilityBackend) CreateConversation(context.Context, gateway.CreateConversationInput) (string, error) {
 	return fmt.Sprintf("durability-conversation-%d", b.conversations.Add(1)), nil
 }
 func (b *durabilityBackend) Query(_ context.Context, q gateway.Query, _ func(gateway.Turn) error) (gateway.Turn, error) {

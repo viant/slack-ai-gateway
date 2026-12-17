@@ -107,7 +107,7 @@ type integrationBackend struct{ agent, conversationURL string }
 func (b integrationBackend) ForPrincipal(context.Context, string) (gateway.AgentlyClient, error) {
 	return b, nil
 }
-func (b integrationBackend) CreateConversation(context.Context, string) (string, error) {
+func (b integrationBackend) CreateConversation(context.Context, gateway.CreateConversationInput) (string, error) {
 	return "same-native-id-in-different-integrations", nil
 }
 func (b integrationBackend) Query(_ context.Context, query gateway.Query, _ func(gateway.Turn) error) (gateway.Turn, error) {

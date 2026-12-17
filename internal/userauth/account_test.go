@@ -199,7 +199,7 @@ func TestLogoutPreemptsLateRestoreWithoutResurrectingItsCredential(t *testing.T)
 	if err := s.Account(context.Background(), accountJob(store, 2, "alice", gateway.JobAccountLogout)); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := old.CreateConversation(context.Background(), "steward"); !errors.Is(err, gateway.ErrUserAuthenticationUnavailable) && !errors.Is(err, gateway.ErrUserAuthenticationRequired) {
+	if _, err := old.CreateConversation(context.Background(), gateway.CreateConversationInput{AgentID: "steward"}); !errors.Is(err, gateway.ErrUserAuthenticationUnavailable) && !errors.Is(err, gateway.ErrUserAuthenticationRequired) {
 		t.Fatalf("logged-out client dispatched work: %v", err)
 	}
 	// Restore a durable ready row to model a service restart with no jar.
@@ -314,7 +314,7 @@ func TestAccountLogoutDatabaseFailureDoesNotReuseCapturedClient(t *testing.T) {
 	if err := s.Account(context.Background(), accountJob(store, 2, "alice", gateway.JobAccountLogout)); err == nil {
 		t.Fatal("failed durable logout was reported as success")
 	}
-	if _, err := old.CreateConversation(context.Background(), "steward"); !errors.Is(err, gateway.ErrUserAuthenticationUnavailable) {
+	if _, err := old.CreateConversation(context.Background(), gateway.CreateConversationInput{AgentID: "steward"}); !errors.Is(err, gateway.ErrUserAuthenticationUnavailable) {
 		t.Fatalf("failed logout republished its captured execution client: %v", err)
 	}
 	store.signOutErr = nil

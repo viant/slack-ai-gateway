@@ -279,12 +279,12 @@ func (c *Client) do(ctx context.Context, method, path string, input, output any)
 	return nil
 }
 
-func (c *Client) CreateConversation(ctx context.Context, agent string) (string, error) {
-	if agent == "" {
+func (c *Client) CreateConversation(ctx context.Context, input gateway.CreateConversationInput) (string, error) {
+	if input.AgentID == "" {
 		return "", gateway.ErrBackendProtocol
 	}
 	if c.factory.session != nil {
-		if agent != c.factory.session.agent {
+		if input.AgentID != c.factory.session.agent {
 			return "", c.factory.rejectIdentity("conversation_identity")
 		}
 		if err := c.verifyIdentity(ctx); err != nil {
@@ -300,7 +300,8 @@ func (c *Client) CreateConversation(ctx context.Context, agent string) (string, 
 	}
 	err := c.do(ctx, http.MethodPost, "/v1/conversations", struct {
 		AgentID string `json:"agentId"`
-	}{agent}, &out)
+		Title   string `json:"title,omitempty"`
+	}{input.AgentID, input.Title}, &out)
 	if err != nil {
 		return "", err
 	}

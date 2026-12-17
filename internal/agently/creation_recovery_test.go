@@ -22,6 +22,7 @@ func TestUnsentCreationRecoversSameThreadAcrossRestart(t *testing.T) {
 		t.Run(failure, func(t *testing.T) {
 			ctx := context.Background()
 			fixture := newLoginFixture(t)
+			fixture.expectedCreationTitle = "new question"
 			var preflightTimeout, preflightReached atomic.Bool
 			if failure == "preflight_timeout" {
 				base := fixture.server.Config.Handler
@@ -160,7 +161,7 @@ func TestDispatchedCreationFailureRemainsUnknown(t *testing.T) {
 			client, err := factory.ForPrincipal(ctx, "agently_scheduler")
 			storetest.Must(t, err)
 			create, cancel := context.WithTimeout(ctx, time.Second)
-			_, err = client.CreateConversation(create, "steward")
+			_, err = client.CreateConversation(create, gateway.CreateConversationInput{AgentID: "steward"})
 			cancel()
 			if creates.Load() != 1 || err == nil || errors.Is(err, gateway.ErrConversationNotSent) {
 				t.Fatalf("dispatched POST acquired unsent proof: creates=%d err=%v", creates.Load(), err)
@@ -195,7 +196,7 @@ func TestCreationIdentityMismatchRetainsFatalDisposition(t *testing.T) {
 	fixture.mode.Store("wrong_subject")
 	client, err := manager.ForPrincipal(t.Context(), "agently_scheduler")
 	storetest.Must(t, err)
-	_, err = client.CreateConversation(t.Context(), "steward")
+	_, err = client.CreateConversation(t.Context(), gateway.CreateConversationInput{AgentID: "steward"})
 	if !errors.Is(err, gateway.ErrBackendAuth) || errors.Is(err, gateway.ErrConversationNotSent) || manager.State() != gateway.BackendBlocked || fixture.count("/v1/conversations") != 0 {
 		t.Fatalf("identity mismatch became recoverable unsent creation: %v state=%s", err, manager.State())
 	}

@@ -244,7 +244,7 @@ func TestForegroundQuestionInvalidatesOldExchangeAndPublication(t *testing.T) {
 				close(release)
 				awaitOld()
 			}
-			if _, err := client.CreateConversation(context.Background(), "steward"); err != nil {
+			if _, err := client.CreateConversation(context.Background(), gateway.CreateConversationInput{AgentID: "steward"}); err != nil {
 				t.Fatalf("old result retired the newest execution client: %v", err)
 			}
 			s.mu.Lock()

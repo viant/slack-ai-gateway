@@ -240,7 +240,7 @@ func (w Worker) step(ctx context.Context, j *GatewayJob) (result error) {
 			return err
 		}
 		createCtx, cancel := context.WithTimeout(ctx, timing.Timeout)
-		id, createErr := client.CreateConversation(createCtx, w.AgentID)
+		id, createErr := client.CreateConversation(createCtx, CreateConversationInput{AgentID: w.AgentID, Title: conversationTitle(j.Text)})
 		cancel()
 		persistCtx, persistCancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
 		defer persistCancel()

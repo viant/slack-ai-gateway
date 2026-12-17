@@ -42,7 +42,7 @@ func TestAGUIBackendLive(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	id, err := client.CreateConversation(ctx, cfg.Agently.AgentID)
+	id, err := client.CreateConversation(ctx, gateway.CreateConversationInput{AgentID: cfg.Agently.AgentID})
 	if err != nil {
 		t.Fatal(err)
 	}

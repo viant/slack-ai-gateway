@@ -25,7 +25,7 @@ type closingCreateClient struct {
 	backend *closingCreateBackend
 }
 
-func (c *closingCreateClient) CreateConversation(ctx context.Context, agent string) (string, error) {
+func (c *closingCreateClient) CreateConversation(ctx context.Context, agent gateway.CreateConversationInput) (string, error) {
 	id, err := c.fakeClient.CreateConversation(ctx, agent)
 	if err != nil {
 		return "", err

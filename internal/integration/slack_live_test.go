@@ -100,7 +100,7 @@ func (b *smokeBackend) ForPrincipal(_ context.Context, principal string) (gatewa
 	}
 	return b, nil
 }
-func (b *smokeBackend) CreateConversation(context.Context, string) (string, error) {
+func (b *smokeBackend) CreateConversation(context.Context, gateway.CreateConversationInput) (string, error) {
 	var id [16]byte
 	if _, err := rand.Read(id[:]); err != nil {
 		return "", err
