@@ -257,7 +257,8 @@ whole seconds, default 30. Existing questions keep their saved status mode.
 `slack.response.mode` selects `raw` (default), `cli_compatible`, `summary`,
 `normalized_summary`, or `report_text`. A separate link to the full response
 precedes the answer when the backend supplies a browser URL. Start with `summary`
-for readable rich-report summaries; `report_text` includes authored report prose.
+for readable rich-report summaries; `report_text` includes authored report prose,
+static inline JSON tables and single-record KPIs.
 `slack.response.markdown_max_split_depth` limits successive emergency Markdown
 splits per branch (default `3`; `0` goes directly to the existing text fallback).
 Ordinary retries retain their persisted content; confirmed format rejections can

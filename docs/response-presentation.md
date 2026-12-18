@@ -28,7 +28,7 @@ configuration before startup/network calls.
 | `cli_compatible` | Prose and frozen CLI summary rules, including `[Interactive content]` and `[report]` |
 | `summary` | Same extraction with readable report headings, no technical markers |
 | `normalized_summary` | Prose and summary of the final native assembled report after accepted changes |
-| `report_text` | Prose and authored textual parts of final `report-document-v1` reports |
+| `report_text` | Prose, authored report text, static JSON tables and single-record KPIs from final `report-document-v1` reports |
 
 All modes put the conversation link in a separate first message when the adapter
 supplies one. It uses the same durable queue and ordering as the answer parts.
@@ -57,9 +57,48 @@ The three summary modes cap each summary at 8192 Unicode characters with an
 explicit notice. `report_text` reads document title, subtitle and description,
 and authored text/labels from Markdown, info panels, callouts, sections and
 groups. It includes all sections once, without following references again.
-It does not evaluate expressions or convert KPI, tables, chart configuration or
-datasets. Other grammars produce prose and a notice, with a link when available.
-Existing native report bounds and the gateway's Markdown chunker still apply.
+
+In `report_text`, a `tableBlock` can read its referenced inline JSON records and
+produce a Markdown table. Declared column labels and order, followed by the
+original row order, are retained. A `kpiBlock` with exactly one inline JSON
+record produces `**label:** value`, using `valueLabel` or its title and Forge's
+opt-in text value formatting when declared. Declared table-column formats use that
+same formatter; unformatted scalar values retain their literal text, including
+large integer identifiers. Scalar strings, numbers and booleans are supported;
+null or missing values use `—`. Data is escaped as literal text, table pipes
+are protected, and cell line breaks become spaces. An empty supported table
+shows `No data`.
+
+Supported numeric formats are `currency`, `currency2`, `percent`,
+`percentFraction`, `percentFraction2`, `integer`, `compact`, `compactNumber`,
+`number`, `number0`, `number1`, `number2` and `number5`. `number` and `number5`
+group thousands and retain their existing maximum of three and five fractional
+digits. Literal formats are empty, `text`, `id`, `raw` and `plain`; they retain
+their spelling without grouping. Other formats omit the whole element.
+
+| Format | Example |
+| --- | --- |
+| `percentFraction2` | `0.125` → `12.50%` |
+| `currency2` | `1234.5` → `$1,234.50` |
+| `number0` | `1234.5` → `1,235` |
+| `number1` | `1234` → `1,234.0` |
+| `number2` | `1234.5` → `1,234.5` |
+| `number` | `901214` → `901,214` |
+
+The text formatter is explicitly selected by the Slack presenter; existing
+Forge formatting and other Agently Core consumers keep their current behavior.
+
+Each table or KPI is converted as a whole. If one cell, field or dataset cannot
+be converted, that entire element is omitted, including its heading and any
+earlier rows. Other elements and public prose remain in order. The existing
+limitation notice appears once across the answer, and the separate browser link
+still provides the complete report. Dynamic expressions, charts and CSV datasets
+remain unsupported; no browser calculations or data requests are performed.
+KPI body templates and body/both presentation modes, and tables declaring pivot,
+hierarchy or summary rows, are also omitted as whole elements.
+Other grammars produce prose and a notice, with a link when available. Existing
+native report bounds and the gateway's Markdown chunker still apply, including
+repeated table headers when a large converted table needs several messages.
 
 When the adapter supplies a conversation URL, all five modes publish
 `[View full response](URL)`, or `[View full response in Viant Steward](URL)`
@@ -151,12 +190,14 @@ which distinguishes a successful Markdown recovery from a switch to text.
 
 No credentials or live Slack/Agently instance are needed:
 
-The pinned SDK supplies the native response presentation used by these checks;
-no local module replacements are needed.
+These checks use the native Core SDK and Forge modules selected by the gateway's
+`go.mod`.
 
 ```sh
 go test ./...
 go test -mod=readonly ./internal/slack -run '^TestResponsePresentationThroughHTTPAndDurableOutbox$' -v
+go test -mod=readonly ./internal/slack -run '^TestReportText.*047$' -v
+go test -mod=readonly ./internal/slack -run '^(TestTextFormatsThroughHTTPAndDurableSlack048|TestUnsupportedDateRemainsAtomicThroughDurableSlack048)$' -v
 go test github.com/viant/agently-core/sdk/slack
 go run ./cmd/slack-ai-gateway validate-config --config examples/gateway.example.yaml
 ```
@@ -170,3 +211,36 @@ unchanged code and unrelated destinations, and unchanged outbox retries after a
 mode change. Existing tests cover progress,
 authorization and Slack delivery failures. Check configuration locally, then use
 your usual `run --config ...` command for manual acceptance.
+
+The additional synthetic report regressions exercise inline JSON tables and KPI
+formatting through local HTTP, the native presenter, SQLite restart and the Slack
+SDK. They check scalar/null values, cell escaping, column and row order, atomic
+omission of a broken element, one aggregate notice, and every cell of a large
+table after durable splitting. They do not require credentials or a live service.
+
+An additional live check is disabled by default. With authorization to publish
+synthetic content in the fixed development DM, run:
+
+```sh
+SLACK_AI_GATEWAY_LIVE_047=1 go test -mod=readonly ./internal/slack -run '^TestLiveReportText047$' -count=1 -v
+```
+
+It verifies the authenticated development bot and destination, uses an isolated
+SQLite database, and stops at the first uncertain response or Slack warning.
+At most 32 messages can be published. Returned Slack blocks, selected request
+fields and the local database are saved under
+`_LOCAL/verification/plan_047/live-*`; credentials are excluded. The fixture
+contains a KPI, cell escaping/null cases, an omitted broken table and 121 rows
+split into native tables. It makes no Agently or LLM request.
+
+The numeric-formatting live check uses the same fixed development DM and
+isolated delivery path, with a limit of 12 publications. It verifies actual
+returned table cells and KPI values for the additional numeric formats,
+thousands grouping and an unchanged literal identifier:
+
+```sh
+SLACK_AI_GATEWAY_LIVE_048=1 go test -mod=readonly ./internal/slack -run '^TestLiveTextFormats048$' -count=1 -v
+```
+
+Selected requests, credential-free replies and local receipts are saved under
+`_LOCAL/verification/plan_048/live-*`. No Agently or LLM request is made.

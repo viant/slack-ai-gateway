@@ -7,10 +7,10 @@ require (
 	github.com/google/uuid v1.6.0
 	github.com/gorilla/websocket v1.5.4-0.20240701034025-d67f41855da4
 	github.com/slack-go/slack v0.36.1-0.20261208221245-a62293e7019b
-	github.com/yuin/goldmark v1.4.13
 	github.com/viant/afs v1.30.1
-	github.com/viant/agently-core v0.1.60-0.20261130155241-dfb7077e2f9e
+	github.com/viant/agently-core v0.1.60-0.20261218132027-05b43edde980
 	github.com/viant/scy v0.35.1
+	github.com/yuin/goldmark v1.4.13
 	golang.org/x/oauth2 v0.36.0
 	gopkg.in/yaml.v3 v3.0.1
 	modernc.org/sqlite v1.59.0
@@ -115,7 +115,7 @@ require (
 	github.com/viant/bintly v0.2.0 // indirect
 	github.com/viant/datly v1.1.1-0.20261116204501-da0af64319ec
 	github.com/viant/embedius v0.5.8-0.20261108015858-2dbb2e0a515a // indirect
-	github.com/viant/forge v0.3.47-0.20261124183246-1ebb62c72815
+	github.com/viant/forge v0.3.47-0.20261218131448-fb521e4cfc64
 	github.com/viant/gmetric v0.3.2 // indirect
 	github.com/viant/gosh v0.3.1 // indirect
 	github.com/viant/govalidator v0.3.4 // indirect
