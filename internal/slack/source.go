@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"sync"
 	"time"
 
 	sdk "github.com/slack-go/slack"
@@ -23,11 +24,14 @@ type sdkSession struct{ *socketmode.Client }
 func (s sdkSession) events() <-chan socketmode.Event { return s.Events }
 
 type Source struct {
-	session   session
-	route     gateway.Route
-	botUserID string
-	log       *slog.Logger
-	files     *sdk.Client
+	session            session
+	route              gateway.Route
+	botUserID          string
+	log                *slog.Logger
+	files              *sdk.Client
+	views              elicitationViewAPI
+	interactions       gateway.ElicitationInteractionHandler
+	interactionWorkers sync.WaitGroup
 }
 
 func (s *Source) Run(ctx context.Context, sink gateway.EventSink, ready func()) (runErr error) {
@@ -36,6 +40,7 @@ func (s *Source) Run(ctx context.Context, sink gateway.EventSink, ready func()) 
 	go func() { done <- s.session.RunContext(ctx) }()
 	defer func() {
 		cancel()
+		s.interactionWorkers.Wait()
 		joined := <-done
 		var diagnostic *gateway.SlackFailure
 		if errors.As(runErr, &diagnostic) && diagnostic.Phase == "socket_connect" && diagnostic.Category == "" {
@@ -116,6 +121,9 @@ func (s *Source) handle(ctx context.Context, req socketmode.Request, sink gatewa
 		return nil
 	}
 	start := time.Now()
+	if s.handleElicitationInteraction(ctx, req) {
+		return nil
+	}
 	if req.Type == socketmode.RequestTypeEventsAPI {
 		m, reason := normalize(req.Payload, s.route, s.botUserID)
 		if reason != "" {

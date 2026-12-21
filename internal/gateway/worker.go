@@ -20,6 +20,7 @@ type Worker struct {
 	Backend            BackendLifecycle
 	UserAuthentication UserAuthentication
 	Files              FileDownloader
+	ElicitationUI      ElicitationUI
 	AgentID            string
 	Timing             QueryTiming
 	ResponseMode       slackpresentation.ResponseMode
@@ -44,10 +45,11 @@ type queryContextLease struct {
 
 // Zero values select the stage C defaults. Shorter values are useful in tests.
 type QueryTiming struct {
-	Timeout     time.Duration
-	PollInitial time.Duration
-	PollMax     time.Duration
-	MaxWait     time.Duration
+	Timeout       time.Duration
+	PollInitial   time.Duration
+	PollMax       time.Duration
+	UserInputPoll time.Duration
+	MaxWait       time.Duration
 }
 
 // ReconciliationMaxWait bounds one continuous loss of observation, not the
@@ -63,6 +65,9 @@ func (t QueryTiming) defaults() QueryTiming {
 	}
 	if t.PollMax <= 0 {
 		t.PollMax = 15 * time.Second
+	}
+	if t.UserInputPoll <= 0 {
+		t.UserInputPoll = 30 * time.Second
 	}
 	if t.MaxWait <= 0 {
 		t.MaxWait = ReconciliationMaxWait
@@ -475,7 +480,7 @@ func (w Worker) settle(ctx context.Context, j *GatewayJob, turn Turn, err error)
 	case "queued", "running", "unknown":
 		return w.poll(ctx, j)
 	case "waiting_for_user":
-		return w.closeThread(ctx, j, "interaction_requires_review")
+		return w.waitForElicitation(ctx, j, turn)
 	default:
 		return w.closeThread(ctx, j, "unsupported_turn_state")
 	}

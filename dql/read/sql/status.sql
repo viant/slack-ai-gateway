@@ -19,15 +19,15 @@ AND (j.integration_id=$IntegrationID OR (
  #end
  )
  AND (j.slack_progress_state='ready' OR (j.slack_progress_state='settled' AND j.slack_progress_phase='delivery_uncertain'
- AND NOT EXISTS (SELECT 1 FROM slack_outgoing_message o WHERE o.job_id=j.id AND o.slack_message_kind<>'delivery_failure_notice' AND o.slack_delivery_state IN ('failed','delivery_unknown','abandoned'))
+ AND NOT EXISTS (SELECT 1 FROM slack_outgoing_message o WHERE o.job_id=j.id AND o.slack_message_kind NOT IN ('delivery_failure_notice','elicitation_notice') AND o.slack_delivery_state IN ('failed','delivery_unknown','abandoned'))
  AND NOT (${embed:delivery_blocked.sql})))
  AND (j.slack_progress_next_attempt_at IS NULL OR j.slack_progress_next_attempt_at <= $Now)
  #if($Mode != "backend_status")
  AND (j.slack_progress_message_id='' OR j.slack_progress_revision>j.slack_progress_sent_revision
   OR j.slack_progress_phase IN ('backend_recovering','backend_blocked')
-  OR j.slack_progress_refresh_at IS NULL OR j.slack_progress_refresh_at <= $Now
+  OR (j.slack_progress_phase<>'waiting_for_user' AND (j.slack_progress_refresh_at IS NULL OR j.slack_progress_refresh_at <= $Now))
   OR (j.slack_progress_phase='delivery_uncertain' AND NOT EXISTS (SELECT 1 FROM slack_outgoing_message settled_part
-   WHERE settled_part.job_id=j.id AND settled_part.slack_message_kind<>'delivery_failure_notice' AND settled_part.slack_delivery_state IN ('failed','delivery_unknown','abandoned'))))
+   WHERE settled_part.job_id=j.id AND settled_part.slack_message_kind NOT IN ('delivery_failure_notice','elicitation_notice') AND settled_part.slack_delivery_state IN ('failed','delivery_unknown','abandoned'))))
  #end
 AND NOT EXISTS (SELECT 1 FROM gateway_job sj
  JOIN integration si ON si.id=sj.integration_id JOIN integration oi ON oi.id=j.integration_id

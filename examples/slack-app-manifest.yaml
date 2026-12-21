@@ -30,6 +30,7 @@ settings:
       - message.im
       - app_home_opened
   interactivity:
+    # Elicitation buttons and modal submissions use the existing Socket Mode connection.
     is_enabled: true
   socket_mode_enabled: true
   org_deploy_enabled: false

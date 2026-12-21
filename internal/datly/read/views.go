@@ -64,6 +64,7 @@ type GatewayJob struct {
 	ConversationBinding              *ConversationBinding    `json:"conversationBinding" on:"IntegrationId:gateway_jobs.integration_id=IntegrationId:conversation_binding.integration_id,ConversationBindingId:gateway_jobs.conversation_binding_id=Id:conversation_binding.id" sql:"uri=internal_datly_read_reader:sql/conversation_binding.sql" view:"conversation_binding,type=ConversationBinding,table=conversation_binding"`
 	SlackOutgoingMessages            []*SlackOutgoingMessage `json:"slackOutgoingMessages" on:"Id:gateway_jobs.id=JobId:slack_outgoing_messages.job_id" view:"slack_outgoing_messages,type=SlackOutgoingMessage,table=slack_outgoing_message,selectorNoLimit=true"`
 	GatewayJobAttachments            []*GatewayJobAttachment `json:"gatewayJobAttachments" on:"Id:gateway_jobs.id=JobId:gateway_job_attachments.job_id" sql:"uri=internal_datly_read_reader:sql/gateway_job_attachments.sql" view:"gateway_job_attachments,type=GatewayJobAttachment,selectorNoLimit=true"`
+	GatewayElicitations              []*GatewayElicitation   `json:"gatewayElicitations" on:"Id:gateway_jobs.id=JobId:gateway_elicitations.job_id" sql:"uri=internal_datly_read_reader:sql/gateway_elicitations.sql" view:"gateway_elicitations,type=GatewayElicitation,table=gateway_elicitation,selectorNoLimit=true"`
 }
 
 // ConversationBinding is generated canonical view metadata for reader.
@@ -104,6 +105,7 @@ type SlackOutgoingMessage struct {
 	SlackMessageFormat         string                     `json:"slackMessageFormat" sqlx:"slack_message_format,required=true"`
 	ParentOutgoingMessageId    *int                       `json:"parentOutgoingMessageId" sqlx:"parent_outgoing_message_id"`
 	MarkdownSplitDepth         int                        `json:"markdownSplitDepth" sqlx:"markdown_split_depth,required=true"`
+	SlackMessageBlocks         *string                    `json:"slackMessageBlocks" sqlx:"slack_message_blocks"`
 	SlackDeliveryResolutions   []*SlackDeliveryResolution `json:"slackDeliveryResolutions" on:"Id:slack_outgoing_messages.id=OutgoingMessageId:slack_delivery_resolutions.outgoing_message_id" view:"slack_delivery_resolutions,type=SlackDeliveryResolution,table=slack_delivery_resolution,selectorNoLimit=true"`
 }
 
@@ -132,4 +134,24 @@ type GatewayJobAttachment struct {
 	BackendFileUri  *string   `json:"backendFileUri" sqlx:"backend_file_uri"`
 	CreatedAt       time.Time `json:"createdAt" sqlx:"created_at,required=true"`
 	UpdatedAt       time.Time `json:"updatedAt" sqlx:"updated_at,required=true"`
+}
+
+// GatewayElicitation is generated canonical view metadata for reader.
+type GatewayElicitation struct {
+	Id                   int        `json:"id" sqlx:"id,required=true,primaryKey=true,autoincrement=true"`
+	JobId                int        `json:"jobId" sqlx:"job_id,refTable=gateway_job,refColumn=id,required=true"`
+	BackendElicitationId string     `json:"backendElicitationId" sqlx:"backend_elicitation_id,required=true"`
+	RequestJson          string     `json:"requestJson" sqlx:"request_json,required=true"`
+	SchemaHash           string     `json:"schemaHash" sqlx:"schema_hash,required=true"`
+	ElicitationState     string     `json:"elicitationState" sqlx:"elicitation_state,required=true"`
+	ResponseJson         *string    `json:"responseJson" sqlx:"response_json"`
+	SlackViewId          string     `json:"slackViewId" sqlx:"slack_view_id,required=true"`
+	SlackViewHash        string     `json:"slackViewHash" sqlx:"slack_view_hash,required=true"`
+	ClaimCount           int        `json:"claimCount" sqlx:"claim_count,required=true"`
+	Attempts             int        `json:"attempts" sqlx:"attempts,required=true"`
+	NextAttemptAt        *time.Time `json:"nextAttemptAt" sqlx:"next_attempt_at"`
+	LastError            string     `json:"lastError" sqlx:"last_error,required=true"`
+	InvitationIndex      int        `json:"invitationIndex" sqlx:"invitation_index,required=true"`
+	CreatedAt            time.Time  `json:"createdAt" sqlx:"created_at,required=true"`
+	UpdatedAt            time.Time  `json:"updatedAt" sqlx:"updated_at,required=true"`
 }

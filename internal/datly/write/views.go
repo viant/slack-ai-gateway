@@ -53,6 +53,7 @@ type GatewayJob struct {
 	BackendObservationUncertainSince *time.Time              `json:",omitempty" sqlx:"backend_observation_uncertain_since"`
 	SlackOutgoingMessages            []*SlackOutgoingMessage `on:"Id:gateway_jobs.id=JobId:slack_outgoing_messages.job_id" view:"slack_outgoing_messages,type=SlackOutgoingMessage,table=slack_outgoing_message"`
 	GatewayJobAttachments            []*GatewayJobAttachment `on:"Id:gateway_jobs.id=JobId:gateway_job_attachments.job_id" view:"gateway_job_attachments,type=GatewayJobAttachment,table=gateway_job_attachment"`
+	GatewayElicitations              []*GatewayElicitation   `on:"Id:gateway_jobs.id=JobId:gateway_elicitations.job_id" view:"gateway_elicitations,type=GatewayElicitation,table=gateway_elicitation"`
 	Has                              *GatewayJobHas          `diff:"-" format:"-" json:"-" setMarker:"true" sqlx:"-" typeName:"GatewayJobHas"`
 }
 
@@ -102,6 +103,7 @@ type GatewayJobHas struct {
 	BackendObservationUncertainSince bool
 	SlackOutgoingMessages            bool
 	GatewayJobAttachments            bool
+	GatewayElicitations              bool
 }
 
 // SlackOutgoingMessage is generated canonical view metadata for writer.
@@ -120,6 +122,7 @@ type SlackOutgoingMessage struct {
 	SlackMessageFormat         string                   `sqlx:"slack_message_format,required=true"`
 	ParentOutgoingMessageId    *int                     `json:",omitempty" sqlx:"parent_outgoing_message_id"`
 	MarkdownSplitDepth         int                      `sqlx:"markdown_split_depth,required=true"`
+	SlackMessageBlocks         *string                  `json:",omitempty" sqlx:"slack_message_blocks"`
 	Has                        *SlackOutgoingMessageHas `diff:"-" format:"-" json:"-" setMarker:"true" sqlx:"-" typeName:"SlackOutgoingMessageHas"`
 }
 
@@ -138,6 +141,7 @@ type SlackOutgoingMessageHas struct {
 	SlackMessageFormat         bool
 	ParentOutgoingMessageId    bool
 	MarkdownSplitDepth         bool
+	SlackMessageBlocks         bool
 }
 
 // GatewayJobAttachment is generated canonical view metadata for writer.
@@ -172,6 +176,46 @@ type GatewayJobAttachmentHas struct {
 	BackendFileUri  bool
 	CreatedAt       bool
 	UpdatedAt       bool
+}
+
+// GatewayElicitation is generated canonical view metadata for writer.
+type GatewayElicitation struct {
+	Id                   int                    `sqlx:"id,required=true,primaryKey=true,autoincrement=true"`
+	JobId                int                    `sqlx:"job_id,refTable=gateway_job,refColumn=id,required=true"`
+	BackendElicitationId string                 `sqlx:"backend_elicitation_id,required=true"`
+	RequestJson          string                 `sqlx:"request_json,required=true"`
+	SchemaHash           string                 `sqlx:"schema_hash,required=true"`
+	ElicitationState     string                 `sqlx:"elicitation_state,required=true"`
+	ResponseJson         *string                `json:",omitempty" sqlx:"response_json"`
+	SlackViewId          string                 `sqlx:"slack_view_id,required=true"`
+	SlackViewHash        string                 `sqlx:"slack_view_hash,required=true"`
+	ClaimCount           int                    `sqlx:"claim_count,required=true"`
+	Attempts             int                    `sqlx:"attempts,required=true"`
+	NextAttemptAt        *time.Time             `json:",omitempty" sqlx:"next_attempt_at"`
+	LastError            string                 `sqlx:"last_error,required=true"`
+	InvitationIndex      int                    `sqlx:"invitation_index,required=true"`
+	CreatedAt            time.Time              `sqlx:"created_at,required=true"`
+	UpdatedAt            time.Time              `sqlx:"updated_at,required=true"`
+	Has                  *GatewayElicitationHas `diff:"-" format:"-" json:"-" setMarker:"true" sqlx:"-" typeName:"GatewayElicitationHas"`
+}
+
+type GatewayElicitationHas struct {
+	Id                   bool
+	JobId                bool
+	BackendElicitationId bool
+	RequestJson          bool
+	SchemaHash           bool
+	ElicitationState     bool
+	ResponseJson         bool
+	SlackViewId          bool
+	SlackViewHash        bool
+	ClaimCount           bool
+	Attempts             bool
+	NextAttemptAt        bool
+	LastError            bool
+	InvitationIndex      bool
+	CreatedAt            bool
+	UpdatedAt            bool
 }
 
 // CurrentWriterView is generated canonical view metadata for writer.
@@ -237,6 +281,7 @@ type CurrentSlackOutgoingMessagesView struct {
 	SlackMessageFormat         string     `json:"slackMessageFormat" sqlx:"slack_message_format,required=true"`
 	ParentOutgoingMessageId    *int       `json:"parentOutgoingMessageId,omitempty" sqlx:"parent_outgoing_message_id"`
 	MarkdownSplitDepth         int        `json:"markdownSplitDepth" sqlx:"markdown_split_depth,required=true"`
+	SlackMessageBlocks         *string    `json:"slackMessageBlocks,omitempty" sqlx:"slack_message_blocks"`
 }
 
 // CurrentGatewayJobAttachmentsView is generated canonical view metadata for writer.
@@ -254,6 +299,26 @@ type CurrentGatewayJobAttachmentsView struct {
 	BackendFileUri  *string   `json:"backendFileUri,omitempty" sqlx:"backend_file_uri"`
 	CreatedAt       time.Time `json:"createdAt" sqlx:"created_at,required=true"`
 	UpdatedAt       time.Time `json:"updatedAt" sqlx:"updated_at,required=true"`
+}
+
+// CurrentGatewayElicitationsView is generated canonical view metadata for writer.
+type CurrentGatewayElicitationsView struct {
+	Id                   int        `json:"id" sqlx:"id,required=true,primaryKey=true,autoincrement=true"`
+	JobId                int        `json:"jobId" sqlx:"job_id,refTable=gateway_job,refColumn=id,required=true"`
+	BackendElicitationId string     `json:"backendElicitationId" sqlx:"backend_elicitation_id,required=true"`
+	RequestJson          string     `json:"requestJson" sqlx:"request_json,required=true"`
+	SchemaHash           string     `json:"schemaHash" sqlx:"schema_hash,required=true"`
+	ElicitationState     string     `json:"elicitationState" sqlx:"elicitation_state,required=true"`
+	ResponseJson         *string    `json:"responseJson,omitempty" sqlx:"response_json"`
+	SlackViewId          string     `json:"slackViewId" sqlx:"slack_view_id,required=true"`
+	SlackViewHash        string     `json:"slackViewHash" sqlx:"slack_view_hash,required=true"`
+	ClaimCount           int        `json:"claimCount" sqlx:"claim_count,required=true"`
+	Attempts             int        `json:"attempts" sqlx:"attempts,required=true"`
+	NextAttemptAt        *time.Time `json:"nextAttemptAt,omitempty" sqlx:"next_attempt_at"`
+	LastError            string     `json:"lastError" sqlx:"last_error,required=true"`
+	InvitationIndex      int        `json:"invitationIndex" sqlx:"invitation_index,required=true"`
+	CreatedAt            time.Time  `json:"createdAt" sqlx:"created_at,required=true"`
+	UpdatedAt            time.Time  `json:"updatedAt" sqlx:"updated_at,required=true"`
 }
 
 type WriterKeysRow struct {

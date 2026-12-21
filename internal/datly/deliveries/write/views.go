@@ -22,6 +22,7 @@ type SlackOutgoingMessage struct {
 	SlackMessageFormat         string                     `sqlx:"slack_message_format,required=true"`
 	ParentOutgoingMessageId    *int                       `json:",omitempty" sqlx:"parent_outgoing_message_id"`
 	MarkdownSplitDepth         int                        `sqlx:"markdown_split_depth,required=true"`
+	SlackMessageBlocks         *string                    `json:",omitempty" sqlx:"slack_message_blocks"`
 	SlackDeliveryResolutions   []*SlackDeliveryResolution `on:"Id:slack_outgoing_messages.id=OutgoingMessageId:slack_delivery_resolutions.outgoing_message_id" view:"slack_delivery_resolutions,type=SlackDeliveryResolution,table=slack_delivery_resolution"`
 	DeliveryAttempts           []*SlackDeliveryAttempt    `on:"Id:slack_outgoing_messages.id=OutgoingMessageId:delivery_attempts.outgoing_message_id" view:"delivery_attempts,type=SlackDeliveryAttempt,table=slack_delivery_attempt"`
 	Has                        *SlackOutgoingMessageHas   `diff:"-" format:"-" json:"-" setMarker:"true" sqlx:"-" typeName:"SlackOutgoingMessageHas"`
@@ -42,6 +43,7 @@ type SlackOutgoingMessageHas struct {
 	SlackMessageFormat         bool
 	ParentOutgoingMessageId    bool
 	MarkdownSplitDepth         bool
+	SlackMessageBlocks         bool
 	SlackDeliveryResolutions   bool
 	DeliveryAttempts           bool
 }
@@ -142,6 +144,7 @@ type CurrentWriterView struct {
 	SlackMessageFormat         string     `json:"slackMessageFormat" sqlx:"slack_message_format,required=true"`
 	ParentOutgoingMessageId    *int       `json:"parentOutgoingMessageId,omitempty" sqlx:"parent_outgoing_message_id"`
 	MarkdownSplitDepth         int        `json:"markdownSplitDepth" sqlx:"markdown_split_depth,required=true"`
+	SlackMessageBlocks         *string    `json:"slackMessageBlocks,omitempty" sqlx:"slack_message_blocks"`
 }
 
 // CurrentSlackDeliveryResolutionsView is generated canonical view metadata for writer.

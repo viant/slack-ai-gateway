@@ -270,7 +270,36 @@ func (x *execution) jobs(ctx context.Context, in *Input, out *Output) error {
 		row.SetGatewayExecutionState("completed")
 		row.SetGatewayExecutionFinishedAt(timePointer(now))
 		row.SetGatewayExecutionResultText(&in.Text)
+		for _, notice := range j.SlackOutgoingMessages {
+			if notice.SlackMessageKind != gateway.DeliveryElicitationNotice {
+				continue
+			}
+			switch notice.SlackDeliveryState {
+			case "pending", "failed", "delivery_unknown":
+				patch := &jw.SlackOutgoingMessage{}
+				patch.SetId(notice.Id)
+				patch.SetSlackDeliveryState("skipped")
+				patch.SetSlackDeliveryNextAttemptAt(nil)
+				patch.SetUpdatedAt(now)
+				parts = append(parts, patch)
+			}
+		}
 		row.SetSlackOutgoingMessages(parts)
+		for _, e := range j.GatewayElicitations {
+			if e == nil || e.ElicitationState == "resolved" {
+				continue
+			}
+			patch := &jw.GatewayElicitation{}
+			patch.SetId(e.Id)
+			patch.SetElicitationState("resolved")
+			patch.SetClaimCount(e.ClaimCount + 1)
+			patch.SetNextAttemptAt(nil)
+			patch.SetUpdatedAt(now)
+			row.GatewayElicitations = append(row.GatewayElicitations, patch)
+		}
+		if len(row.GatewayElicitations) != 0 {
+			row.SetGatewayElicitations(row.GatewayElicitations)
+		}
 		if len(in.Protocol) > 0 {
 			if j.ConversationBinding == nil {
 				return gateway.ErrConflict
@@ -504,6 +533,7 @@ func jobValue(j *jr.GatewayJob) *gateway.GatewayJob {
 	m := gateway.Message{ThreadKey: gateway.ThreadKey{WorkspaceID: j.SlackWorkspaceId, ChannelID: j.SlackChannelId, RootTS: j.SlackThreadRootMessageId}, AppID: j.SlackAppId, EventID: j.SlackEventId, AuthorID: j.SlackPromptAuthorId, MessageTS: j.SlackPromptMessageId, Text: deref(j.PromptText), HasAttachments: j.PromptHasAttachments != 0, Surface: gateway.MessageSurface(j.SlackConversationType), JobKind: gateway.JobKind(j.GatewayJobKind)}
 	m.Mentioned = m.MessageSurface() == gateway.SurfaceChannel
 	out := &gateway.GatewayJob{ID: int64(j.Id), Message: m, ConversationBindingID: int64(deref(j.ConversationBindingId)), GatewayRequestID: j.GatewayRequestId, ClaimCount: j.GatewayExecutionClaimCount, State: j.GatewayExecutionState, Result: deref(j.GatewayExecutionResultText), Reason: j.GatewayExecutionReason, PollAttempts: j.BackendPollAttempts, BackendObservedState: j.BackendObservedState, BackendObservedAt: deref(j.BackendObservedAt), BackendObservationUncertainSince: deref(j.BackendObservationUncertainSince)}
+	out.HasElicitation = len(j.GatewayElicitations) != 0
 	for _, a := range j.GatewayJobAttachments {
 		if a == nil {
 			continue

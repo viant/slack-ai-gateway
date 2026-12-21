@@ -105,6 +105,7 @@ type GatewayJob struct {
 	ID int64
 	Message
 	Attachments           []JobAttachment
+	HasElicitation        bool
 	ConversationBindingID int64
 	Decision
 	GatewayRequestID                 string
@@ -149,6 +150,7 @@ const (
 type ReplyPart struct {
 	Text   string
 	Format ReplyFormat
+	Blocks string
 }
 
 type SlackOutgoingMessage struct {
@@ -164,6 +166,7 @@ type SlackOutgoingMessage struct {
 	Part     int
 	Text     string
 	Format   ReplyFormat
+	Blocks   string
 	Kind     string
 	State    string
 	SlackTS  string
@@ -244,9 +247,10 @@ type ProtocolSnapshot struct {
 type Turn struct {
 	// ID is the stable gateway request ID. Adapters resolve backend-native turn
 	// identities without changing the worker's durable correlation key.
-	ID      string
-	State   string // queued, running, completed, failed, canceled, waiting_for_user, unknown
-	Content string
+	ID          string
+	State       string // queued, running, completed, failed, canceled, waiting_for_user, unknown
+	Content     string
+	Elicitation *Elicitation
 	// ConversationURL is an optional browser link supplied by the backend adapter.
 	// It is presentation metadata, never an execution or authorization identity.
 	ConversationURL string

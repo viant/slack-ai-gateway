@@ -666,6 +666,55 @@ func (index WriterHandlerCurrentWriterGroupedByMarkdownSplitDepth) Has(key int) 
 	_, ok := index[key]
 	return ok
 }
+func WriterHandlerCurrentWriterIndexBySlackMessageBlocksKey(value *CurrentWriterView) (string, bool) {
+	var zero string
+	if value == nil {
+		return zero, false
+	}
+	if value.SlackMessageBlocks == nil {
+		return zero, false
+	}
+	return *value.SlackMessageBlocks, true
+}
+
+type WriterHandlerCurrentWriterIndexedBySlackMessageBlocks map[string]*CurrentWriterView
+
+func (rows WriterHandlerCurrentWriterSlice) IndexBySlackMessageBlocks() (WriterHandlerCurrentWriterIndexedBySlackMessageBlocks, error) {
+	result := make(WriterHandlerCurrentWriterIndexedBySlackMessageBlocks)
+	for _, row := range rows {
+		key, ok := WriterHandlerCurrentWriterIndexBySlackMessageBlocksKey(row)
+		if !ok {
+			continue
+		}
+		if _, exists := result[key]; exists {
+			return nil, fmt.Errorf("ambiguous application index WriterHandlerCurrentWriterSlice.IndexBySlackMessageBlocks")
+		}
+		result[key] = row
+	}
+	return result, nil
+}
+func (index WriterHandlerCurrentWriterIndexedBySlackMessageBlocks) Has(key string) bool {
+	_, ok := index[key]
+	return ok
+}
+
+type WriterHandlerCurrentWriterGroupedBySlackMessageBlocks map[string][]*CurrentWriterView
+
+func (rows WriterHandlerCurrentWriterSlice) GroupBySlackMessageBlocks() WriterHandlerCurrentWriterGroupedBySlackMessageBlocks {
+	result := make(WriterHandlerCurrentWriterGroupedBySlackMessageBlocks)
+	for _, row := range rows {
+		key, ok := WriterHandlerCurrentWriterIndexBySlackMessageBlocksKey(row)
+		if !ok {
+			continue
+		}
+		result[key] = append(result[key], row)
+	}
+	return result
+}
+func (index WriterHandlerCurrentWriterGroupedBySlackMessageBlocks) Has(key string) bool {
+	_, ok := index[key]
+	return ok
+}
 
 type WriterHandlerCurrentSlackDeliveryResolutionsSlice []*CurrentSlackDeliveryResolutionsView
 
@@ -2315,6 +2364,9 @@ func BuildWriterHandlerReadIndexes(ctx context.Context, input *Input) (*WriterHa
 			}
 			if (xshape.Runtime{}).IsNil(loaded) || !loaded.Has("MarkdownSplitDepth") {
 				return nil, fmt.Errorf("application index field was not loaded: CurrentWriter.MarkdownSplitDepth")
+			}
+			if (xshape.Runtime{}).IsNil(loaded) || !loaded.Has("SlackMessageBlocks") {
+				return nil, fmt.Errorf("application index field was not loaded: CurrentWriter.SlackMessageBlocks")
 			}
 		}
 		cloned, err := (xshape.Runtime{}).CloneValue(rows, xshape.CloneOptions{})

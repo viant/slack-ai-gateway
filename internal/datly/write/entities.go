@@ -456,6 +456,16 @@ func (entity *GatewayJob) SetGatewayJobAttachments(value []*GatewayJobAttachment
 	}
 	entity.Has.GatewayJobAttachments = true
 }
+func (entity *GatewayJob) GetGatewayElicitations() []*GatewayElicitation {
+	return entity.GatewayElicitations
+}
+func (entity *GatewayJob) SetGatewayElicitations(value []*GatewayElicitation) {
+	entity.GatewayElicitations = value
+	if entity.Has == nil {
+		entity.Has = &GatewayJobHas{}
+	}
+	entity.Has.GatewayElicitations = true
+}
 func (entity *SlackOutgoingMessage) GetId() int {
 	return entity.Id
 }
@@ -596,6 +606,16 @@ func (entity *SlackOutgoingMessage) SetMarkdownSplitDepth(value int) {
 	}
 	entity.Has.MarkdownSplitDepth = true
 }
+func (entity *SlackOutgoingMessage) GetSlackMessageBlocks() *string {
+	return entity.SlackMessageBlocks
+}
+func (entity *SlackOutgoingMessage) SetSlackMessageBlocks(value *string) {
+	entity.SlackMessageBlocks = value
+	if entity.Has == nil {
+		entity.Has = &SlackOutgoingMessageHas{}
+	}
+	entity.Has.SlackMessageBlocks = true
+}
 func (entity *GatewayJobAttachment) GetId() int {
 	return entity.Id
 }
@@ -726,6 +746,166 @@ func (entity *GatewayJobAttachment) SetUpdatedAt(value time.Time) {
 	}
 	entity.Has.UpdatedAt = true
 }
+func (entity *GatewayElicitation) GetId() int {
+	return entity.Id
+}
+func (entity *GatewayElicitation) SetId(value int) {
+	entity.Id = value
+	if entity.Has == nil {
+		entity.Has = &GatewayElicitationHas{}
+	}
+	entity.Has.Id = true
+}
+func (entity *GatewayElicitation) GetJobId() int {
+	return entity.JobId
+}
+func (entity *GatewayElicitation) SetJobId(value int) {
+	entity.JobId = value
+	if entity.Has == nil {
+		entity.Has = &GatewayElicitationHas{}
+	}
+	entity.Has.JobId = true
+}
+func (entity *GatewayElicitation) GetBackendElicitationId() string {
+	return entity.BackendElicitationId
+}
+func (entity *GatewayElicitation) SetBackendElicitationId(value string) {
+	entity.BackendElicitationId = value
+	if entity.Has == nil {
+		entity.Has = &GatewayElicitationHas{}
+	}
+	entity.Has.BackendElicitationId = true
+}
+func (entity *GatewayElicitation) GetRequestJson() string {
+	return entity.RequestJson
+}
+func (entity *GatewayElicitation) SetRequestJson(value string) {
+	entity.RequestJson = value
+	if entity.Has == nil {
+		entity.Has = &GatewayElicitationHas{}
+	}
+	entity.Has.RequestJson = true
+}
+func (entity *GatewayElicitation) GetSchemaHash() string {
+	return entity.SchemaHash
+}
+func (entity *GatewayElicitation) SetSchemaHash(value string) {
+	entity.SchemaHash = value
+	if entity.Has == nil {
+		entity.Has = &GatewayElicitationHas{}
+	}
+	entity.Has.SchemaHash = true
+}
+func (entity *GatewayElicitation) GetElicitationState() string {
+	return entity.ElicitationState
+}
+func (entity *GatewayElicitation) SetElicitationState(value string) {
+	entity.ElicitationState = value
+	if entity.Has == nil {
+		entity.Has = &GatewayElicitationHas{}
+	}
+	entity.Has.ElicitationState = true
+}
+func (entity *GatewayElicitation) GetResponseJson() *string {
+	return entity.ResponseJson
+}
+func (entity *GatewayElicitation) SetResponseJson(value *string) {
+	entity.ResponseJson = value
+	if entity.Has == nil {
+		entity.Has = &GatewayElicitationHas{}
+	}
+	entity.Has.ResponseJson = true
+}
+func (entity *GatewayElicitation) GetSlackViewId() string {
+	return entity.SlackViewId
+}
+func (entity *GatewayElicitation) SetSlackViewId(value string) {
+	entity.SlackViewId = value
+	if entity.Has == nil {
+		entity.Has = &GatewayElicitationHas{}
+	}
+	entity.Has.SlackViewId = true
+}
+func (entity *GatewayElicitation) GetSlackViewHash() string {
+	return entity.SlackViewHash
+}
+func (entity *GatewayElicitation) SetSlackViewHash(value string) {
+	entity.SlackViewHash = value
+	if entity.Has == nil {
+		entity.Has = &GatewayElicitationHas{}
+	}
+	entity.Has.SlackViewHash = true
+}
+func (entity *GatewayElicitation) GetClaimCount() int {
+	return entity.ClaimCount
+}
+func (entity *GatewayElicitation) SetClaimCount(value int) {
+	entity.ClaimCount = value
+	if entity.Has == nil {
+		entity.Has = &GatewayElicitationHas{}
+	}
+	entity.Has.ClaimCount = true
+}
+func (entity *GatewayElicitation) GetAttempts() int {
+	return entity.Attempts
+}
+func (entity *GatewayElicitation) SetAttempts(value int) {
+	entity.Attempts = value
+	if entity.Has == nil {
+		entity.Has = &GatewayElicitationHas{}
+	}
+	entity.Has.Attempts = true
+}
+func (entity *GatewayElicitation) GetNextAttemptAt() *time.Time {
+	return entity.NextAttemptAt
+}
+func (entity *GatewayElicitation) SetNextAttemptAt(value *time.Time) {
+	entity.NextAttemptAt = value
+	if entity.Has == nil {
+		entity.Has = &GatewayElicitationHas{}
+	}
+	entity.Has.NextAttemptAt = true
+}
+func (entity *GatewayElicitation) GetLastError() string {
+	return entity.LastError
+}
+func (entity *GatewayElicitation) SetLastError(value string) {
+	entity.LastError = value
+	if entity.Has == nil {
+		entity.Has = &GatewayElicitationHas{}
+	}
+	entity.Has.LastError = true
+}
+func (entity *GatewayElicitation) GetInvitationIndex() int {
+	return entity.InvitationIndex
+}
+func (entity *GatewayElicitation) SetInvitationIndex(value int) {
+	entity.InvitationIndex = value
+	if entity.Has == nil {
+		entity.Has = &GatewayElicitationHas{}
+	}
+	entity.Has.InvitationIndex = true
+}
+func (entity *GatewayElicitation) GetCreatedAt() time.Time {
+	return entity.CreatedAt
+}
+func (entity *GatewayElicitation) SetCreatedAt(value time.Time) {
+	entity.CreatedAt = value
+	if entity.Has == nil {
+		entity.Has = &GatewayElicitationHas{}
+	}
+	entity.Has.CreatedAt = true
+}
+func (entity *GatewayElicitation) GetUpdatedAt() time.Time {
+	return entity.UpdatedAt
+}
+func (entity *GatewayElicitation) SetUpdatedAt(value time.Time) {
+	entity.UpdatedAt = value
+	if entity.Has == nil {
+		entity.Has = &GatewayElicitationHas{}
+	}
+	entity.Has.UpdatedAt = true
+}
 func (input *Input) ProjectCurrentSlackOutgoingMessagesParentKeys(previous []*CurrentWriterView) ([]struct {
 	JobId int `sqlx:"job_id"`
 }, error) {
@@ -743,6 +923,22 @@ func (input *Input) ProjectCurrentSlackOutgoingMessagesParentKeys(previous []*Cu
 	return result, nil
 }
 func (input *Input) ProjectCurrentGatewayJobAttachmentsParentKeys(previous []*CurrentWriterView) ([]struct {
+	JobId int `sqlx:"job_id"`
+}, error) {
+	result := []struct {
+		JobId int `sqlx:"job_id"`
+	}{}
+	for _, row := range previous {
+		if row == nil {
+			continue
+		}
+		result = append(result, struct {
+			JobId int `sqlx:"job_id"`
+		}{JobId: row.Id})
+	}
+	return result, nil
+}
+func (input *Input) ProjectCurrentGatewayElicitationsParentKeys(previous []*CurrentWriterView) ([]struct {
 	JobId int `sqlx:"job_id"`
 }, error) {
 	result := []struct {

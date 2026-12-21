@@ -128,7 +128,7 @@ func (s *Store) call(ctx context.Context, in *workflow.Input) (*workflow.Output,
 	in.PhysicalThread = s.thread
 	if s.thread == nil && s.workOwner().active.Load() {
 		switch in.Action {
-		case "status", "check_bindings", "not_before", "existing_event", "get_binding", "auth_session", "auth_account_snapshot", "auth_job", "auth_attempt", "auth_claim", "auth_set_state", "auth_consume", "auth_finish", "auth_fail", "auth_required_session":
+		case "status", "check_bindings", "not_before", "existing_event", "get_binding", "elicitation_get", "auth_session", "auth_account_snapshot", "auth_job", "auth_attempt", "auth_claim", "auth_set_state", "auth_consume", "auth_finish", "auth_fail", "auth_required_session":
 		default:
 			return nil, fmt.Errorf("runtime mutation requires physical thread ownership")
 		}

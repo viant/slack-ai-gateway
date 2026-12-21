@@ -77,8 +77,10 @@ func (*Workflow) Exec(ctx context.Context, session handler.Session, in *Input, o
 		}
 		if !identity.Active {
 			switch in.Action {
-			case "claim_job", "claim_account_job":
+			case "claim_job", "claim_account_job", "elicitation_claim":
 				return nil
+			case "elicitation_observe", "elicitation_queue", "elicitation_activate", "elicitation_finish":
+				return gateway.ErrConflict
 			case "begin_attachment_upload", "save_attachment_upload", "reject_attachments", "enqueue", "bind_job", "begin_create", "set_conversation", "begin_query", "schedule_poll", "complete", "observe", "close_thread", "reject", "fail_unstarted":
 				return gateway.ErrConflict
 			}
@@ -109,6 +111,8 @@ func (*Workflow) Exec(ctx context.Context, session handler.Session, in *Input, o
 
 func (x *execution) execute(ctx context.Context, in *Input, out *Output) error {
 	switch in.Action {
+	case "elicitation_observe", "elicitation_get", "elicitation_queue", "elicitation_activate", "elicitation_claim", "elicitation_finish":
+		return x.elicitation(ctx, in, out)
 	case "retention_begin", "retention_step":
 		return x.retention(ctx, in, out)
 	case "auth_control_result":

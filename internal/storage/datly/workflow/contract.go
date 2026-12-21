@@ -3,6 +3,7 @@
 package workflow
 
 import (
+	"encoding/json"
 	"time"
 
 	"github.com/viant/slack-ai-gateway/internal/authstate"
@@ -18,6 +19,14 @@ type Component struct {
 
 // Input is a trusted in-process command, never an HTTP or model-controlled body.
 type Input struct {
+	ElicitationKey       gateway.ElicitationKey
+	ElicitationRequest   gateway.Elicitation
+	ElicitationResponse  json.RawMessage
+	ElicitationHash      string
+	ElicitationActor     string
+	ElicitationViewID    string
+	ElicitationViewHash  string
+	ElicitationClaim     int
 	AttachmentClaim      gateway.AttachmentClaim
 	AttachmentIndex      int
 	AttachmentReference  gateway.FileReference
@@ -58,6 +67,7 @@ type Input struct {
 }
 
 type Output struct {
+	ElicitationRecord    *gateway.ElicitationRecord
 	RetentionPage        gateway.RetentionPage
 	RetentionResult      gateway.RetentionResult
 	RetentionBegun       bool

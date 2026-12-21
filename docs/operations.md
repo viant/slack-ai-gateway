@@ -56,8 +56,8 @@ initialize an existing empty file or upgrade an older schema. Use `migrate` for
 offline initialization, including an existing empty file. The current SQLite source
 uses the unchanged version-1 baseline, `002_delivery_attempt.sql` and
 `003_delivery_attempt_diagnostics.sql`, followed by
-`004_markdown_split_lineage.sql`. Explicit offline migration upgrades a
-canonical version-1, version-2 or version-3 file without dropping its outbox, resolution
+`004_markdown_split_lineage.sql` and `005_elicitation.sql`. Explicit offline migration upgrades a
+canonical version-1 through version-4 file without dropping its outbox, resolution
 audit or existing attempt history. Unsupported earlier development histories remain
 incompatible; they are neither silently rebaselined nor automatically deleted.
 `migrate` can also create a database offline using only storage configuration. `status` and
@@ -81,14 +81,15 @@ go run ./cmd/slack-ai-gateway migrate --config "$HOME/.slack-ai-gateway/config/g
 ```
 
 For a canonical version-1 database, `migrate` validates the original
-`001_initial.sql` checksum and applies migrations 002 through 004 transactionally.
+`001_initial.sql` checksum and applies migrations 002 through 005 transactionally.
 Migration 002 expands outgoing-message state/kind checks and creates attempt
 history. Its table rebuild preserves existing outbox payloads, counters,
 resolution rows, foreign keys and identity-sequence high-water marks.
 Migration 003 adds nullable diagnostic columns and indexes without rebuilding
 the attempt table or inventing historical facts. Migration 004 adds nullable
-parent IDs, depth defaulting to zero and a parent index. A fresh database receives
-all four migrations. Unsupported development histories
+parent IDs, depth defaulting to zero and a parent index. Migration 005 adds
+elicitation storage and retains outgoing messages and their delivery history.
+A fresh database receives all five migrations. Unsupported development histories
 or unrelated databases are rejected, not erased or reset.
 
 Take consistent backups with no process using the database, using SQLite backup
@@ -658,7 +659,7 @@ it cannot reconstruct errors from an older runtime.
 ## Retention
 
 Canonical SQLite version-1/version-2/version-3 files need explicit offline migration
-through 004; deployed MySQL databases need [version 6](mysql.md#prepare-an-existing-database-for-delivery-recovery)
+through 005; deployed MySQL databases need [version 7](mysql.md#prepare-an-existing-database-for-delivery-recovery)
 before this runtime starts. Unsupported SQLite development histories are rejected.
 Runtime startup does not upgrade an existing schema.
 
@@ -788,7 +789,8 @@ disk reclamation are separate operations. See [the storage contract](schema.md#r
 version 2 while preserving outbox, resolution audit and identity sequences.
 `003_delivery_attempt_diagnostics.sql` adds nullable attempt diagnostics and
 indexes. `004_markdown_split_lineage.sql` adds durable Markdown recovery ancestry,
-preserving the existing history and earlier migration checksums.
+preserving existing history. `005_elicitation.sql` adds storage for forms
+and preserves the outgoing rows and both delivery-history tables.
 Reapplying through `migrate` validates checksums and preserves rows.
 Unsupported earlier histories are not silently rebaselined. `migrate` can use storage-only
 configuration and does not contact Slack or the backend. `run` initializes a
@@ -901,7 +903,7 @@ from delivery-attempt diagnostics. Existing SQLite migration 001 is unchanged;
 explicit migration 002 adds delivery history and the expanded outgoing checks,
 003 adds nullable diagnostics without resetting old history, and 004 adds
 Markdown split ancestry while retaining existing message IDs and counters.
-MySQL uses exact versioned transitions through version 6. Deploy the matching
+MySQL uses exact versioned transitions through version 7. Deploy the matching
 schema before the binary; runtime startup does not migrate an existing database.
 Skeema maintains table definitions, while the gateway script owns MySQL version
 metadata. Unsupported SQLite histories are not silently rebaselined.

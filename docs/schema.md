@@ -1,6 +1,6 @@
 # Storage schema
 
-The gateway has ten business tables shared by SQLite and MySQL. One request
+The gateway has eleven business tables shared by SQLite and MySQL. One request
 represents one accepted Slack prompt, including local execution, backend
 observation and Slack progress. One binding maps an integration's Slack thread to
 its backend conversation. Neither a request nor a progress publication replaces
@@ -9,17 +9,17 @@ that conversation mapping.
 The authoritative definitions are the ordered migrations in `migrations/sqlite/`
 and the versioned MySQL script in `script/mysql/schema_versioned.ddl`. Generated
 Datly readers/writers use the same physical names on both engines. Version
-metadata is separate from these ten tables. SQLite uses the immutable
+metadata is separate from these eleven tables. SQLite uses the immutable
 `001_initial.sql` baseline followed by `002_delivery_attempt.sql`,
-`003_delivery_attempt_diagnostics.sql` and `004_markdown_split_lineage.sql`. Explicit offline migrations preserve
+`003_delivery_attempt_diagnostics.sql`, `004_markdown_split_lineage.sql` and `005_elicitation.sql`. Explicit offline migrations preserve
 outbox/resolution/attempt rows, foreign keys and identity-sequence high-water
 values; migration 003 adds only nullable columns and indexes to existing history.
-The current MySQL version is 6: an empty database receives the version-1 baseline
+The current MySQL version is 7. An empty database receives the version-1 baseline
 followed by exact `1 -> 2` retention, `2 -> 3` attachment, `3 -> 4` attempt-history,
-`4 -> 5` diagnostic and `5 -> 6` Markdown split-lineage transitions. Provisioning can adopt the complete legacy
+`4 -> 5` diagnostic, `5 -> 6` Markdown split-lineage and `6 -> 7` elicitation transitions. Provisioning can adopt the complete legacy
 12-column or canonical 26-column attempt table prepared through Skeema, retaining
 all rows and leaving new historical facts NULL. Split-lineage additions preserve
-historical messages as roots with a NULL parent and depth zero. Reapplication at version 6 skips
+historical messages as roots with a NULL parent and depth zero. Reapplication at version 7 skips
 completed business-table DDL; it does not repair arbitrary schema drift.
 Compatible unversioned gateway tables
 are retained when completing the baseline through native `CREATE TABLE IF NOT EXISTS`.
@@ -31,7 +31,7 @@ version only after its changes succeed. Provision the schema through explicit
 [MySQL upgrade](mysql.md#prepare-an-existing-database-for-delivery-recovery) before running
 this version against an existing database; startup does not upgrade it. The
 empty delivery-history table can precede application deployment on MySQL; the
-versioned provisioning path can then adopt it and advance to version 6. A
+versioned provisioning path can then adopt it and advance to version 7. A
 Skeema-managed MySQL deployment only needs the complete matching table definitions;
 runtime does not require version tables or functions. See [the rollout boundary](mysql.md#prepare-an-existing-database-for-delivery-recovery).
 
@@ -47,6 +47,7 @@ erDiagram
     slack_outgoing_message ||--o{ slack_delivery_resolution : outgoing_message_id
     slack_outgoing_message ||--o{ slack_delivery_attempt : outgoing_message_id
     integration ||--o{ slack_agent_session_publication : initial_integration_id
+    gateway_job ||--o{ gateway_elicitation : job_id
     gateway_job ||--o{ slack_agent_session_publication : latest_status_job_id
     gateway_job ||--o{ slack_agent_session_publication : status_source_job_id
     integration ||--o{ backend_user_session : integration_id
@@ -225,7 +226,20 @@ A completed execution can still have pending or uncertain delivery. It does not
 mean that every outgoing message and status update has finished. An absent
 submission date, observation date or first-publication date is SQL `NULL`.
 
+### `gateway_elicitation`
+
+One record per job and native form ID holds the producer schema, schema
+fingerprint, original invitation index, and the exact Slack response while
+it is processed. Pending submissions have a claim fence, an attempt count and
+a next-attempt time. The job owns the records through a cascading foreign key.
+Content retention removes these records and clears the invitation blocks.
+See [forms requested by an agent](elicitation.md).
+
 ### `slack_outgoing_message`
+
+`slack_message_blocks` stores optional serialized Slack blocks for an
+elicitation invitation. Its nullable value preserves ordinary and historical
+delivery entries.
 
 | Group | Columns |
 |---|---|

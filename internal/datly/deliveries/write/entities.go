@@ -146,6 +146,16 @@ func (entity *SlackOutgoingMessage) SetMarkdownSplitDepth(value int) {
 	}
 	entity.Has.MarkdownSplitDepth = true
 }
+func (entity *SlackOutgoingMessage) GetSlackMessageBlocks() *string {
+	return entity.SlackMessageBlocks
+}
+func (entity *SlackOutgoingMessage) SetSlackMessageBlocks(value *string) {
+	entity.SlackMessageBlocks = value
+	if entity.Has == nil {
+		entity.Has = &SlackOutgoingMessageHas{}
+	}
+	entity.Has.SlackMessageBlocks = true
+}
 func (entity *SlackOutgoingMessage) GetSlackDeliveryResolutions() []*SlackDeliveryResolution {
 	return entity.SlackDeliveryResolutions
 }

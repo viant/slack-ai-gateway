@@ -649,4 +649,74 @@ BEGIN
 END $$
 CALL schema_upgrade_6() $$
 DROP PROCEDURE schema_upgrade_6 $$
+
+DROP PROCEDURE IF EXISTS schema_upgrade_7 $$
+CREATE PROCEDURE schema_upgrade_7()
+BEGIN
+    IF get_schema_version() = 6 THEN
+        IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name='slack_outgoing_message' AND column_name='slack_message_blocks') THEN
+            ALTER TABLE slack_outgoing_message ADD COLUMN slack_message_blocks LONGTEXT NULL;
+        END IF;
+        IF (SELECT COUNT(*) FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name='slack_outgoing_message'
+            AND column_name='slack_message_blocks' AND data_type='longtext' AND is_nullable='YES'
+            AND column_default IS NULL AND extra='' AND character_set_name='utf8mb4' AND collation_name='utf8mb4_0900_bin') <> 1 THEN
+            SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Incompatible elicitation outbox blocks';
+        END IF;
+        CREATE TABLE IF NOT EXISTS gateway_elicitation (
+            id BIGINT NOT NULL PRIMARY KEY AUTO_INCREMENT,
+            job_id BIGINT NOT NULL,
+            backend_elicitation_id VARCHAR(255) NOT NULL,
+            request_json LONGTEXT NOT NULL,
+            schema_hash VARCHAR(255) NOT NULL,
+            elicitation_state VARCHAR(128) NOT NULL DEFAULT 'waiting',
+            response_json LONGTEXT NULL,
+            slack_view_id VARCHAR(255) NOT NULL DEFAULT '',
+            slack_view_hash VARCHAR(255) NOT NULL DEFAULT '',
+            claim_count INT NOT NULL DEFAULT 0,
+            attempts INT NOT NULL DEFAULT 0,
+            next_attempt_at DATETIME(3) NULL,
+            last_error VARCHAR(255) NOT NULL DEFAULT '',
+            invitation_index INT NOT NULL,
+            created_at DATETIME(3) NOT NULL,
+            updated_at DATETIME(3) NOT NULL,
+            UNIQUE KEY gateway_elicitation_job_native (job_id,backend_elicitation_id),
+            KEY gateway_elicitation_pending (elicitation_state,next_attempt_at,job_id,id),
+            FOREIGN KEY (job_id) REFERENCES gateway_job(id) ON DELETE CASCADE
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin;
+        IF (SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=DATABASE() AND table_name='gateway_elicitation'
+            AND engine='InnoDB' AND table_collation='utf8mb4_0900_bin') <> 1
+           OR (SELECT COUNT(*) FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name='gateway_elicitation') <> 16
+           OR (SELECT COUNT(*) FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name='gateway_elicitation' AND (
+               (column_name='id' AND data_type='bigint' AND is_nullable='NO' AND extra='auto_increment')
+               OR (column_name='job_id' AND data_type='bigint' AND is_nullable='NO' AND extra='')
+               OR (column_name IN ('backend_elicitation_id','schema_hash') AND data_type='varchar' AND character_maximum_length=255 AND is_nullable='NO' AND column_default IS NULL)
+               OR (column_name='request_json' AND data_type='longtext' AND is_nullable='NO' AND column_default IS NULL)
+               OR (column_name='elicitation_state' AND data_type='varchar' AND character_maximum_length=128 AND is_nullable='NO' AND BINARY column_default=BINARY 'waiting')
+               OR (column_name='response_json' AND data_type='longtext' AND is_nullable='YES' AND column_default IS NULL)
+               OR (column_name IN ('slack_view_id','slack_view_hash','last_error') AND data_type='varchar' AND character_maximum_length=255 AND is_nullable='NO' AND BINARY column_default=BINARY '')
+               OR (column_name IN ('claim_count','attempts') AND data_type='int' AND is_nullable='NO' AND column_default='0')
+               OR (column_name='invitation_index' AND data_type='int' AND is_nullable='NO' AND column_default IS NULL)
+               OR (column_name='next_attempt_at' AND data_type='datetime' AND datetime_precision=3 AND is_nullable='YES' AND column_default IS NULL)
+               OR (column_name IN ('created_at','updated_at') AND data_type='datetime' AND datetime_precision=3 AND is_nullable='NO' AND column_default IS NULL))) <> 16
+           OR (SELECT COUNT(*) FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name='gateway_elicitation'
+               AND character_set_name='utf8mb4' AND collation_name='utf8mb4_0900_bin') <> 8 THEN
+            SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Incompatible gateway elicitation columns';
+        END IF;
+        IF COALESCE((SELECT GROUP_CONCAT(column_name ORDER BY seq_in_index) FROM information_schema.statistics WHERE table_schema=DATABASE() AND table_name='gateway_elicitation' AND index_name='PRIMARY'),'') <> 'id'
+           OR COALESCE((SELECT GROUP_CONCAT(column_name ORDER BY seq_in_index) FROM information_schema.statistics WHERE table_schema=DATABASE() AND table_name='gateway_elicitation' AND index_name='gateway_elicitation_job_native' AND non_unique=0),'') <> 'job_id,backend_elicitation_id'
+           OR COALESCE((SELECT GROUP_CONCAT(column_name ORDER BY seq_in_index) FROM information_schema.statistics WHERE table_schema=DATABASE() AND table_name='gateway_elicitation' AND index_name='gateway_elicitation_pending'),'') <> 'elicitation_state,next_attempt_at,job_id,id'
+           OR (SELECT COUNT(*) FROM information_schema.statistics WHERE table_schema=DATABASE() AND table_name='gateway_elicitation') <> 7 THEN
+            SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Incompatible gateway elicitation indexes';
+        END IF;
+        IF (SELECT COUNT(*) FROM information_schema.key_column_usage k JOIN information_schema.referential_constraints r
+            ON r.constraint_schema=k.constraint_schema AND r.table_name=k.table_name AND r.constraint_name=k.constraint_name
+            WHERE k.constraint_schema=DATABASE() AND k.table_name='gateway_elicitation' AND k.column_name='job_id'
+              AND k.referenced_table_schema=DATABASE() AND k.referenced_table_name='gateway_job' AND k.referenced_column_name='id' AND r.delete_rule='CASCADE') <> 1 THEN
+            SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Incompatible gateway elicitation foreign key';
+        END IF;
+        CALL set_schema_version(7);
+    END IF;
+END $$
+CALL schema_upgrade_7() $$
+DROP PROCEDURE schema_upgrade_7 $$
 DELIMITER ;

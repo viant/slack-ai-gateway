@@ -147,6 +147,14 @@ func (s *Sender) Send(ctx context.Context, d gateway.SlackOutgoingMessage) (stri
 	default:
 		return "", localSendValidation("send_message", "unsupported_format")
 	}
+	if len(d.Blocks) != 0 {
+		var blocks sdk.Blocks
+		if d.Kind != gateway.DeliveryElicitationNotice || d.Format != gateway.ReplyPlain ||
+			json.Unmarshal([]byte(d.Blocks), &blocks) != nil || len(blocks.BlockSet) == 0 || len(blocks.BlockSet) > 50 {
+			return "", localSendValidation("send_message", "invalid_blocks")
+		}
+		options = append(options, sdk.MsgOptionBlocks(blocks.BlockSet...))
+	}
 	if err := ctx.Err(); err != nil {
 		return "", unsentContextError(err, "send_message")
 	}

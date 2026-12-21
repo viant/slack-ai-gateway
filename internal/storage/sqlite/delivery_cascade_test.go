@@ -77,12 +77,18 @@ func assertDeliveryCascades(t *testing.T, db *sql.DB) {
 	rows, err := db.Query(`SELECT m.name,f."from",f."table",f.on_delete FROM sqlite_master m JOIN pragma_foreign_key_list(m.name) f WHERE m.type='table' ORDER BY m.name,f.id`)
 	storetest.Must(t, err)
 	defer rows.Close()
-	cascades := map[string]bool{}
+	cascades := map[string]bool{
+		"slack_outgoing_message.job_id->gateway_job":                            false,
+		"slack_delivery_resolution.outgoing_message_id->slack_outgoing_message": false,
+		"slack_delivery_attempt.outgoing_message_id->slack_outgoing_message":    false,
+		"gateway_job_attachment.job_id->gateway_job":                            false,
+		"gateway_elicitation.job_id->gateway_job":                               false,
+	}
 	for rows.Next() {
 		var table, column, parent, action string
 		storetest.Must(t, rows.Scan(&table, &column, &parent, &action))
 		key := table + "." + column + "->" + parent
-		if key == "slack_outgoing_message.job_id->gateway_job" || key == "slack_delivery_resolution.outgoing_message_id->slack_outgoing_message" || key == "slack_delivery_attempt.outgoing_message_id->slack_outgoing_message" || key == "gateway_job_attachment.job_id->gateway_job" {
+		if _, expected := cascades[key]; expected {
 			if action != "CASCADE" {
 				t.Fatalf("leaf relationship %s is %s", key, action)
 			}
@@ -92,8 +98,10 @@ func assertDeliveryCascades(t *testing.T, db *sql.DB) {
 		}
 	}
 	storetest.Must(t, rows.Err())
-	if len(cascades) != 4 {
-		t.Fatalf("expected exactly four leaf cascades, got %v", cascades)
+	for key, found := range cascades {
+		if !found {
+			t.Fatalf("missing leaf relationship %s", key)
+		}
 	}
 }
 

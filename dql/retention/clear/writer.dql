@@ -10,4 +10,4 @@
 #define($_ = $FirstID<int64>(param/firstId))
 #define($_ = $LastID<int64>(param/lastId))
 
-$dml.Execute("UPDATE slack_outgoing_message SET slack_message_text=NULL WHERE job_id=? AND id>=? AND id<=? AND slack_message_text IS NOT NULL", $Input.JobID, $Input.FirstID, $Input.LastID)
+$dml.Execute("UPDATE slack_outgoing_message SET slack_message_text=NULL,slack_message_blocks=NULL WHERE job_id=? AND id>=? AND id<=? AND (slack_message_text IS NOT NULL OR slack_message_blocks IS NOT NULL)", $Input.JobID, $Input.FirstID, $Input.LastID)

@@ -55,7 +55,7 @@ project's own container and persistent volume, bound to `127.0.0.1:3309`.
 then applies `script/mysql/schema_versioned.ddl`. All previous local gateway
 tables and rows are removed, including conversation mappings and pending work.
 The fixture applies the version-1 definition and the additive transitions to
-the current version 6, including attachment metadata, delivery-attempt diagnostics
+the current version 7, including attachment metadata, delivery-attempt diagnostics
 and Markdown split ancestry.
 
 The existing container, volume, server credentials and other databases are
@@ -65,7 +65,7 @@ process per database; this fixture is intended for local development only.
 Applying the versioned DDL directly is different: an empty database receives the
 version-1 baseline followed by the retention, attachment, attempt-history,
 diagnostics and split-ancestry transitions. Existing databases receive only their
-remaining ordered transitions; reapplication at version 6 preserves business
+remaining ordered transitions; reapplication at version 7 preserves business
 tables and data.
 Compatible unversioned gateway tables
 are retained through native `CREATE TABLE IF NOT EXISTS` when completing the

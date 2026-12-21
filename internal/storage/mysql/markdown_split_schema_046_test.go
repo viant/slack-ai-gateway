@@ -18,7 +18,9 @@ func TestMarkdownSplit046MySQLUpgradePreservesRowsAndAdoptsSkeemaShape(t *testin
 			freshDefinition := baselineSchemaSnapshot(t, db)
 			authenticationUpgradeExec(t, db,
 				"INSERT INTO slack_delivery_attempt(id,outgoing_message_id,attempt_number,started_at,details) VALUES(77,901,1,'2026-12-17','kept history')",
-				"ALTER TABLE slack_outgoing_message AUTO_INCREMENT=3000")
+				"ALTER TABLE slack_outgoing_message AUTO_INCREMENT=3000",
+				"DROP TABLE gateway_elicitation",
+				"ALTER TABLE slack_outgoing_message DROP COLUMN slack_message_blocks")
 			if shape == "legacy_v5" {
 				authenticationUpgradeExec(t, db, "ALTER TABLE slack_outgoing_message DROP INDEX slack_outgoing_message_parent,DROP COLUMN parent_outgoing_message_id,DROP COLUMN markdown_split_depth")
 			} else {

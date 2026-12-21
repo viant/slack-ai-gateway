@@ -130,7 +130,7 @@ func TestAttachmentSchemaCheck(t *testing.T) {
 }
 
 func TestBaselineRequiresOwnedRowCascades(t *testing.T) {
-	for _, table := range []string{"gateway_job_attachment", "slack_outgoing_message", "slack_delivery_resolution", "slack_delivery_attempt"} {
+	for _, table := range []string{"gateway_job_attachment", "gateway_elicitation", "slack_outgoing_message", "slack_delivery_resolution", "slack_delivery_attempt"} {
 		t.Run(table, func(t *testing.T) {
 			list, err := migrationList()
 			storetest.Must(t, err)
@@ -139,10 +139,13 @@ func TestBaselineRequiresOwnedRowCascades(t *testing.T) {
 				schema += migration.sql + "\n"
 			}
 			definitionTable := table
-			if table == "slack_outgoing_message" || table == "slack_delivery_resolution" {
-				definitionTable += "_040"
+			if strings.HasPrefix(table, "slack_") {
+				definitionTable += "_005"
 			}
 			start := strings.Index(schema, "CREATE TABLE "+definitionTable+" (")
+			if start < 0 {
+				t.Fatalf("missing definition for %s", definitionTable)
+			}
 			end := start + strings.Index(schema[start:], ");")
 			definition := strings.Replace(schema[start:end], " ON DELETE CASCADE", "", 1)
 			if definition == schema[start:end] {

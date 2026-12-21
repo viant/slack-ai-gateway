@@ -103,6 +103,15 @@ AND (candidate.conversation_binding_id IS NULL OR NOT EXISTS (
  ${embed:job_claim_sql:sql/account_eligibility.sql}
  UNION ALL
  SELECT i.id,i.slack_app_id,i.slack_workspace_id,candidate.slack_channel_id,candidate.slack_thread_root_message_id,
+  'account',e.next_attempt_at,NULL
+ FROM integration i JOIN gateway_job candidate ON candidate.integration_id=i.id JOIN gateway_elicitation e ON e.job_id=candidate.id
+ WHERE i.active=1 AND candidate.gateway_execution_state IN ('processing','querying')
+ AND candidate.backend_submission_started_at IS NOT NULL AND e.elicitation_state IN ('staged','pending')
+ AND EXISTS(SELECT 1 FROM conversation_binding binding WHERE binding.id=candidate.conversation_binding_id
+  AND binding.gateway_binding_state='ready' AND binding.retention_delete_started_at IS NULL)
+ ${embed:source_scope.sql}
+ UNION ALL
+ SELECT i.id,i.slack_app_id,i.slack_workspace_id,candidate.slack_channel_id,candidate.slack_thread_root_message_id,
   'outbound',CASE WHEN m.slack_delivery_state='failed' OR m.slack_delivery_attempts>=3 THEN NULL ELSE m.slack_delivery_next_attempt_at END,NULL
  FROM integration i JOIN integration owner ON owner.id=i.id OR (owner.active=0 AND owner.slack_app_id=i.slack_app_id AND owner.slack_workspace_id=i.slack_workspace_id)
  JOIN gateway_job candidate ON candidate.integration_id=owner.id JOIN slack_outgoing_message m ON m.job_id=candidate.id
@@ -145,6 +154,10 @@ AND (candidate.conversation_binding_id IS NULL OR NOT EXISTS (
  AND retired.retention_delete_started_at IS NOT NULL)) AND candidate.gateway_job_kind='prompt' AND candidate.slack_progress_state='ready'
   AND (owner.id=i.id OR candidate.gateway_execution_reason IN ('integration_changed','integration_removed') OR candidate.slack_progress_phase IN ('integration_changed','integration_removed'))
   AND (candidate.slack_progress_mode IN ('message','hybrid') OR candidate.slack_progress_message_id<>'')
+  AND (candidate.slack_progress_phase<>'waiting_for_user' OR candidate.slack_progress_message_id=''
+   OR candidate.slack_progress_revision>candidate.slack_progress_sent_revision
+   OR candidate.backend_observed_state<>'waiting_for_user' OR candidate.backend_observation_uncertain_since IS NOT NULL
+   OR candidate.gateway_execution_state IN ('completed','rejected','needs_review'))
  ${embed:source_scope.sql}
  UNION ALL
  SELECT i.id,i.slack_app_id,i.slack_workspace_id,candidate.slack_channel_id,candidate.slack_thread_root_message_id,

@@ -88,7 +88,11 @@ func (s *Store) workChanged(out *workflow.Output, action string) {
 			}
 			state.threads[key]++
 			previous := state.pending[key]
-			refresh := previous.Reconcile || action == "schedule_poll" || action == "finish_status" || action == "retry_delivery" || action == "finish_delivery"
+			refresh := previous.Reconcile
+			switch action {
+			case "schedule_poll", "finish_status", "retry_delivery", "finish_delivery", "elicitation_queue", "elicitation_finish":
+				refresh = true
+			}
 			state.pending[key] = gateway.WorkCandidate{IntegrationID: id, Thread: key,
 				Query: gateway.WorkHint{ProbeNow: previous.Query.ProbeNow || !out.AccountWork}, Account: gateway.WorkHint{ProbeNow: previous.Account.ProbeNow || out.AccountWork}, Outbound: gateway.WorkHint{ProbeNow: true}, Reconcile: refresh}
 		}

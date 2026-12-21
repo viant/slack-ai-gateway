@@ -105,6 +105,25 @@ func (x *execution) recover(ctx context.Context, _ *Input, out *Output) error {
 			}
 		}
 		r := jobUpdate(j)
+		for _, e := range j.GatewayElicitations {
+			if e != nil && (e.ElicitationState == "sending" || e.ElicitationState == "staged") {
+				patch := &jw.GatewayElicitation{}
+				patch.SetId(e.Id)
+				patch.SetElicitationState("pending")
+				patch.SetClaimCount(e.ClaimCount + 1)
+				patch.SetNextAttemptAt(timePointer(now))
+				if e.Attempts >= gateway.MaxElicitationAttempts {
+					patch.SetElicitationState("uncertain")
+					patch.SetLastError("response_unconfirmed")
+					patch.SetNextAttemptAt(nil)
+				}
+				patch.SetUpdatedAt(now)
+				r.GatewayElicitations = append(r.GatewayElicitations, patch)
+			}
+		}
+		if len(r.GatewayElicitations) != 0 {
+			r.SetGatewayElicitations(r.GatewayElicitations)
+		}
 		if j.BackendSubmissionStartedAt != nil {
 			r.SetGatewayExecutionState("querying")
 			r.SetBackendPollReady(1)

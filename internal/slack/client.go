@@ -29,7 +29,7 @@ func Connect(ctx context.Context, tokens config.SlackTokens, route gateway.Route
 	fileHTTPClient := *httpClient
 	fileHTTPClient.Timeout = fileDownloadTimeout
 	files := sdk.New(tokens.Bot, sdk.OptionDebug(false), sdk.OptionHTTPClient(&fileHTTPClient))
-	source := &Source{session: sdkSession{socketmode.New(client, socketmode.OptionDebug(false))}, route: route, botUserID: userID, log: logger, files: files}
+	source := &Source{session: sdkSession{socketmode.New(client, socketmode.OptionDebug(false))}, route: route, botUserID: userID, log: logger, files: files, views: client}
 	return source, &Sender{api: client, route: route}, nil
 }
 

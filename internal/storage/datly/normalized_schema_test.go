@@ -42,7 +42,7 @@ func TestNormalizedSchemaKeepsNativeSingleColumnReferences(t *testing.T) {
 					"integration":                     {"slack_app_id", "slack_workspace_id", "backend_principal_id"},
 					"gateway_job":                     {"gateway_request_id", "backend_submission_started_at", "slack_prompt_message_id", "slack_thread_root_message_id", "slack_conversation_type", "slack_progress_message_id", "slack_progress_state", "gateway_execution_state", "gateway_execution_updated_at", "gateway_status_updated_at", "conversation_binding_id", "prompt_text"},
 					"conversation_binding":            {"backend_conversation_id", "slack_thread_root_message_id", "gateway_binding_state", "backend_protocol_messages", "backend_protocol_state"},
-					"slack_outgoing_message":          {"slack_message_id", "slack_message_kind", "job_id", "slack_delivery_state"},
+					"slack_outgoing_message":          {"slack_message_id", "slack_message_kind", "job_id", "slack_delivery_state", "slack_message_blocks"},
 					"slack_agent_session_publication": {"initial_integration_id", "slack_thread_root_message_id", "latest_status_job_id", "status_source_job_id"},
 				}
 				for _, name := range required[table] {
@@ -64,7 +64,7 @@ func TestNormalizedSchemaKeepsNativeSingleColumnReferences(t *testing.T) {
 			}
 			for table, want := range map[string]int{
 				"integration": 0, "conversation_binding": 1, "gateway_job": 2,
-				"gateway_job_attachment": 1,
+				"gateway_job_attachment": 1, "gateway_elicitation": 1,
 				"slack_outgoing_message": 1, "slack_delivery_resolution": 1, "slack_delivery_attempt": 1,
 				"slack_agent_session_publication": 3,
 			} {

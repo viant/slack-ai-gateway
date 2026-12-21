@@ -16,7 +16,7 @@ func NewWriterHandlerQueueStatement(data any, input *Input, output *Output) erro
 	if !ok {
 		return fmt.Errorf("native buffered statement capability unavailable")
 	}
-	return capability.Execute("UPDATE slack_outgoing_message SET slack_message_text=NULL WHERE job_id=? AND id>=? AND id<=? AND slack_message_text IS NOT NULL", input.JobID, input.FirstID, input.LastID)
+	return capability.Execute("UPDATE slack_outgoing_message SET slack_message_text=NULL,slack_message_blocks=NULL WHERE job_id=? AND id>=? AND id<=? AND (slack_message_text IS NOT NULL OR slack_message_blocks IS NOT NULL)", input.JobID, input.FirstID, input.LastID)
 }
 
 type _NewWriterHandlerStatement struct{}

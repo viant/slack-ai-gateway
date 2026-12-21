@@ -10,6 +10,7 @@ type Input struct {
 	CurrentWriter                []*CurrentWriterView                `parameter:"CurrentWriter,kind=view,in=CurrentWriter,cardinality=Many" sql:"uri=internal_datly_write_writer:sql/current_writer.sql" view:"CurrentWriter,table=gateway_job"`
 	CurrentSlackOutgoingMessages []*CurrentSlackOutgoingMessagesView `parameter:"CurrentSlackOutgoingMessages,kind=view,in=CurrentSlackOutgoingMessages,cardinality=Many" sql:"uri=internal_datly_write_writer:sql/current_slack_outgoing_messages.sql" view:"CurrentSlackOutgoingMessages,table=slack_outgoing_message"`
 	CurrentGatewayJobAttachments []*CurrentGatewayJobAttachmentsView `parameter:"CurrentGatewayJobAttachments,kind=view,in=CurrentGatewayJobAttachments,cardinality=Many" sql:"uri=internal_datly_write_writer:sql/current_gateway_job_attachments.sql" view:"CurrentGatewayJobAttachments,table=gateway_job_attachment"`
+	CurrentGatewayElicitations   []*CurrentGatewayElicitationsView   `parameter:"CurrentGatewayElicitations,kind=view,in=CurrentGatewayElicitations,cardinality=Many" sql:"uri=internal_datly_write_writer:sql/current_gateway_elicitations.sql" view:"CurrentGatewayElicitations,table=gateway_elicitation"`
 	_writerHandlerReadIndexes    *WriterHandlerReadIndexes           `json:"-" sqlx:"-"`
 	Has                          *InputHas                           `json:"-" setMarker:"true" sqlx:"-" typeName:"InputHas"`
 }
@@ -21,4 +22,5 @@ type InputHas struct {
 	CurrentWriter                bool
 	CurrentSlackOutgoingMessages bool
 	CurrentGatewayJobAttachments bool
+	CurrentGatewayElicitations   bool
 }

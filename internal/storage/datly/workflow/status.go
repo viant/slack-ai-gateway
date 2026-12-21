@@ -13,12 +13,12 @@ import (
 // execution and delivery facts. It does not infer backend progress from time.
 type statusProjection struct {
 	gateway.GatewayJobProgress
-	jobState, outcome, previousPhase, reason string
-	uncertain, hasFiles, shortened           bool
-	refreshAt                                time.Time
-	sentRevision                             int64
-	pending, delivered, bad                  int
-	earlier, blocked                         bool
+	jobState, outcome, previousPhase, reason     string
+	uncertain, hasFiles, hasInputForm, shortened bool
+	refreshAt                                    time.Time
+	sentRevision                                 int64
+	pending, delivered, bad                      int
+	earlier, blocked                             bool
 }
 
 func (p statusProjection) phase(now time.Time) (string, bool) {
@@ -78,6 +78,10 @@ func (p statusProjection) phase(now time.Time) (string, bool) {
 		return "checking", false
 	}
 	switch p.ObservedState {
+	case "waiting_for_user":
+		if p.hasInputForm {
+			return "waiting_for_user", false
+		}
 	case "running":
 		return "running", false
 	case "queued":
@@ -196,7 +200,7 @@ func projectMessageStatus(j *graphread.GatewayJob, now time.Time) statusProjecti
 		},
 		jobState: j.GatewayExecutionState, outcome: s.GatewayExecutionOutcome, previousPhase: s.SlackProgressPhase, reason: j.GatewayExecutionReason,
 		uncertain: s.BackendObservationUncertainSince != nil, refreshAt: deref(s.SlackProgressRefreshAt), sentRevision: int64(s.SlackProgressSentRevision),
-		earlier: j.Earlier != 0, blocked: j.Blocked != 0, hasFiles: j.PromptHasAttachments != 0,
+		earlier: j.Earlier != 0, blocked: j.Blocked != 0, hasFiles: j.PromptHasAttachments != 0, hasInputForm: len(j.GatewayElicitations) > 0,
 	}
 	if j.IntegrationActive == 0 && gateway.IntegrationTermination(s.SlackProgressPhase) {
 		p.reason = s.SlackProgressPhase
@@ -205,7 +209,8 @@ func projectMessageStatus(j *graphread.GatewayJob, now time.Time) statusProjecti
 		p.ObservedAt = *s.BackendObservedAt
 	}
 	for _, d := range j.SlackOutgoingMessages {
-		if d.SlackMessageKind == gateway.DeliveryAuthenticationNotice || d.SlackMessageKind == gateway.DeliveryFailureNotice {
+		switch d.SlackMessageKind {
+		case gateway.DeliveryAuthenticationNotice, gateway.DeliveryElicitationNotice, gateway.DeliveryFailureNotice:
 			continue
 		}
 		switch d.SlackDeliveryState {
@@ -296,7 +301,7 @@ func (e *execution) claimMessageStatus(ctx context.Context, now time.Time, kind 
 		if kind == "urgent" && !urgent {
 			continue
 		}
-		if kind == "heartbeat" && (urgent || p.Terminal || p.refreshAt.After(now)) {
+		if kind == "heartbeat" && (urgent || p.Terminal || p.Phase == "waiting_for_user" || p.refreshAt.After(now)) {
 			continue
 		}
 		p.Revision++
@@ -391,7 +396,7 @@ func (e *execution) finishStatus(ctx context.Context, in *Input, out *Output) er
 	}
 	if !r.NextRefreshAt.IsZero() {
 		status.SetSlackProgressRefreshAt(timePointer(r.NextRefreshAt))
-	} else if s.FinalDeliveryStatus() {
+	} else if s.FinalDeliveryStatus() || s.Phase == "waiting_for_user" {
 		status.SetSlackProgressRefreshAt(nil)
 	}
 	status.SetSlackProgressNextAttemptAt(timePointer(r.RetryAt))

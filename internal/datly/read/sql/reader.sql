@@ -35,7 +35,34 @@ SELECT * FROM  (SELECT j.*,
  AND j.gateway_execution_reason<>'conversation_closed' AND SUBSTR(j.gateway_execution_reason,1,20)<>'conversation_closed:')
  AS delivery_blocked
 FROM gateway_job j
-#if(($Mode == "claim") || ($Mode == "claim_account"))
+#if($Mode == "claim_elicitation")
+WHERE j.id=(SELECT e.job_id FROM gateway_elicitation e JOIN gateway_job owner_job ON owner_job.id=e.job_id
+ WHERE owner_job.integration_id=$IntegrationID AND owner_job.gateway_execution_state IN ('processing','querying')
+ AND EXISTS(SELECT 1 FROM integration active_i WHERE active_i.id=owner_job.integration_id AND active_i.active=1)
+ AND EXISTS(SELECT 1 FROM conversation_binding binding WHERE binding.id=owner_job.conversation_binding_id
+  AND binding.gateway_binding_state='ready' AND binding.retention_delete_started_at IS NULL)
+ AND owner_job.backend_submission_started_at IS NOT NULL AND e.elicitation_state IN ('staged','pending')
+ AND (e.next_attempt_at IS NULL OR e.next_attempt_at<=$Now)
+ #if($PhysicalThread)
+ AND owner_job.slack_channel_id=$ChannelID AND owner_job.slack_thread_root_message_id=$SlackThreadRootMessageID
+ AND EXISTS(SELECT 1 FROM integration owner_i WHERE owner_i.id=owner_job.integration_id AND owner_i.slack_app_id=$AppID AND owner_i.slack_workspace_id=$WorkspaceID)
+ #end
+ ORDER BY e.id LIMIT 1)
+#if($PhysicalThread)
+ AND j.slack_channel_id=$ChannelID AND j.slack_thread_root_message_id=$SlackThreadRootMessageID
+ AND EXISTS (SELECT 1 FROM integration thread_integration WHERE thread_integration.id=j.integration_id
+  AND thread_integration.slack_app_id=$AppID AND thread_integration.slack_workspace_id=$WorkspaceID)
+#end
+
+AND (j.conversation_binding_id IS NULL OR NOT EXISTS (
+ SELECT 1 FROM conversation_binding retired JOIN integration retired_owner ON retired_owner.id=retired.integration_id
+ JOIN integration source_owner ON source_owner.id=j.integration_id
+ WHERE retired_owner.slack_app_id=source_owner.slack_app_id AND retired_owner.slack_workspace_id=source_owner.slack_workspace_id
+ AND retired.slack_channel_id=j.slack_channel_id AND retired.slack_thread_root_message_id=j.slack_thread_root_message_id
+ AND retired.retention_delete_started_at IS NOT NULL))
+
+ORDER BY j.id LIMIT 1
+#elseif(($Mode == "claim") || ($Mode == "claim_account"))
 WHERE j.id = (
  SELECT eligible.id FROM (
   SELECT candidate.id FROM gateway_job candidate
@@ -127,7 +154,7 @@ AND (j.integration_id=$IntegrationID OR (
  #end
  )
  AND (j.slack_progress_state='ready' OR (j.slack_progress_state='settled' AND j.slack_progress_phase='delivery_uncertain'
- AND NOT EXISTS (SELECT 1 FROM slack_outgoing_message o WHERE o.job_id=j.id AND o.slack_message_kind<>'delivery_failure_notice' AND o.slack_delivery_state IN ('failed','delivery_unknown','abandoned'))
+ AND NOT EXISTS (SELECT 1 FROM slack_outgoing_message o WHERE o.job_id=j.id AND o.slack_message_kind NOT IN ('delivery_failure_notice','elicitation_notice') AND o.slack_delivery_state IN ('failed','delivery_unknown','abandoned'))
  AND NOT (EXISTS(SELECT 1 FROM slack_outgoing_message pending_part
  JOIN slack_outgoing_message earlier ON (
  CASE WHEN earlier.slack_message_kind IN ('response','response_truncated') THEN (SELECT MIN(response_order.id) FROM slack_outgoing_message response_order WHERE response_order.job_id=earlier.job_id AND response_order.slack_message_kind IN ('response','response_truncated')) ELSE earlier.id END,
@@ -146,9 +173,9 @@ AND (j.integration_id=$IntegrationID OR (
  #if($Mode != "backend_status")
  AND (j.slack_progress_message_id='' OR j.slack_progress_revision>j.slack_progress_sent_revision
   OR j.slack_progress_phase IN ('backend_recovering','backend_blocked')
-  OR j.slack_progress_refresh_at IS NULL OR j.slack_progress_refresh_at <= $Now
+  OR (j.slack_progress_phase<>'waiting_for_user' AND (j.slack_progress_refresh_at IS NULL OR j.slack_progress_refresh_at <= $Now))
   OR (j.slack_progress_phase='delivery_uncertain' AND NOT EXISTS (SELECT 1 FROM slack_outgoing_message settled_part
-   WHERE settled_part.job_id=j.id AND settled_part.slack_message_kind<>'delivery_failure_notice' AND settled_part.slack_delivery_state IN ('failed','delivery_unknown','abandoned'))))
+   WHERE settled_part.job_id=j.id AND settled_part.slack_message_kind NOT IN ('delivery_failure_notice','elicitation_notice') AND settled_part.slack_delivery_state IN ('failed','delivery_unknown','abandoned'))))
  #end
 AND NOT EXISTS (SELECT 1 FROM gateway_job sj
  JOIN integration si ON si.id=sj.integration_id JOIN integration oi ON oi.id=j.integration_id

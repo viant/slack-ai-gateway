@@ -22,6 +22,7 @@ type SlackOutgoingMessage struct {
 	SlackMessageFormat         string                     `json:"slackMessageFormat" sqlx:"slack_message_format,required=true"`
 	ParentOutgoingMessageId    *int                       `json:"parentOutgoingMessageId" sqlx:"parent_outgoing_message_id"`
 	MarkdownSplitDepth         int                        `json:"markdownSplitDepth" sqlx:"markdown_split_depth,required=true"`
+	SlackMessageBlocks         *string                    `json:"slackMessageBlocks" sqlx:"slack_message_blocks"`
 	IntegrationId              int                        `json:"integrationId" sqlx:"integration_id"`
 	JobReason                  string                     `json:"jobReason" sqlx:"job_reason"`
 	SlackAppId                 string                     `json:"slackAppId" sqlx:"slack_app_id"`

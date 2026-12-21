@@ -129,6 +129,7 @@ func StatusText(s GatewayJobProgress, now time.Time, displayName string) string 
 		"blocked":                    "This request is blocked by an earlier request that needs operator attention.",
 		"contacting":                 contacting,
 		"uploading":                  "Preparing your files…",
+		"waiting_for_user":           "Needs your input. Open the form in this thread to continue.",
 		"attachment_failed":          "The files could not be prepared. Your question was not submitted.",
 		"running":                    working,
 		"backend_queued":             queued,
@@ -163,6 +164,9 @@ func StatusText(s GatewayJobProgress, now time.Time, displayName string) string 
 		case "authentication_unavailable":
 			text = session + " is temporarily unavailable. This question was not submitted; please try again later."
 		}
+	}
+	if s.Phase == "waiting_for_user" {
+		return RenderText(text)[0].Text
 	}
 	elapsed := max(time.Duration(0), now.Sub(s.CreatedAt)).Truncate(time.Second)
 	return RenderText(fmt.Sprintf("%s Elapsed: %s.", text, elapsed))[0].Text
@@ -371,7 +375,7 @@ func (w *StatusWorker) statusResult(s GatewayJobProgress, result StatusResult, c
 	return OutboundResult{Err: cause, NotBefore: result.RateLimitedUntil,
 		commitFailed: func(err error) { w.logStatusReceiptFailure(s, result, err) }, commit: func(ctx context.Context, local Store) error {
 			now := w.now()
-			if (result.SlackTS != "" || result.Acknowledged) && !s.FinalDeliveryStatus() {
+			if (result.SlackTS != "" || result.Acknowledged) && !s.FinalDeliveryStatus() && s.Phase != "waiting_for_user" {
 				interval := w.RefreshInterval
 				if interval <= 0 {
 					interval = DefaultStatusRefresh

@@ -242,6 +242,11 @@ func (r *Runtime) runPrepared(ctx context.Context, scheduler *workScheduler) err
 	ready := make(chan struct{})
 	var once sync.Once
 	sourceDone := make(chan error, 1)
+	if source, ok := r.Source.(interface {
+		SetElicitationHandler(gateway.ElicitationInteractionHandler)
+	}); ok {
+		source.SetElicitationHandler(&gateway.ElicitationService{Store: r.Store, Policy: r.Policy, Clients: r.Clients, DisplayName: r.DisplayName})
+	}
 	go func() {
 		sourceDone <- r.Source.Run(sourceCtx, gateway.Intake{Store: r.Store, Route: r.Route, StatusMode: r.StatusMode, Backend: r.Backend}, func() { once.Do(func() { close(ready) }) })
 	}()
@@ -339,8 +344,10 @@ func (r *Runtime) runPrepared(ctx context.Context, scheduler *workScheduler) err
 	select {
 	case <-ready:
 		files, _ := r.Source.(gateway.FileDownloader)
+		elicitationUI, _ := r.Source.(gateway.ElicitationUI)
 		w := gateway.Worker{Store: r.Store, Policy: r.Policy, Clients: r.Clients, Backend: r.Backend, UserAuthentication: r.UserAuthentication, Files: files, AgentID: r.AgentID, Execute: execute,
-			ResponseMode: r.ResponseMode, DisplayName: r.DisplayName, Log: log,
+			ElicitationUI: elicitationUI,
+			ResponseMode:  r.ResponseMode, DisplayName: r.DisplayName, Log: log,
 			OnThreadClosed: func(jobID int64, requestID, reason string) {
 				log.Warn("thread_closed", "job_id", jobID, "gateway_request_id", requestID, "reason", reason)
 			}}
@@ -362,7 +369,7 @@ func (r *Runtime) runPrepared(ctx context.Context, scheduler *workScheduler) err
 			}}
 		outbound = &gateway.OutboundWorker{SlackOutgoingMessage: &delivery, Status: statuses, Interval: time.Second}
 		scheduler.register(&scheduledRuntime{id: integrationID, ctx: workCtx, canStart: canStart,
-			query: w.Step, account: w.StepAccount, outbound: outbound.Step, nextSend: outbound.NextReadyAt,
+			query: w.Step, account: w.StepControl, outbound: outbound.Step, nextSend: outbound.NextReadyAt,
 			threadStore: func(key gateway.PhysicalThreadKey) gateway.Store { return gateway.ForThread(r.Store, key) },
 			queryThread: func(ctx context.Context, key gateway.PhysicalThreadKey) (bool, error) {
 				threadWorker := w
@@ -372,7 +379,7 @@ func (r *Runtime) runPrepared(ctx context.Context, scheduler *workScheduler) err
 			accountThread: func(ctx context.Context, key gateway.PhysicalThreadKey) (bool, error) {
 				threadWorker := w
 				threadWorker.Store = gateway.ForThread(r.Store, key)
-				return threadWorker.StepAccount(ctx)
+				return threadWorker.StepControl(ctx)
 			},
 			prepareOutbound: func(ctx context.Context, _ gateway.PhysicalThreadKey, local gateway.Store) (*gateway.PreparedOutbound, error) {
 				return outbound.Prepare(ctx, local)

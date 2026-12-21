@@ -275,7 +275,7 @@ func (w *DeliveryWorker) notSent(d SlackOutgoingMessage, notice *ReplyPart, caus
 	} else if errors.Is(cause, ErrSlackAuth) {
 		result.Category = "slack_auth_rejected"
 	}
-	if d.Kind == DeliveryAuthenticationNotice && errors.Is(cause, ErrMetadataUnavailable) {
+	if (d.Kind == DeliveryAuthenticationNotice || d.Kind == DeliveryElicitationNotice) && errors.Is(cause, ErrMetadataUnavailable) {
 		cause = nil // Existing temporary per-user metadata failure is nonfatal.
 	}
 	return w.deliveryResult(d, result, cause)

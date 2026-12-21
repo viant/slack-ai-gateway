@@ -147,7 +147,8 @@ func (s *Store) checkSchema(ctx context.Context) error {
 		"SELECT id,integration_id,slack_user_id,slack_user_display_name,backend_principal_id,session_value,session_state,session_revision,created_at,updated_at FROM backend_user_session LIMIT 0",
 		"SELECT id,backend_user_session_id,job_id,session_revision,login_ticket_hash,oauth_state_hash,browser_binding_hash,login_state,expires_at,created_at,updated_at FROM backend_login_attempt LIMIT 0",
 		"SELECT id,job_id,attachment_index,slack_file_id,file_name,mime_type,size_bytes,upload_state,upload_reason,backend_file_id,backend_file_uri,created_at,updated_at FROM gateway_job_attachment LIMIT 0",
-		"SELECT id,job_id,slack_message_index,slack_message_text,slack_message_kind,slack_delivery_state,slack_delivery_attempts,slack_delivery_next_attempt_at,slack_message_id,created_at,updated_at,slack_message_format,parent_outgoing_message_id,markdown_split_depth FROM slack_outgoing_message LIMIT 0",
+		"SELECT id,job_id,backend_elicitation_id,request_json,schema_hash,elicitation_state,response_json,slack_view_id,slack_view_hash,claim_count,attempts,next_attempt_at,last_error,invitation_index,created_at,updated_at FROM gateway_elicitation LIMIT 0",
+		"SELECT id,job_id,slack_message_index,slack_message_text,slack_message_blocks,slack_message_kind,slack_delivery_state,slack_delivery_attempts,slack_delivery_next_attempt_at,slack_message_id,created_at,updated_at,slack_message_format,parent_outgoing_message_id,markdown_split_depth FROM slack_outgoing_message LIMIT 0",
 		"SELECT id,outgoing_message_id,resolution_action,slack_message_id,duplicate_delivery_risk_accepted,created_at FROM slack_delivery_resolution LIMIT 0",
 		"SELECT id,outgoing_message_id,attempt_number,started_at,finished_at,outcome,error_code,error_category,http_status,duration_ms,details,slack_message_id,operation,stage,error_origin,decision,max_attempts,retry_after_ms,next_attempt_at,payload_kind,payload_format,payload_characters,payload_bytes,payload_sha256,slack_request_id,application_version FROM slack_delivery_attempt LIMIT 0",
 		"SELECT id,initial_integration_id,slack_channel_id,slack_thread_root_message_id,latest_status_job_id,status_source_job_id,slack_initiator_user_id,slack_agent_desired_status,slack_agent_observed_status,slack_session_observed_status,slack_publication_revision,slack_publication_sent_revision,slack_publication_claimed_revision,slack_publication_state,slack_publication_attempts,slack_publication_next_attempt_at,slack_publication_refresh_at,slack_publication_rate_limited_until,slack_publication_first_sent_at,slack_publication_last_sent_at,slack_publication_reason,slack_publication_warning,created_at,updated_at FROM slack_agent_session_publication LIMIT 0",
@@ -176,20 +177,25 @@ func (s *Store) checkSchema(ctx context.Context) error {
 	if sessionIndexColumns != "backend_user_session_id,session_revision,id" {
 		return fmt.Errorf("incompatible gateway login attempt session index")
 	}
-	for _, index := range []struct{ name, columns string }{
-		{"gateway_job_attachment_job_position", "job_id,attachment_index"},
-		{"gateway_job_attachment_job_file", "job_id,slack_file_id"},
+	for _, index := range []struct {
+		table, name, columns string
+		unique               int
+	}{
+		{"gateway_job_attachment", "gateway_job_attachment_job_position", "job_id,attachment_index", 1},
+		{"gateway_job_attachment", "gateway_job_attachment_job_file", "job_id,slack_file_id", 1},
+		{"gateway_elicitation", "gateway_elicitation_job_native", "job_id,backend_elicitation_id", 1},
+		{"gateway_elicitation", "gateway_elicitation_pending", "elicitation_state,next_attempt_at,job_id,id", 0},
 	} {
 		var columns string
-		var unique int
+		var count int
 		if err = tx.QueryRowContext(ctx, "SELECT GROUP_CONCAT(name,',') FROM (SELECT name FROM pragma_index_info(?) ORDER BY seqno)", index.name).Scan(&columns); err != nil {
-			return fmt.Errorf("incompatible gateway attachment index %s: %w", index.name, err)
+			return fmt.Errorf("incompatible gateway index %s: %w", index.name, err)
 		}
-		if err = tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM pragma_index_list('gateway_job_attachment') WHERE name=? AND "unique"=1 AND partial=0`, index.name).Scan(&unique); err != nil {
+		if err = tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM pragma_index_list(?) WHERE name=? AND "unique"=? AND partial=0`, index.table, index.name, index.unique).Scan(&count); err != nil {
 			return err
 		}
-		if columns != index.columns || unique != 1 {
-			return fmt.Errorf("incompatible gateway attachment index %s", index.name)
+		if columns != index.columns || count != 1 {
+			return fmt.Errorf("incompatible gateway index %s", index.name)
 		}
 	}
 	for _, leaf := range []struct{ table, column, parent string }{
@@ -197,6 +203,7 @@ func (s *Store) checkSchema(ctx context.Context) error {
 		{"slack_delivery_resolution", "outgoing_message_id", "slack_outgoing_message"},
 		{"slack_delivery_attempt", "outgoing_message_id", "slack_outgoing_message"},
 		{"gateway_job_attachment", "job_id", "gateway_job"},
+		{"gateway_elicitation", "job_id", "gateway_job"},
 	} {
 		var count int
 		if err = tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM pragma_foreign_key_list(?) WHERE "from"=? AND "table"=? AND "to"='id' AND on_delete='CASCADE'`, leaf.table, leaf.column, leaf.parent).Scan(&count); err != nil {

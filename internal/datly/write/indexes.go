@@ -2689,6 +2689,55 @@ func (index WriterHandlerCurrentSlackOutgoingMessagesGroupedByMarkdownSplitDepth
 	_, ok := index[key]
 	return ok
 }
+func WriterHandlerCurrentSlackOutgoingMessagesIndexBySlackMessageBlocksKey(value *CurrentSlackOutgoingMessagesView) (string, bool) {
+	var zero string
+	if value == nil {
+		return zero, false
+	}
+	if value.SlackMessageBlocks == nil {
+		return zero, false
+	}
+	return *value.SlackMessageBlocks, true
+}
+
+type WriterHandlerCurrentSlackOutgoingMessagesIndexedBySlackMessageBlocks map[string]*CurrentSlackOutgoingMessagesView
+
+func (rows WriterHandlerCurrentSlackOutgoingMessagesSlice) IndexBySlackMessageBlocks() (WriterHandlerCurrentSlackOutgoingMessagesIndexedBySlackMessageBlocks, error) {
+	result := make(WriterHandlerCurrentSlackOutgoingMessagesIndexedBySlackMessageBlocks)
+	for _, row := range rows {
+		key, ok := WriterHandlerCurrentSlackOutgoingMessagesIndexBySlackMessageBlocksKey(row)
+		if !ok {
+			continue
+		}
+		if _, exists := result[key]; exists {
+			return nil, fmt.Errorf("ambiguous application index WriterHandlerCurrentSlackOutgoingMessagesSlice.IndexBySlackMessageBlocks")
+		}
+		result[key] = row
+	}
+	return result, nil
+}
+func (index WriterHandlerCurrentSlackOutgoingMessagesIndexedBySlackMessageBlocks) Has(key string) bool {
+	_, ok := index[key]
+	return ok
+}
+
+type WriterHandlerCurrentSlackOutgoingMessagesGroupedBySlackMessageBlocks map[string][]*CurrentSlackOutgoingMessagesView
+
+func (rows WriterHandlerCurrentSlackOutgoingMessagesSlice) GroupBySlackMessageBlocks() WriterHandlerCurrentSlackOutgoingMessagesGroupedBySlackMessageBlocks {
+	result := make(WriterHandlerCurrentSlackOutgoingMessagesGroupedBySlackMessageBlocks)
+	for _, row := range rows {
+		key, ok := WriterHandlerCurrentSlackOutgoingMessagesIndexBySlackMessageBlocksKey(row)
+		if !ok {
+			continue
+		}
+		result[key] = append(result[key], row)
+	}
+	return result
+}
+func (index WriterHandlerCurrentSlackOutgoingMessagesGroupedBySlackMessageBlocks) Has(key string) bool {
+	_, ok := index[key]
+	return ok
+}
 
 type WriterHandlerCurrentGatewayJobAttachmentsSlice []*CurrentGatewayJobAttachmentsView
 
@@ -3300,6 +3349,751 @@ func (index WriterHandlerCurrentGatewayJobAttachmentsGroupedByUpdatedAt) Has(key
 	return ok
 }
 
+type WriterHandlerCurrentGatewayElicitationsSlice []*CurrentGatewayElicitationsView
+
+func WriterHandlerCurrentGatewayElicitationsIndexByIdKey(value *CurrentGatewayElicitationsView) (int, bool) {
+	var zero int
+	if value == nil {
+		return zero, false
+	}
+	return value.Id, true
+}
+
+type WriterHandlerCurrentGatewayElicitationsIndexedById map[int]*CurrentGatewayElicitationsView
+
+func (rows WriterHandlerCurrentGatewayElicitationsSlice) IndexById() (WriterHandlerCurrentGatewayElicitationsIndexedById, error) {
+	result := make(WriterHandlerCurrentGatewayElicitationsIndexedById)
+	for _, row := range rows {
+		key, ok := WriterHandlerCurrentGatewayElicitationsIndexByIdKey(row)
+		if !ok {
+			continue
+		}
+		if _, exists := result[key]; exists {
+			return nil, fmt.Errorf("ambiguous application index WriterHandlerCurrentGatewayElicitationsSlice.IndexById")
+		}
+		result[key] = row
+	}
+	return result, nil
+}
+func (index WriterHandlerCurrentGatewayElicitationsIndexedById) Has(key int) bool {
+	_, ok := index[key]
+	return ok
+}
+
+type WriterHandlerCurrentGatewayElicitationsGroupedById map[int][]*CurrentGatewayElicitationsView
+
+func (rows WriterHandlerCurrentGatewayElicitationsSlice) GroupById() WriterHandlerCurrentGatewayElicitationsGroupedById {
+	result := make(WriterHandlerCurrentGatewayElicitationsGroupedById)
+	for _, row := range rows {
+		key, ok := WriterHandlerCurrentGatewayElicitationsIndexByIdKey(row)
+		if !ok {
+			continue
+		}
+		result[key] = append(result[key], row)
+	}
+	return result
+}
+func (index WriterHandlerCurrentGatewayElicitationsGroupedById) Has(key int) bool {
+	_, ok := index[key]
+	return ok
+}
+func WriterHandlerCurrentGatewayElicitationsIndexByJobIdKey(value *CurrentGatewayElicitationsView) (int, bool) {
+	var zero int
+	if value == nil {
+		return zero, false
+	}
+	return value.JobId, true
+}
+
+type WriterHandlerCurrentGatewayElicitationsIndexedByJobId map[int]*CurrentGatewayElicitationsView
+
+func (rows WriterHandlerCurrentGatewayElicitationsSlice) IndexByJobId() (WriterHandlerCurrentGatewayElicitationsIndexedByJobId, error) {
+	result := make(WriterHandlerCurrentGatewayElicitationsIndexedByJobId)
+	for _, row := range rows {
+		key, ok := WriterHandlerCurrentGatewayElicitationsIndexByJobIdKey(row)
+		if !ok {
+			continue
+		}
+		if _, exists := result[key]; exists {
+			return nil, fmt.Errorf("ambiguous application index WriterHandlerCurrentGatewayElicitationsSlice.IndexByJobId")
+		}
+		result[key] = row
+	}
+	return result, nil
+}
+func (index WriterHandlerCurrentGatewayElicitationsIndexedByJobId) Has(key int) bool {
+	_, ok := index[key]
+	return ok
+}
+
+type WriterHandlerCurrentGatewayElicitationsGroupedByJobId map[int][]*CurrentGatewayElicitationsView
+
+func (rows WriterHandlerCurrentGatewayElicitationsSlice) GroupByJobId() WriterHandlerCurrentGatewayElicitationsGroupedByJobId {
+	result := make(WriterHandlerCurrentGatewayElicitationsGroupedByJobId)
+	for _, row := range rows {
+		key, ok := WriterHandlerCurrentGatewayElicitationsIndexByJobIdKey(row)
+		if !ok {
+			continue
+		}
+		result[key] = append(result[key], row)
+	}
+	return result
+}
+func (index WriterHandlerCurrentGatewayElicitationsGroupedByJobId) Has(key int) bool {
+	_, ok := index[key]
+	return ok
+}
+func WriterHandlerCurrentGatewayElicitationsIndexByBackendElicitationIdKey(value *CurrentGatewayElicitationsView) (string, bool) {
+	var zero string
+	if value == nil {
+		return zero, false
+	}
+	return value.BackendElicitationId, true
+}
+
+type WriterHandlerCurrentGatewayElicitationsIndexedByBackendElicitationId map[string]*CurrentGatewayElicitationsView
+
+func (rows WriterHandlerCurrentGatewayElicitationsSlice) IndexByBackendElicitationId() (WriterHandlerCurrentGatewayElicitationsIndexedByBackendElicitationId, error) {
+	result := make(WriterHandlerCurrentGatewayElicitationsIndexedByBackendElicitationId)
+	for _, row := range rows {
+		key, ok := WriterHandlerCurrentGatewayElicitationsIndexByBackendElicitationIdKey(row)
+		if !ok {
+			continue
+		}
+		if _, exists := result[key]; exists {
+			return nil, fmt.Errorf("ambiguous application index WriterHandlerCurrentGatewayElicitationsSlice.IndexByBackendElicitationId")
+		}
+		result[key] = row
+	}
+	return result, nil
+}
+func (index WriterHandlerCurrentGatewayElicitationsIndexedByBackendElicitationId) Has(key string) bool {
+	_, ok := index[key]
+	return ok
+}
+
+type WriterHandlerCurrentGatewayElicitationsGroupedByBackendElicitationId map[string][]*CurrentGatewayElicitationsView
+
+func (rows WriterHandlerCurrentGatewayElicitationsSlice) GroupByBackendElicitationId() WriterHandlerCurrentGatewayElicitationsGroupedByBackendElicitationId {
+	result := make(WriterHandlerCurrentGatewayElicitationsGroupedByBackendElicitationId)
+	for _, row := range rows {
+		key, ok := WriterHandlerCurrentGatewayElicitationsIndexByBackendElicitationIdKey(row)
+		if !ok {
+			continue
+		}
+		result[key] = append(result[key], row)
+	}
+	return result
+}
+func (index WriterHandlerCurrentGatewayElicitationsGroupedByBackendElicitationId) Has(key string) bool {
+	_, ok := index[key]
+	return ok
+}
+func WriterHandlerCurrentGatewayElicitationsIndexByRequestJsonKey(value *CurrentGatewayElicitationsView) (string, bool) {
+	var zero string
+	if value == nil {
+		return zero, false
+	}
+	return value.RequestJson, true
+}
+
+type WriterHandlerCurrentGatewayElicitationsIndexedByRequestJson map[string]*CurrentGatewayElicitationsView
+
+func (rows WriterHandlerCurrentGatewayElicitationsSlice) IndexByRequestJson() (WriterHandlerCurrentGatewayElicitationsIndexedByRequestJson, error) {
+	result := make(WriterHandlerCurrentGatewayElicitationsIndexedByRequestJson)
+	for _, row := range rows {
+		key, ok := WriterHandlerCurrentGatewayElicitationsIndexByRequestJsonKey(row)
+		if !ok {
+			continue
+		}
+		if _, exists := result[key]; exists {
+			return nil, fmt.Errorf("ambiguous application index WriterHandlerCurrentGatewayElicitationsSlice.IndexByRequestJson")
+		}
+		result[key] = row
+	}
+	return result, nil
+}
+func (index WriterHandlerCurrentGatewayElicitationsIndexedByRequestJson) Has(key string) bool {
+	_, ok := index[key]
+	return ok
+}
+
+type WriterHandlerCurrentGatewayElicitationsGroupedByRequestJson map[string][]*CurrentGatewayElicitationsView
+
+func (rows WriterHandlerCurrentGatewayElicitationsSlice) GroupByRequestJson() WriterHandlerCurrentGatewayElicitationsGroupedByRequestJson {
+	result := make(WriterHandlerCurrentGatewayElicitationsGroupedByRequestJson)
+	for _, row := range rows {
+		key, ok := WriterHandlerCurrentGatewayElicitationsIndexByRequestJsonKey(row)
+		if !ok {
+			continue
+		}
+		result[key] = append(result[key], row)
+	}
+	return result
+}
+func (index WriterHandlerCurrentGatewayElicitationsGroupedByRequestJson) Has(key string) bool {
+	_, ok := index[key]
+	return ok
+}
+func WriterHandlerCurrentGatewayElicitationsIndexBySchemaHashKey(value *CurrentGatewayElicitationsView) (string, bool) {
+	var zero string
+	if value == nil {
+		return zero, false
+	}
+	return value.SchemaHash, true
+}
+
+type WriterHandlerCurrentGatewayElicitationsIndexedBySchemaHash map[string]*CurrentGatewayElicitationsView
+
+func (rows WriterHandlerCurrentGatewayElicitationsSlice) IndexBySchemaHash() (WriterHandlerCurrentGatewayElicitationsIndexedBySchemaHash, error) {
+	result := make(WriterHandlerCurrentGatewayElicitationsIndexedBySchemaHash)
+	for _, row := range rows {
+		key, ok := WriterHandlerCurrentGatewayElicitationsIndexBySchemaHashKey(row)
+		if !ok {
+			continue
+		}
+		if _, exists := result[key]; exists {
+			return nil, fmt.Errorf("ambiguous application index WriterHandlerCurrentGatewayElicitationsSlice.IndexBySchemaHash")
+		}
+		result[key] = row
+	}
+	return result, nil
+}
+func (index WriterHandlerCurrentGatewayElicitationsIndexedBySchemaHash) Has(key string) bool {
+	_, ok := index[key]
+	return ok
+}
+
+type WriterHandlerCurrentGatewayElicitationsGroupedBySchemaHash map[string][]*CurrentGatewayElicitationsView
+
+func (rows WriterHandlerCurrentGatewayElicitationsSlice) GroupBySchemaHash() WriterHandlerCurrentGatewayElicitationsGroupedBySchemaHash {
+	result := make(WriterHandlerCurrentGatewayElicitationsGroupedBySchemaHash)
+	for _, row := range rows {
+		key, ok := WriterHandlerCurrentGatewayElicitationsIndexBySchemaHashKey(row)
+		if !ok {
+			continue
+		}
+		result[key] = append(result[key], row)
+	}
+	return result
+}
+func (index WriterHandlerCurrentGatewayElicitationsGroupedBySchemaHash) Has(key string) bool {
+	_, ok := index[key]
+	return ok
+}
+func WriterHandlerCurrentGatewayElicitationsIndexByElicitationStateKey(value *CurrentGatewayElicitationsView) (string, bool) {
+	var zero string
+	if value == nil {
+		return zero, false
+	}
+	return value.ElicitationState, true
+}
+
+type WriterHandlerCurrentGatewayElicitationsIndexedByElicitationState map[string]*CurrentGatewayElicitationsView
+
+func (rows WriterHandlerCurrentGatewayElicitationsSlice) IndexByElicitationState() (WriterHandlerCurrentGatewayElicitationsIndexedByElicitationState, error) {
+	result := make(WriterHandlerCurrentGatewayElicitationsIndexedByElicitationState)
+	for _, row := range rows {
+		key, ok := WriterHandlerCurrentGatewayElicitationsIndexByElicitationStateKey(row)
+		if !ok {
+			continue
+		}
+		if _, exists := result[key]; exists {
+			return nil, fmt.Errorf("ambiguous application index WriterHandlerCurrentGatewayElicitationsSlice.IndexByElicitationState")
+		}
+		result[key] = row
+	}
+	return result, nil
+}
+func (index WriterHandlerCurrentGatewayElicitationsIndexedByElicitationState) Has(key string) bool {
+	_, ok := index[key]
+	return ok
+}
+
+type WriterHandlerCurrentGatewayElicitationsGroupedByElicitationState map[string][]*CurrentGatewayElicitationsView
+
+func (rows WriterHandlerCurrentGatewayElicitationsSlice) GroupByElicitationState() WriterHandlerCurrentGatewayElicitationsGroupedByElicitationState {
+	result := make(WriterHandlerCurrentGatewayElicitationsGroupedByElicitationState)
+	for _, row := range rows {
+		key, ok := WriterHandlerCurrentGatewayElicitationsIndexByElicitationStateKey(row)
+		if !ok {
+			continue
+		}
+		result[key] = append(result[key], row)
+	}
+	return result
+}
+func (index WriterHandlerCurrentGatewayElicitationsGroupedByElicitationState) Has(key string) bool {
+	_, ok := index[key]
+	return ok
+}
+func WriterHandlerCurrentGatewayElicitationsIndexByResponseJsonKey(value *CurrentGatewayElicitationsView) (string, bool) {
+	var zero string
+	if value == nil {
+		return zero, false
+	}
+	if value.ResponseJson == nil {
+		return zero, false
+	}
+	return *value.ResponseJson, true
+}
+
+type WriterHandlerCurrentGatewayElicitationsIndexedByResponseJson map[string]*CurrentGatewayElicitationsView
+
+func (rows WriterHandlerCurrentGatewayElicitationsSlice) IndexByResponseJson() (WriterHandlerCurrentGatewayElicitationsIndexedByResponseJson, error) {
+	result := make(WriterHandlerCurrentGatewayElicitationsIndexedByResponseJson)
+	for _, row := range rows {
+		key, ok := WriterHandlerCurrentGatewayElicitationsIndexByResponseJsonKey(row)
+		if !ok {
+			continue
+		}
+		if _, exists := result[key]; exists {
+			return nil, fmt.Errorf("ambiguous application index WriterHandlerCurrentGatewayElicitationsSlice.IndexByResponseJson")
+		}
+		result[key] = row
+	}
+	return result, nil
+}
+func (index WriterHandlerCurrentGatewayElicitationsIndexedByResponseJson) Has(key string) bool {
+	_, ok := index[key]
+	return ok
+}
+
+type WriterHandlerCurrentGatewayElicitationsGroupedByResponseJson map[string][]*CurrentGatewayElicitationsView
+
+func (rows WriterHandlerCurrentGatewayElicitationsSlice) GroupByResponseJson() WriterHandlerCurrentGatewayElicitationsGroupedByResponseJson {
+	result := make(WriterHandlerCurrentGatewayElicitationsGroupedByResponseJson)
+	for _, row := range rows {
+		key, ok := WriterHandlerCurrentGatewayElicitationsIndexByResponseJsonKey(row)
+		if !ok {
+			continue
+		}
+		result[key] = append(result[key], row)
+	}
+	return result
+}
+func (index WriterHandlerCurrentGatewayElicitationsGroupedByResponseJson) Has(key string) bool {
+	_, ok := index[key]
+	return ok
+}
+func WriterHandlerCurrentGatewayElicitationsIndexBySlackViewIdKey(value *CurrentGatewayElicitationsView) (string, bool) {
+	var zero string
+	if value == nil {
+		return zero, false
+	}
+	return value.SlackViewId, true
+}
+
+type WriterHandlerCurrentGatewayElicitationsIndexedBySlackViewId map[string]*CurrentGatewayElicitationsView
+
+func (rows WriterHandlerCurrentGatewayElicitationsSlice) IndexBySlackViewId() (WriterHandlerCurrentGatewayElicitationsIndexedBySlackViewId, error) {
+	result := make(WriterHandlerCurrentGatewayElicitationsIndexedBySlackViewId)
+	for _, row := range rows {
+		key, ok := WriterHandlerCurrentGatewayElicitationsIndexBySlackViewIdKey(row)
+		if !ok {
+			continue
+		}
+		if _, exists := result[key]; exists {
+			return nil, fmt.Errorf("ambiguous application index WriterHandlerCurrentGatewayElicitationsSlice.IndexBySlackViewId")
+		}
+		result[key] = row
+	}
+	return result, nil
+}
+func (index WriterHandlerCurrentGatewayElicitationsIndexedBySlackViewId) Has(key string) bool {
+	_, ok := index[key]
+	return ok
+}
+
+type WriterHandlerCurrentGatewayElicitationsGroupedBySlackViewId map[string][]*CurrentGatewayElicitationsView
+
+func (rows WriterHandlerCurrentGatewayElicitationsSlice) GroupBySlackViewId() WriterHandlerCurrentGatewayElicitationsGroupedBySlackViewId {
+	result := make(WriterHandlerCurrentGatewayElicitationsGroupedBySlackViewId)
+	for _, row := range rows {
+		key, ok := WriterHandlerCurrentGatewayElicitationsIndexBySlackViewIdKey(row)
+		if !ok {
+			continue
+		}
+		result[key] = append(result[key], row)
+	}
+	return result
+}
+func (index WriterHandlerCurrentGatewayElicitationsGroupedBySlackViewId) Has(key string) bool {
+	_, ok := index[key]
+	return ok
+}
+func WriterHandlerCurrentGatewayElicitationsIndexBySlackViewHashKey(value *CurrentGatewayElicitationsView) (string, bool) {
+	var zero string
+	if value == nil {
+		return zero, false
+	}
+	return value.SlackViewHash, true
+}
+
+type WriterHandlerCurrentGatewayElicitationsIndexedBySlackViewHash map[string]*CurrentGatewayElicitationsView
+
+func (rows WriterHandlerCurrentGatewayElicitationsSlice) IndexBySlackViewHash() (WriterHandlerCurrentGatewayElicitationsIndexedBySlackViewHash, error) {
+	result := make(WriterHandlerCurrentGatewayElicitationsIndexedBySlackViewHash)
+	for _, row := range rows {
+		key, ok := WriterHandlerCurrentGatewayElicitationsIndexBySlackViewHashKey(row)
+		if !ok {
+			continue
+		}
+		if _, exists := result[key]; exists {
+			return nil, fmt.Errorf("ambiguous application index WriterHandlerCurrentGatewayElicitationsSlice.IndexBySlackViewHash")
+		}
+		result[key] = row
+	}
+	return result, nil
+}
+func (index WriterHandlerCurrentGatewayElicitationsIndexedBySlackViewHash) Has(key string) bool {
+	_, ok := index[key]
+	return ok
+}
+
+type WriterHandlerCurrentGatewayElicitationsGroupedBySlackViewHash map[string][]*CurrentGatewayElicitationsView
+
+func (rows WriterHandlerCurrentGatewayElicitationsSlice) GroupBySlackViewHash() WriterHandlerCurrentGatewayElicitationsGroupedBySlackViewHash {
+	result := make(WriterHandlerCurrentGatewayElicitationsGroupedBySlackViewHash)
+	for _, row := range rows {
+		key, ok := WriterHandlerCurrentGatewayElicitationsIndexBySlackViewHashKey(row)
+		if !ok {
+			continue
+		}
+		result[key] = append(result[key], row)
+	}
+	return result
+}
+func (index WriterHandlerCurrentGatewayElicitationsGroupedBySlackViewHash) Has(key string) bool {
+	_, ok := index[key]
+	return ok
+}
+func WriterHandlerCurrentGatewayElicitationsIndexByClaimCountKey(value *CurrentGatewayElicitationsView) (int, bool) {
+	var zero int
+	if value == nil {
+		return zero, false
+	}
+	return value.ClaimCount, true
+}
+
+type WriterHandlerCurrentGatewayElicitationsIndexedByClaimCount map[int]*CurrentGatewayElicitationsView
+
+func (rows WriterHandlerCurrentGatewayElicitationsSlice) IndexByClaimCount() (WriterHandlerCurrentGatewayElicitationsIndexedByClaimCount, error) {
+	result := make(WriterHandlerCurrentGatewayElicitationsIndexedByClaimCount)
+	for _, row := range rows {
+		key, ok := WriterHandlerCurrentGatewayElicitationsIndexByClaimCountKey(row)
+		if !ok {
+			continue
+		}
+		if _, exists := result[key]; exists {
+			return nil, fmt.Errorf("ambiguous application index WriterHandlerCurrentGatewayElicitationsSlice.IndexByClaimCount")
+		}
+		result[key] = row
+	}
+	return result, nil
+}
+func (index WriterHandlerCurrentGatewayElicitationsIndexedByClaimCount) Has(key int) bool {
+	_, ok := index[key]
+	return ok
+}
+
+type WriterHandlerCurrentGatewayElicitationsGroupedByClaimCount map[int][]*CurrentGatewayElicitationsView
+
+func (rows WriterHandlerCurrentGatewayElicitationsSlice) GroupByClaimCount() WriterHandlerCurrentGatewayElicitationsGroupedByClaimCount {
+	result := make(WriterHandlerCurrentGatewayElicitationsGroupedByClaimCount)
+	for _, row := range rows {
+		key, ok := WriterHandlerCurrentGatewayElicitationsIndexByClaimCountKey(row)
+		if !ok {
+			continue
+		}
+		result[key] = append(result[key], row)
+	}
+	return result
+}
+func (index WriterHandlerCurrentGatewayElicitationsGroupedByClaimCount) Has(key int) bool {
+	_, ok := index[key]
+	return ok
+}
+func WriterHandlerCurrentGatewayElicitationsIndexByAttemptsKey(value *CurrentGatewayElicitationsView) (int, bool) {
+	var zero int
+	if value == nil {
+		return zero, false
+	}
+	return value.Attempts, true
+}
+
+type WriterHandlerCurrentGatewayElicitationsIndexedByAttempts map[int]*CurrentGatewayElicitationsView
+
+func (rows WriterHandlerCurrentGatewayElicitationsSlice) IndexByAttempts() (WriterHandlerCurrentGatewayElicitationsIndexedByAttempts, error) {
+	result := make(WriterHandlerCurrentGatewayElicitationsIndexedByAttempts)
+	for _, row := range rows {
+		key, ok := WriterHandlerCurrentGatewayElicitationsIndexByAttemptsKey(row)
+		if !ok {
+			continue
+		}
+		if _, exists := result[key]; exists {
+			return nil, fmt.Errorf("ambiguous application index WriterHandlerCurrentGatewayElicitationsSlice.IndexByAttempts")
+		}
+		result[key] = row
+	}
+	return result, nil
+}
+func (index WriterHandlerCurrentGatewayElicitationsIndexedByAttempts) Has(key int) bool {
+	_, ok := index[key]
+	return ok
+}
+
+type WriterHandlerCurrentGatewayElicitationsGroupedByAttempts map[int][]*CurrentGatewayElicitationsView
+
+func (rows WriterHandlerCurrentGatewayElicitationsSlice) GroupByAttempts() WriterHandlerCurrentGatewayElicitationsGroupedByAttempts {
+	result := make(WriterHandlerCurrentGatewayElicitationsGroupedByAttempts)
+	for _, row := range rows {
+		key, ok := WriterHandlerCurrentGatewayElicitationsIndexByAttemptsKey(row)
+		if !ok {
+			continue
+		}
+		result[key] = append(result[key], row)
+	}
+	return result
+}
+func (index WriterHandlerCurrentGatewayElicitationsGroupedByAttempts) Has(key int) bool {
+	_, ok := index[key]
+	return ok
+}
+func WriterHandlerCurrentGatewayElicitationsIndexByNextAttemptAtKey(value *CurrentGatewayElicitationsView) (time.Time, bool) {
+	var zero time.Time
+	if value == nil {
+		return zero, false
+	}
+	if value.NextAttemptAt == nil {
+		return zero, false
+	}
+	return *value.NextAttemptAt, true
+}
+
+type WriterHandlerCurrentGatewayElicitationsIndexedByNextAttemptAt map[time.Time]*CurrentGatewayElicitationsView
+
+func (rows WriterHandlerCurrentGatewayElicitationsSlice) IndexByNextAttemptAt() (WriterHandlerCurrentGatewayElicitationsIndexedByNextAttemptAt, error) {
+	result := make(WriterHandlerCurrentGatewayElicitationsIndexedByNextAttemptAt)
+	for _, row := range rows {
+		key, ok := WriterHandlerCurrentGatewayElicitationsIndexByNextAttemptAtKey(row)
+		if !ok {
+			continue
+		}
+		if _, exists := result[key]; exists {
+			return nil, fmt.Errorf("ambiguous application index WriterHandlerCurrentGatewayElicitationsSlice.IndexByNextAttemptAt")
+		}
+		result[key] = row
+	}
+	return result, nil
+}
+func (index WriterHandlerCurrentGatewayElicitationsIndexedByNextAttemptAt) Has(key time.Time) bool {
+	_, ok := index[key]
+	return ok
+}
+
+type WriterHandlerCurrentGatewayElicitationsGroupedByNextAttemptAt map[time.Time][]*CurrentGatewayElicitationsView
+
+func (rows WriterHandlerCurrentGatewayElicitationsSlice) GroupByNextAttemptAt() WriterHandlerCurrentGatewayElicitationsGroupedByNextAttemptAt {
+	result := make(WriterHandlerCurrentGatewayElicitationsGroupedByNextAttemptAt)
+	for _, row := range rows {
+		key, ok := WriterHandlerCurrentGatewayElicitationsIndexByNextAttemptAtKey(row)
+		if !ok {
+			continue
+		}
+		result[key] = append(result[key], row)
+	}
+	return result
+}
+func (index WriterHandlerCurrentGatewayElicitationsGroupedByNextAttemptAt) Has(key time.Time) bool {
+	_, ok := index[key]
+	return ok
+}
+func WriterHandlerCurrentGatewayElicitationsIndexByLastErrorKey(value *CurrentGatewayElicitationsView) (string, bool) {
+	var zero string
+	if value == nil {
+		return zero, false
+	}
+	return value.LastError, true
+}
+
+type WriterHandlerCurrentGatewayElicitationsIndexedByLastError map[string]*CurrentGatewayElicitationsView
+
+func (rows WriterHandlerCurrentGatewayElicitationsSlice) IndexByLastError() (WriterHandlerCurrentGatewayElicitationsIndexedByLastError, error) {
+	result := make(WriterHandlerCurrentGatewayElicitationsIndexedByLastError)
+	for _, row := range rows {
+		key, ok := WriterHandlerCurrentGatewayElicitationsIndexByLastErrorKey(row)
+		if !ok {
+			continue
+		}
+		if _, exists := result[key]; exists {
+			return nil, fmt.Errorf("ambiguous application index WriterHandlerCurrentGatewayElicitationsSlice.IndexByLastError")
+		}
+		result[key] = row
+	}
+	return result, nil
+}
+func (index WriterHandlerCurrentGatewayElicitationsIndexedByLastError) Has(key string) bool {
+	_, ok := index[key]
+	return ok
+}
+
+type WriterHandlerCurrentGatewayElicitationsGroupedByLastError map[string][]*CurrentGatewayElicitationsView
+
+func (rows WriterHandlerCurrentGatewayElicitationsSlice) GroupByLastError() WriterHandlerCurrentGatewayElicitationsGroupedByLastError {
+	result := make(WriterHandlerCurrentGatewayElicitationsGroupedByLastError)
+	for _, row := range rows {
+		key, ok := WriterHandlerCurrentGatewayElicitationsIndexByLastErrorKey(row)
+		if !ok {
+			continue
+		}
+		result[key] = append(result[key], row)
+	}
+	return result
+}
+func (index WriterHandlerCurrentGatewayElicitationsGroupedByLastError) Has(key string) bool {
+	_, ok := index[key]
+	return ok
+}
+func WriterHandlerCurrentGatewayElicitationsIndexByInvitationIndexKey(value *CurrentGatewayElicitationsView) (int, bool) {
+	var zero int
+	if value == nil {
+		return zero, false
+	}
+	return value.InvitationIndex, true
+}
+
+type WriterHandlerCurrentGatewayElicitationsIndexedByInvitationIndex map[int]*CurrentGatewayElicitationsView
+
+func (rows WriterHandlerCurrentGatewayElicitationsSlice) IndexByInvitationIndex() (WriterHandlerCurrentGatewayElicitationsIndexedByInvitationIndex, error) {
+	result := make(WriterHandlerCurrentGatewayElicitationsIndexedByInvitationIndex)
+	for _, row := range rows {
+		key, ok := WriterHandlerCurrentGatewayElicitationsIndexByInvitationIndexKey(row)
+		if !ok {
+			continue
+		}
+		if _, exists := result[key]; exists {
+			return nil, fmt.Errorf("ambiguous application index WriterHandlerCurrentGatewayElicitationsSlice.IndexByInvitationIndex")
+		}
+		result[key] = row
+	}
+	return result, nil
+}
+func (index WriterHandlerCurrentGatewayElicitationsIndexedByInvitationIndex) Has(key int) bool {
+	_, ok := index[key]
+	return ok
+}
+
+type WriterHandlerCurrentGatewayElicitationsGroupedByInvitationIndex map[int][]*CurrentGatewayElicitationsView
+
+func (rows WriterHandlerCurrentGatewayElicitationsSlice) GroupByInvitationIndex() WriterHandlerCurrentGatewayElicitationsGroupedByInvitationIndex {
+	result := make(WriterHandlerCurrentGatewayElicitationsGroupedByInvitationIndex)
+	for _, row := range rows {
+		key, ok := WriterHandlerCurrentGatewayElicitationsIndexByInvitationIndexKey(row)
+		if !ok {
+			continue
+		}
+		result[key] = append(result[key], row)
+	}
+	return result
+}
+func (index WriterHandlerCurrentGatewayElicitationsGroupedByInvitationIndex) Has(key int) bool {
+	_, ok := index[key]
+	return ok
+}
+func WriterHandlerCurrentGatewayElicitationsIndexByCreatedAtKey(value *CurrentGatewayElicitationsView) (time.Time, bool) {
+	var zero time.Time
+	if value == nil {
+		return zero, false
+	}
+	return value.CreatedAt, true
+}
+
+type WriterHandlerCurrentGatewayElicitationsIndexedByCreatedAt map[time.Time]*CurrentGatewayElicitationsView
+
+func (rows WriterHandlerCurrentGatewayElicitationsSlice) IndexByCreatedAt() (WriterHandlerCurrentGatewayElicitationsIndexedByCreatedAt, error) {
+	result := make(WriterHandlerCurrentGatewayElicitationsIndexedByCreatedAt)
+	for _, row := range rows {
+		key, ok := WriterHandlerCurrentGatewayElicitationsIndexByCreatedAtKey(row)
+		if !ok {
+			continue
+		}
+		if _, exists := result[key]; exists {
+			return nil, fmt.Errorf("ambiguous application index WriterHandlerCurrentGatewayElicitationsSlice.IndexByCreatedAt")
+		}
+		result[key] = row
+	}
+	return result, nil
+}
+func (index WriterHandlerCurrentGatewayElicitationsIndexedByCreatedAt) Has(key time.Time) bool {
+	_, ok := index[key]
+	return ok
+}
+
+type WriterHandlerCurrentGatewayElicitationsGroupedByCreatedAt map[time.Time][]*CurrentGatewayElicitationsView
+
+func (rows WriterHandlerCurrentGatewayElicitationsSlice) GroupByCreatedAt() WriterHandlerCurrentGatewayElicitationsGroupedByCreatedAt {
+	result := make(WriterHandlerCurrentGatewayElicitationsGroupedByCreatedAt)
+	for _, row := range rows {
+		key, ok := WriterHandlerCurrentGatewayElicitationsIndexByCreatedAtKey(row)
+		if !ok {
+			continue
+		}
+		result[key] = append(result[key], row)
+	}
+	return result
+}
+func (index WriterHandlerCurrentGatewayElicitationsGroupedByCreatedAt) Has(key time.Time) bool {
+	_, ok := index[key]
+	return ok
+}
+func WriterHandlerCurrentGatewayElicitationsIndexByUpdatedAtKey(value *CurrentGatewayElicitationsView) (time.Time, bool) {
+	var zero time.Time
+	if value == nil {
+		return zero, false
+	}
+	return value.UpdatedAt, true
+}
+
+type WriterHandlerCurrentGatewayElicitationsIndexedByUpdatedAt map[time.Time]*CurrentGatewayElicitationsView
+
+func (rows WriterHandlerCurrentGatewayElicitationsSlice) IndexByUpdatedAt() (WriterHandlerCurrentGatewayElicitationsIndexedByUpdatedAt, error) {
+	result := make(WriterHandlerCurrentGatewayElicitationsIndexedByUpdatedAt)
+	for _, row := range rows {
+		key, ok := WriterHandlerCurrentGatewayElicitationsIndexByUpdatedAtKey(row)
+		if !ok {
+			continue
+		}
+		if _, exists := result[key]; exists {
+			return nil, fmt.Errorf("ambiguous application index WriterHandlerCurrentGatewayElicitationsSlice.IndexByUpdatedAt")
+		}
+		result[key] = row
+	}
+	return result, nil
+}
+func (index WriterHandlerCurrentGatewayElicitationsIndexedByUpdatedAt) Has(key time.Time) bool {
+	_, ok := index[key]
+	return ok
+}
+
+type WriterHandlerCurrentGatewayElicitationsGroupedByUpdatedAt map[time.Time][]*CurrentGatewayElicitationsView
+
+func (rows WriterHandlerCurrentGatewayElicitationsSlice) GroupByUpdatedAt() WriterHandlerCurrentGatewayElicitationsGroupedByUpdatedAt {
+	result := make(WriterHandlerCurrentGatewayElicitationsGroupedByUpdatedAt)
+	for _, row := range rows {
+		key, ok := WriterHandlerCurrentGatewayElicitationsIndexByUpdatedAtKey(row)
+		if !ok {
+			continue
+		}
+		result[key] = append(result[key], row)
+	}
+	return result
+}
+func (index WriterHandlerCurrentGatewayElicitationsGroupedByUpdatedAt) Has(key time.Time) bool {
+	_, ok := index[key]
+	return ok
+}
+
 type WriterHandlerReadIndexes struct {
 	CurrentWriter                              WriterHandlerCurrentWriterSlice
 	CurrentWriterById                          WriterHandlerCurrentWriterIndexedById
@@ -3310,6 +4104,9 @@ type WriterHandlerReadIndexes struct {
 	CurrentGatewayJobAttachments               WriterHandlerCurrentGatewayJobAttachmentsSlice
 	CurrentGatewayJobAttachmentsById           WriterHandlerCurrentGatewayJobAttachmentsIndexedById
 	CurrentGatewayJobAttachmentsGroupedByJobId WriterHandlerCurrentGatewayJobAttachmentsGroupedByJobId
+	CurrentGatewayElicitations                 WriterHandlerCurrentGatewayElicitationsSlice
+	CurrentGatewayElicitationsById             WriterHandlerCurrentGatewayElicitationsIndexedById
+	CurrentGatewayElicitationsGroupedByJobId   WriterHandlerCurrentGatewayElicitationsGroupedByJobId
 }
 
 func BuildWriterHandlerReadIndexes(ctx context.Context, input *Input) (*WriterHandlerReadIndexes, error) {
@@ -3612,6 +4409,9 @@ func BuildWriterHandlerReadIndexes(ctx context.Context, input *Input) (*WriterHa
 			if (xshape.Runtime{}).IsNil(loaded) || !loaded.Has("MarkdownSplitDepth") {
 				return nil, fmt.Errorf("application index field was not loaded: CurrentSlackOutgoingMessages.MarkdownSplitDepth")
 			}
+			if (xshape.Runtime{}).IsNil(loaded) || !loaded.Has("SlackMessageBlocks") {
+				return nil, fmt.Errorf("application index field was not loaded: CurrentSlackOutgoingMessages.SlackMessageBlocks")
+			}
 		}
 		cloned, err := (xshape.Runtime{}).CloneValue(rows, xshape.CloneOptions{})
 		if err != nil {
@@ -3728,6 +4528,120 @@ func BuildWriterHandlerReadIndexes(ctx context.Context, input *Input) (*WriterHa
 			return nil, err
 		}
 		result.CurrentGatewayJobAttachmentsGroupedByJobId = result.CurrentGatewayJobAttachments.GroupByJobId()
+	}
+	{
+		projection, err := metadata.Projection("CurrentGatewayElicitations")
+		if err != nil {
+			return nil, err
+		}
+		if (xshape.Runtime{}).IsNil(projection) {
+			return nil, fmt.Errorf("application read projection is unavailable: CurrentGatewayElicitations")
+		}
+		inputAccess, err := xshape.Linked(reflect.TypeOf((*Input)(nil)).Elem()).Accessor("CurrentGatewayElicitations")
+		if err != nil {
+			return nil, err
+		}
+		carrier, err := inputAccess.Get(input)
+		if err != nil {
+			return nil, err
+		}
+		value := carrier.Interface()
+		if projection.DirectOutput() && projection.RootHolder() != "" {
+			return nil, fmt.Errorf("direct application read cannot declare a root holder")
+		}
+		if !projection.DirectOutput() {
+			holder := projection.RootHolder()
+			if holder == "" {
+				return nil, fmt.Errorf("wrapped read projection requires a canonical root holder")
+			}
+			accessor, err := xshape.Linked(carrier.Type()).Accessor(holder)
+			if err != nil {
+				return nil, err
+			}
+			if _, err := (xshape.Collection[CurrentGatewayElicitationsView]{}).Pointers(reflect.Zero(accessor.Type()).Interface()); err != nil {
+				return nil, err
+			}
+			root, present, err := accessor.GetOptional(value)
+			if err != nil {
+				return nil, err
+			}
+			if present {
+				value = root.Interface()
+			} else {
+				value = []*CurrentGatewayElicitationsView(nil)
+			}
+		}
+		rows, err := (xshape.Collection[CurrentGatewayElicitationsView]{}).Pointers(value)
+		if err != nil {
+			return nil, err
+		}
+		for ordinal, row := range rows {
+			if row == nil {
+				continue
+			}
+			loaded, err := projection.Fields(ordinal)
+			if err != nil {
+				return nil, err
+			}
+			if (xshape.Runtime{}).IsNil(loaded) || !loaded.Has("Id") {
+				return nil, fmt.Errorf("application index field was not loaded: CurrentGatewayElicitations.Id")
+			}
+			if (xshape.Runtime{}).IsNil(loaded) || !loaded.Has("JobId") {
+				return nil, fmt.Errorf("application index field was not loaded: CurrentGatewayElicitations.JobId")
+			}
+			if (xshape.Runtime{}).IsNil(loaded) || !loaded.Has("BackendElicitationId") {
+				return nil, fmt.Errorf("application index field was not loaded: CurrentGatewayElicitations.BackendElicitationId")
+			}
+			if (xshape.Runtime{}).IsNil(loaded) || !loaded.Has("RequestJson") {
+				return nil, fmt.Errorf("application index field was not loaded: CurrentGatewayElicitations.RequestJson")
+			}
+			if (xshape.Runtime{}).IsNil(loaded) || !loaded.Has("SchemaHash") {
+				return nil, fmt.Errorf("application index field was not loaded: CurrentGatewayElicitations.SchemaHash")
+			}
+			if (xshape.Runtime{}).IsNil(loaded) || !loaded.Has("ElicitationState") {
+				return nil, fmt.Errorf("application index field was not loaded: CurrentGatewayElicitations.ElicitationState")
+			}
+			if (xshape.Runtime{}).IsNil(loaded) || !loaded.Has("ResponseJson") {
+				return nil, fmt.Errorf("application index field was not loaded: CurrentGatewayElicitations.ResponseJson")
+			}
+			if (xshape.Runtime{}).IsNil(loaded) || !loaded.Has("SlackViewId") {
+				return nil, fmt.Errorf("application index field was not loaded: CurrentGatewayElicitations.SlackViewId")
+			}
+			if (xshape.Runtime{}).IsNil(loaded) || !loaded.Has("SlackViewHash") {
+				return nil, fmt.Errorf("application index field was not loaded: CurrentGatewayElicitations.SlackViewHash")
+			}
+			if (xshape.Runtime{}).IsNil(loaded) || !loaded.Has("ClaimCount") {
+				return nil, fmt.Errorf("application index field was not loaded: CurrentGatewayElicitations.ClaimCount")
+			}
+			if (xshape.Runtime{}).IsNil(loaded) || !loaded.Has("Attempts") {
+				return nil, fmt.Errorf("application index field was not loaded: CurrentGatewayElicitations.Attempts")
+			}
+			if (xshape.Runtime{}).IsNil(loaded) || !loaded.Has("NextAttemptAt") {
+				return nil, fmt.Errorf("application index field was not loaded: CurrentGatewayElicitations.NextAttemptAt")
+			}
+			if (xshape.Runtime{}).IsNil(loaded) || !loaded.Has("LastError") {
+				return nil, fmt.Errorf("application index field was not loaded: CurrentGatewayElicitations.LastError")
+			}
+			if (xshape.Runtime{}).IsNil(loaded) || !loaded.Has("InvitationIndex") {
+				return nil, fmt.Errorf("application index field was not loaded: CurrentGatewayElicitations.InvitationIndex")
+			}
+			if (xshape.Runtime{}).IsNil(loaded) || !loaded.Has("CreatedAt") {
+				return nil, fmt.Errorf("application index field was not loaded: CurrentGatewayElicitations.CreatedAt")
+			}
+			if (xshape.Runtime{}).IsNil(loaded) || !loaded.Has("UpdatedAt") {
+				return nil, fmt.Errorf("application index field was not loaded: CurrentGatewayElicitations.UpdatedAt")
+			}
+		}
+		cloned, err := (xshape.Runtime{}).CloneValue(rows, xshape.CloneOptions{})
+		if err != nil {
+			return nil, err
+		}
+		result.CurrentGatewayElicitations = WriterHandlerCurrentGatewayElicitationsSlice(cloned.([]*CurrentGatewayElicitationsView))
+		result.CurrentGatewayElicitationsById, err = result.CurrentGatewayElicitations.IndexById()
+		if err != nil {
+			return nil, err
+		}
+		result.CurrentGatewayElicitationsGroupedByJobId = result.CurrentGatewayElicitations.GroupByJobId()
 	}
 	return result, nil
 }

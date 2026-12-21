@@ -67,3 +67,14 @@ func (input *Input) SetCurrentGatewayJobAttachments(value []*CurrentGatewayJobAt
 	}
 	input.Has.CurrentGatewayJobAttachments = true
 }
+
+func (input *Input) SetCurrentGatewayElicitations(value []*CurrentGatewayElicitationsView) {
+	if input == nil {
+		return
+	}
+	input.CurrentGatewayElicitations = value
+	if input.Has == nil {
+		input.Has = &InputHas{}
+	}
+	input.Has.CurrentGatewayElicitations = true
+}

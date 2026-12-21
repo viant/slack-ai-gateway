@@ -22,7 +22,23 @@ SELECT j.*,
  AND j.gateway_job_kind='prompt' AND blocked.gateway_job_kind='prompt' AND blocked.gateway_execution_state='needs_review') AS blocked,
  ${embed:delivery_blocked.sql} AS delivery_blocked
 FROM gateway_job j
-#if(($Mode == "claim") || ($Mode == "claim_account"))
+#if($Mode == "claim_elicitation")
+WHERE j.id=(SELECT e.job_id FROM gateway_elicitation e JOIN gateway_job owner_job ON owner_job.id=e.job_id
+ WHERE owner_job.integration_id=$IntegrationID AND owner_job.gateway_execution_state IN ('processing','querying')
+ AND EXISTS(SELECT 1 FROM integration active_i WHERE active_i.id=owner_job.integration_id AND active_i.active=1)
+ AND EXISTS(SELECT 1 FROM conversation_binding binding WHERE binding.id=owner_job.conversation_binding_id
+  AND binding.gateway_binding_state='ready' AND binding.retention_delete_started_at IS NULL)
+ AND owner_job.backend_submission_started_at IS NOT NULL AND e.elicitation_state IN ('staged','pending')
+ AND (e.next_attempt_at IS NULL OR e.next_attempt_at<=$Now)
+ #if($PhysicalThread)
+ AND owner_job.slack_channel_id=$ChannelID AND owner_job.slack_thread_root_message_id=$SlackThreadRootMessageID
+ AND EXISTS(SELECT 1 FROM integration owner_i WHERE owner_i.id=owner_job.integration_id AND owner_i.slack_app_id=$AppID AND owner_i.slack_workspace_id=$WorkspaceID)
+ #end
+ ORDER BY e.id LIMIT 1)
+${embed:thread_scope.sql}
+${embed:retention_scope.sql}
+ORDER BY j.id LIMIT 1
+#elseif(($Mode == "claim") || ($Mode == "claim_account"))
 WHERE j.id = (
  SELECT eligible.id FROM (
   SELECT candidate.id FROM gateway_job candidate

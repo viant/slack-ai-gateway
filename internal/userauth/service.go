@@ -2,6 +2,7 @@ package userauth
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net"
 	"net/http"
@@ -540,4 +541,37 @@ func (c *userClient) UploadFile(ctx context.Context, conversation string, file g
 		return gateway.FileReference{}, err
 	}
 	return reference, nil
+}
+
+func (c *userClient) ListPendingElicitations(ctx context.Context, conversation string) ([]gateway.Elicitation, error) {
+	if err := c.current(); err != nil {
+		return nil, err
+	}
+	client, ok := c.inner.(gateway.ElicitationClient)
+	if !ok {
+		return nil, gateway.ErrBackendProtocol
+	}
+	requests, err := client.ListPendingElicitations(ctx, conversation)
+	if err = c.service.clientFailure(ctx, c.user, c.entry, err); err != nil {
+		return nil, err
+	}
+	if err = c.current(); err != nil {
+		return nil, err
+	}
+	return requests, nil
+}
+
+func (c *userClient) ResolveElicitation(ctx context.Context, conversation, id string, response json.RawMessage) error {
+	if err := c.current(); err != nil {
+		return err
+	}
+	client, ok := c.inner.(gateway.ElicitationClient)
+	if !ok {
+		return gateway.ErrBackendProtocol
+	}
+	err := client.ResolveElicitation(ctx, conversation, id, response)
+	if err = c.service.clientFailure(ctx, c.user, c.entry, err); err != nil {
+		return err
+	}
+	return c.current()
 }

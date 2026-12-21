@@ -114,7 +114,9 @@ type APIError struct {
 	retryAfterPresent bool
 }
 
-func (e *APIError) Error() string { return "Agently API request failed" }
+func (e *APIError) Error() string             { return "Agently API request failed" }
+func (e *APIError) RetryDelay() time.Duration { return e.RetryAfter }
+
 func (e *APIError) Unwrap() error {
 	if e.Permanent {
 		return gateway.ErrBackendProtocol
@@ -393,6 +395,10 @@ func (c *Client) readNativeTurn(ctx context.Context, conversationID, requestID, 
 		ConversationURL: c.factory.ConversationURL(conversationID),
 		ResourceBaseURL: c.factory.base}
 	if selected.Elicitation != nil {
+		if strings.TrimSpace(selected.Elicitation.ElicitationID) != "" {
+			request := projectElicitation(selected.Elicitation, result.ConversationURL)
+			result.Elicitation = &request
+		}
 		switch selected.Elicitation.Status {
 		case "accepted", "declined", "canceled", "failed": // resolved; turn status still governs publication
 		default: // pending, absent or new/unknown interaction state: fail closed

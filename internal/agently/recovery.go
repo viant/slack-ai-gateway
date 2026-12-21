@@ -2,6 +2,7 @@ package agently
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"log/slog"
 	"math/rand/v2"
@@ -710,6 +711,38 @@ func (c *managedFileClient) UploadFile(ctx context.Context, conversation string,
 		return gateway.FileReference{}, err
 	}
 	return reference, nil
+}
+
+func (c *managedFileClient) ListPendingElicitations(ctx context.Context, conversation string) ([]gateway.Elicitation, error) {
+	if err := c.manager.valid(c.generation); err != nil {
+		return nil, err
+	}
+	client, ok := c.inner.(gateway.ElicitationClient)
+	if !ok {
+		return nil, gateway.ErrBackendProtocol
+	}
+	requests, err := client.ListPendingElicitations(ctx, conversation)
+	if err = c.result(ctx, err); err != nil {
+		return nil, err
+	}
+	if err := c.manager.valid(c.generation); err != nil {
+		return nil, err
+	}
+	return requests, nil
+}
+
+func (c *managedFileClient) ResolveElicitation(ctx context.Context, conversation, id string, response json.RawMessage) error {
+	if err := c.manager.valid(c.generation); err != nil {
+		return err
+	}
+	client, ok := c.inner.(gateway.ElicitationClient)
+	if !ok {
+		return gateway.ErrBackendProtocol
+	}
+	if err := c.result(ctx, client.ResolveElicitation(ctx, conversation, id, response)); err != nil {
+		return err
+	}
+	return c.manager.valid(c.generation)
 }
 
 func (c *managedClient) result(ctx context.Context, err error) error {
