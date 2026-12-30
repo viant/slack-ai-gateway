@@ -262,9 +262,9 @@ No native store borrowed during preparation is retained by a network operation
 or receipt callback.
 
 Every publication rechecks the original persisted author's policy and binding,
-with fresh channel metadata. Denial stops publication. Unavailable metadata or
-rejected Slack credentials preserve the remaining delivery budget and stop the runtime. Status
-never bypasses authorization. See [access policy](access-policy.md).
+with fresh channel metadata. Denial stops publication. A transient metadata
+failure defers ordinary progress until a successful access check. Final edits
+retain their single attempt. See [access policy](access-policy.md).
 
 ## Failure and restart
 
@@ -280,7 +280,8 @@ never bypasses authorization. See [access policy](access-policy.md).
 | Native setter permanently rejected | `failed`; final delivery continues |
 | Deleted/uneditable message or permanent rejection | `failed`; no replacement message |
 | Valid `429` | Persist retry/cooldown across restart |
-| Slack authentication/metadata unavailable | Preserve work and stop safely |
+| Temporary Slack metadata failure | Keep receiving events and retry ordinary status checks after 30 seconds or a longer `Retry-After` |
+| Rejected Slack credentials or permanent metadata failure | Stop the affected integration safely |
 | Temporary Agently/IdP failure | Keep Slack connected, recover authentication and observe started requests without replay |
 | Shared `oob_session` authentication/readiness refusal | Keep Slack connected; retry after 60–75 seconds or longer `Retry-After`, without replay |
 | Shared `oob_session` invalid local backend configuration/credential resource, confirmed identity mismatch or security failure | Keep Slack connected in `blocked`; administrator fixes the cause and restarts |

@@ -166,6 +166,14 @@ func (x *execution) elicitation(ctx context.Context, in *Input, out *Output) err
 		patch.SetElicitationState(in.Kind)
 		patch.SetLastError(in.Text)
 		patch.SetNextAttemptAt(timePointer(in.At))
+		if in.Kind == "pending" && in.Text == gateway.SlackAuthorizationDeferred {
+			// The claim reserved an attempt, but authorization failed before
+			// any Core request. Keep the claim fence and retry the same answer.
+			if e.Attempts == 0 || in.At.IsZero() {
+				return gateway.ErrConflict
+			}
+			patch.SetAttempts(e.Attempts - 1)
+		}
 		if in.Kind == "accepted" || in.Kind == "resolved" {
 			patch.SetNextAttemptAt(nil)
 			if j.GatewayExecutionState == "querying" && j.BackendPollReady == 1 {

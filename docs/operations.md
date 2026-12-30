@@ -297,6 +297,32 @@ Channel intake uses `app_mention`. A channel `message` broadcast event is ignore
 earlier as `unsupported_event`; this does not describe a separate `app_mention`
 callback Slack may deliver. Ordinary channel prompts still require a bot mention.
 
+## Slack connection and access checks
+
+The gateway retries temporary failures of the bot identity check (`auth.test`)
+independently for each integration. Look for `slack_preflight_retry` with
+`retry_in`. The delay doubles from one second to a minute and honors longer
+Slack rate limits. Socket Mode keeps retrying connection failures even when
+startup takes longer than 30 seconds. Workers start after the gateway verifies
+the app identity in the Socket Mode hello (`slack_connection state=ready`).
+
+During operation, timeouts, network errors, incomplete metadata, temporary
+service errors and rate limits on `conversations.info` or `users.info` defer
+access checks. The integration keeps receiving events. Affected work requires
+successful authorization before it can proceed. Look for
+`slack_authorization_deferred` with `job_id`,
+`submitted` and `retry_at`, or `job_progress reason=policy_unavailable` with
+the operation and error category.
+
+The next access check normally runs after 30 seconds. A longer Slack
+`Retry-After` takes precedence. Pending questions keep their order in the
+thread. For a submitted question the gateway resumes observation using the
+original conversation and request IDs. A Slack timeout alone does not start
+the backend reconciliation deadline. If the backend was already unreachable,
+the existing deadline and final check still apply. A queued form answer keeps
+its response attempt budget while Slack authorization is deferred.
+Account commands report a failed access check so the user can retry explicitly.
+
 ## Slack credential diagnostics
 
 Slack startup failures use `integration_unavailable`; a stopped running
@@ -315,10 +341,10 @@ mean Slack rejected a token. Other phases identify the known operation, such as
 transport/reconnect behavior. An SDK event without an API code is not used to
 invent one. Token values, raw SDK errors and response bodies are excluded.
 
-For rejected credentials, correct the corresponding secret and restart. A broken
-bot token may prevent even an error notice from reaching Slack. Other healthy
-integrations remain independent; no new Slack credential retry or rotation loop
-is added.
+For rejected credentials, correct the corresponding secret and restart. The
+gateway retries temporary connection failures with the loaded token. It does
+not reload or rotate the Slack secret. A broken bot token may prevent even
+an error notice from reaching Slack. Other healthy integrations keep running.
 
 ## Agently connection recovery
 
@@ -640,10 +666,12 @@ boundary. Eligible full retention can remove this audit with its parent graph.
 The original author's current policy and binding are checked before actual
 publication; channel metadata is refreshed per reply job and roles may be cached
 for 60 seconds. Policy denial records `not_sent` and ends that response.
-Unavailable metadata or rejected Slack credentials consume the current claim and
-preserve any remaining budget while the runtime stops safely. Fix the cause
-before restart. Global storage/connection failures remain fatal; they are not
-hidden by retry. Routing changes still require a normal stop, backup, offline
+Temporary directory failures before a POST record `not_sent` and consume the
+current claim. The integration keeps running and retries within the existing
+three-claim budget after 15 seconds and one minute, honoring a longer
+`Retry-After`. Rejected Slack credentials or an unrecoverable directory failure
+can stop the integration. Fix the cause before restart. Shared storage failures
+remain fatal. Routing changes still require a normal stop, backup, offline
 validation and restart; closed backend execution states are not reopened.
 
 `delivery_requires_attention` includes the attempt, operation, stage, error origin

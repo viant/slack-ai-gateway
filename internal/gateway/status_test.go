@@ -284,6 +284,77 @@ func TestStatusMetadataFailuresAreDurableAndFailClosed(t *testing.T) {
 	}
 }
 
+func TestOutboundRecoversFromTransientSlackMetadataFailure(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx := context.Background()
+		s, _ := database(t)
+		accept(t, s, storetest.Message("recover", "one", "alice"))
+		timeout := gateway.NewSlackFailure("bot", "metadata", gateway.ErrMetadataUnavailable)
+		timeout.Operation, timeout.Stage, timeout.ErrorOrigin, timeout.Category = "conversations.info", "call", "transport", "timeout"
+		limited := gateway.NewSlackFailure("bot", "metadata", gateway.ErrMetadataUnavailable)
+		limited.Operation, limited.Stage, limited.Category = "users.info", "response", "http_error"
+		limited.HTTPStatus, limited.RetryAfter = 429, 90*time.Second
+		var failure error = timeout
+		checks := 0
+		access := statusPolicyFunc(func(_ context.Context, d gateway.DeliveryContext, fresh bool) error {
+			if d.Message.AuthorID != "alice" || !fresh {
+				t.Fatal("outbound retry skipped fresh authorization of the original author")
+			}
+			checks++
+			return failure
+		})
+		sender := &statusSlack{}
+		status := &gateway.StatusWorker{Store: s, Sender: sender, Policy: access}
+		delivery := &gateway.DeliveryWorker{Store: s, Sender: sender, Policy: access}
+
+		statusStep(t, status, "urgent", true)
+		if len(sender.calls) != 0 {
+			t.Fatal("status reached Slack before authorization")
+		}
+		failure = nil
+		time.Sleep(gateway.StatusRetry - time.Second)
+		statusStep(t, status, "urgent", false)
+		time.Sleep(time.Second)
+		statusStep(t, status, "urgent", true)
+		if len(sender.calls) != 1 || checks != 2 {
+			t.Fatal("status did not resume after the metadata timeout")
+		}
+		work(t, gateway.Worker{Store: s, Policy: policy(), Clients: &fakeAgently{}, AgentID: "steward"})
+		for _, problem := range []*gateway.SlackFailure{timeout, limited} {
+			failure = problem
+			worked, err := delivery.Step(ctx)
+			var issue *gateway.DeliveryIssue
+			if !worked || !errors.As(err, &issue) || issue.State != "pending" || issue.Reason != "policy_unavailable" {
+				t.Fatalf("transient policy failure did not defer the reply: %v", err)
+			}
+			view, err := s.Status(ctx, 10)
+			storetest.Must(t, err)
+			attempt := view.SlackDeliveryAttempts[0]
+			delay := max(gateway.DeliveryRetryDelay(attempt.AttemptNumber), problem.RetryAfter)
+			if attempt.Outcome != "not_sent" || attempt.DurationMS != nil || attempt.NextAttemptAt == nil || *attempt.NextAttemptAt != time.Now().Add(delay).UnixMilli() ||
+				attempt.Details == nil || !strings.Contains(*attempt.Details, problem.Operation) {
+				t.Fatalf("incorrect metadata failure receipt: %+v", attempt)
+			}
+			failure = nil
+			time.Sleep(delay - time.Second)
+			if worked, err := delivery.Step(ctx); worked || err != nil || len(sender.order) != 1 {
+				t.Fatalf("reply attempted before its durable deadline: %v", err)
+			}
+			time.Sleep(time.Second)
+		}
+		if worked, err := delivery.Step(ctx); !worked || err != nil || checks != 5 || len(sender.order) != 2 || sender.order[1] != "final" {
+			t.Fatalf("reply did not recover exactly once: %v, checks=%d, sends=%v", err, checks, sender.order)
+		}
+		failure = timeout
+		statusStep(t, status, "urgent", true)
+		time.Sleep(time.Hour)
+		statusStep(t, status, "urgent", false)
+		if checks != 6 || len(sender.order) != 2 {
+			t.Fatal("failed final status bypassed policy or reactivated a completed response")
+		}
+	})
+}
+
 func TestOutboundFairnessPacingAndHeartbeatPriority(t *testing.T) {
 	// Native persistence and outbound pacing share one clock, even under load.
 	synctest.Test(t, func(t *testing.T) {

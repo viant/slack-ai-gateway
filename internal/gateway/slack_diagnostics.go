@@ -1,6 +1,9 @@
 package gateway
 
-import "errors"
+import (
+	"errors"
+	"time"
+)
 
 // SlackFailure carries only diagnostics selected at a known Slack operation.
 // Its cause is a gateway sentinel, never an upstream error or credential.
@@ -10,6 +13,7 @@ type SlackFailure struct {
 	Category    string
 	Code        string
 	HTTPStatus  int
+	RetryAfter  time.Duration
 	Operation   string
 	Stage       string
 	ErrorOrigin string
@@ -35,6 +39,42 @@ func (e *SlackFailure) Error() string {
 
 func (e *SlackFailure) Unwrap() error { return e.cause }
 
+// IsTransientSlack applies only to idempotent identity and directory reads.
+// In particular, a transport error during a post says nothing about delivery.
+func IsTransientSlack(err error) bool {
+	var failure *SlackFailure
+	if !errors.As(err, &failure) || errors.Is(err, ErrDenied) || errors.Is(err, ErrSlackAuth) {
+		return false
+	}
+	if failure.Phase != "metadata" && failure.Phase != "preflight" {
+		return false
+	}
+	if failure.HTTPStatus == 408 || failure.HTTPStatus == 429 || failure.HTTPStatus >= 500 && failure.HTTPStatus < 600 {
+		return true
+	}
+	switch failure.Category {
+	case "timeout", "network_error", "invalid_json", "incomplete_metadata", "rate_limited":
+		return true
+	case "canceled":
+		// A coalesced lookup can outlive the caller that initiated it.
+		return failure.Phase == "metadata"
+	}
+	switch failure.Code {
+	case "ratelimited", "internal_error", "fatal_error", "service_unavailable", "request_timeout",
+		"team_added_to_org", "org_login_required", "external_channel_migrating":
+		return true
+	}
+	return false
+}
+
+func SlackRetryDelay(err error, minimum time.Duration) time.Duration {
+	var failure *SlackFailure
+	if errors.As(err, &failure) {
+		return max(minimum, failure.RetryAfter)
+	}
+	return minimum
+}
+
 // WithSlackDiagnostics preserves selected metadata when an existing workflow
 // translates a dependency failure to its established gateway sentinel.
 func WithSlackDiagnostics(cause, err error) error {
@@ -42,6 +82,7 @@ func WithSlackDiagnostics(cause, err error) error {
 	if errors.As(err, &diagnostic) {
 		result := NewSlackFailure(diagnostic.TokenType, diagnostic.Phase, cause)
 		result.Category, result.Code, result.HTTPStatus = diagnostic.Category, diagnostic.Code, diagnostic.HTTPStatus
+		result.RetryAfter = diagnostic.RetryAfter
 		result.Operation, result.Stage, result.ErrorOrigin = diagnostic.Operation, diagnostic.Stage, diagnostic.ErrorOrigin
 		result.Diagnostics = SafeDeliveryDiagnostics(diagnostic.Diagnostics)
 		return result
@@ -50,6 +91,7 @@ func WithSlackDiagnostics(cause, err error) error {
 	if errors.As(err, &send) {
 		result := NewSlackFailure(send.TokenType, send.Phase, cause)
 		result.Category, result.Code, result.HTTPStatus = send.Category, send.Code, send.HTTPStatus
+		result.RetryAfter = send.RetryAfter
 		result.Operation, result.Stage, result.ErrorOrigin = send.Operation, send.Stage, send.ErrorOrigin
 		result.Diagnostics = SafeDeliveryDiagnostics(send.Diagnostics)
 		return result

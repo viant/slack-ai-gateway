@@ -168,9 +168,10 @@ commands.
 Each active entry has its own access policy and lifecycle. Shared `oob_session`
 entries have integration-wide backend readiness; `user_oauth` resolves sessions
 per Slack user without an integration-wide backend readiness state. An individual
-user's missing session does not block other users. A Slack connection or credential
-failure stops that integration while others continue. A common storage failure
-stops the process.
+user's missing session does not block other users. Each integration retries
+temporary Slack startup and directory failures independently. Rejected Slack
+credentials can stop that integration while others continue. A common storage
+failure stops the process. See [Slack connection and access checks](operations.md#slack-connection-and-access-checks).
 
 Work scheduling is shared by the process. Four admission-step slots and four
 separate outbound-step slots serve the configured integrations in rotation.

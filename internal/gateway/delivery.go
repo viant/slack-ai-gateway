@@ -225,14 +225,7 @@ func (w *DeliveryWorker) Prepare(ctx context.Context, local Store) (*PreparedOut
 				}
 			}
 		}
-		state := "pending"
-		if result.Replacement.Expands() {
-			state = "skipped"
-		} else if d.Attempts >= MaxDeliveryAttempts || result.Permanent || result.Outcome == DeliveryOutcomeRejected && result.Replacement == nil {
-			state = "abandoned"
-		}
-		issue := &DeliveryIssue{ID: d.ID, JobID: d.JobID, State: state, Reason: string(result.Outcome), Category: result.Category, Code: result.Code, HTTPStatus: result.HTTPStatus, DurationMS: &duration}
-		return w.deliveryResult(d, result, issue)
+		return w.deliveryIssue(d, result, string(result.Outcome))
 	}
 	return prepared, nil
 }
@@ -272,6 +265,17 @@ func (w *DeliveryWorker) notSent(d SlackOutgoingMessage, notice *ReplyPart, caus
 		result.Code, result.Category = "deadline_exceeded", "timeout"
 	} else if errors.Is(cause, ErrMetadataUnavailable) {
 		result.Category = "metadata_unavailable"
+		if stage == "policy" && IsTransientSlack(cause) {
+			// FinishDelivery owns the durable attempt budget and retry delay.
+			// Only a server-provided cooldown should pause other publications.
+			if delay := SlackRetryDelay(cause, 0); delay > 0 {
+				ms := delay.Milliseconds()
+				result.RetryAfterMS = &ms
+				result.FinishedAt = time.Now()
+				result.RateLimitedUntil = result.FinishedAt.Add(delay)
+			}
+			return w.deliveryIssue(d, result, "policy_unavailable")
+		}
 	} else if errors.Is(cause, ErrSlackAuth) {
 		result.Category = "slack_auth_rejected"
 	}
@@ -279,6 +283,16 @@ func (w *DeliveryWorker) notSent(d SlackOutgoingMessage, notice *ReplyPart, caus
 		cause = nil // Existing temporary per-user metadata failure is nonfatal.
 	}
 	return w.deliveryResult(d, result, cause)
+}
+
+func (w *DeliveryWorker) deliveryIssue(d SlackOutgoingMessage, result DeliveryResult, reason string) OutboundResult {
+	state := "pending"
+	if result.Replacement.Expands() {
+		state = "skipped"
+	} else if d.Attempts >= MaxDeliveryAttempts || result.Permanent || result.Outcome == DeliveryOutcomeRejected && result.Replacement == nil {
+		state = "abandoned"
+	}
+	return w.deliveryResult(d, result, &DeliveryIssue{ID: d.ID, JobID: d.JobID, State: state, Reason: reason})
 }
 
 func prerequisiteDeliveryResult(result DeliveryResult, cause error) DeliveryResult {

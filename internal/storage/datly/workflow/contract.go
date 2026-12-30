@@ -46,6 +46,7 @@ type Input struct {
 	Integrations         []storage.Integration
 	Protocol             []gateway.ProtocolSnapshot
 	ID                   int64
+	JobClaim             int
 	Message              gateway.Message
 	Key                  gateway.ThreadKey
 	Decision             gateway.Decision

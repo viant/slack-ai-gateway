@@ -27,6 +27,7 @@ type Source struct {
 	session            session
 	route              gateway.Route
 	botUserID          string
+	retryPreflight     func(context.Context) (string, error)
 	log                *slog.Logger
 	files              *sdk.Client
 	views              elicitationViewAPI
@@ -35,6 +36,17 @@ type Source struct {
 }
 
 func (s *Source) Run(ctx context.Context, sink gateway.EventSink, ready func()) (runErr error) {
+	if s.retryPreflight != nil {
+		userID, err := s.retryPreflight(ctx)
+		if ctx.Err() != nil {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		s.botUserID = userID
+		s.retryPreflight = nil
+	}
 	ctx, cancel := context.WithCancel(ctx)
 	done := make(chan error, 1)
 	go func() { done <- s.session.RunContext(ctx) }()

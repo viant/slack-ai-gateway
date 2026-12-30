@@ -101,6 +101,45 @@ func TestUserWorkerRequiresLoginBeforeAnyBackendSideEffect(t *testing.T) {
 	}
 }
 
+type deferredUserStore struct {
+	*userWorkerStore028
+	retryAt time.Time
+}
+
+func (s *deferredUserStore) DeferSlackAuthorization(_ context.Context, jobID int64, claim int, at time.Time) error {
+	if jobID != s.job.ID || claim != s.job.ClaimCount {
+		return ErrConflict
+	}
+	s.retryAt = at
+	return nil
+}
+
+func TestUserWorkerRechecksDMIdentityAfterSlackTimeout(t *testing.T) {
+	w, s, client, auth := workerUserFixture028(t)
+	store := &deferredUserStore{userWorkerStore028: s}
+	w.Store = store
+	s.job.ClaimCount = 1
+	s.job.BackendSubmissionStartedAt = time.Now().Add(-time.Minute)
+	directory := w.Policy.(UserPolicy).Directory.(*policyDirectory)
+	timeout := NewSlackFailure("bot", "metadata", ErrMetadataUnavailable)
+	timeout.Operation, timeout.Category = "conversations.info", "timeout"
+	directory.channelErr = timeout
+	start := time.Now()
+	if _, err := w.Step(t.Context()); err != nil || store.retryAt.Before(start.Add(StatusRetry)) || s.closed != "" {
+		t.Fatalf("DM observation was not deferred: retry=%v closed=%q err=%v", store.retryAt, s.closed, err)
+	}
+	// The next lookup succeeds, but no longer confirms the original peer.
+	directory.channelErr = nil
+	directory.channel.PeerID = "bob"
+	s.job.ClaimCount++
+	if _, err := w.Step(t.Context()); err != nil || s.closed != "policy_denied" {
+		t.Fatalf("changed DM membership was not enforced: closed=%q err=%v", s.closed, err)
+	}
+	if len(auth.resolves) != 0 || len(client.identities) != 0 || len(auth.required) != 0 {
+		t.Fatal("an unauthorized DM reached the linked account")
+	}
+}
+
 func TestUserWorkerPreservesSubmittedRequestAcrossRelogin(t *testing.T) {
 	w, s, b, a := workerUserFixture028(t)
 	s.job.BackendSubmissionStartedAt = time.Now().Add(-time.Hour)

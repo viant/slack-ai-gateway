@@ -251,12 +251,23 @@ func (w *StatusWorker) Prepare(ctx context.Context, local Store, kind string) (*
 			if sendCtx.Err() != nil {
 				return w.statusNotSent(s, sendCtx.Err())
 			}
-			result := StatusResult{State: "ready", Reason: "policy_unavailable", RetryAt: w.now().Add(StatusRetry), Outcome: DeliveryOutcomeNotSent}
+			now := w.now()
+			result := StatusResult{State: "ready", Reason: "policy_unavailable", RetryAt: now.Add(StatusRetry), Outcome: DeliveryOutcomeNotSent}
 			var cause error = ErrMetadataUnavailable
 			if errors.Is(policyErr, ErrDenied) {
 				result.State, result.Reason, cause = "failed", "policy_denied", nil
 			} else if errors.Is(policyErr, ErrSlackAuth) {
 				cause = ErrSlackAuth
+			} else if IsTransientSlack(policyErr) {
+				// The scheduler can retry this status after fresh authorization.
+				// Returning a metadata error here would stop the whole integration.
+				cause = nil
+				if delay := SlackRetryDelay(policyErr, 0); delay > 0 {
+					ms := delay.Milliseconds()
+					result.RetryAfterMS = &ms
+					result.RateLimitedUntil = now.Add(delay)
+					result.RetryAt = now.Add(max(StatusRetry, delay))
+				}
 			}
 			if cause != nil {
 				cause = WithSlackDiagnostics(cause, policyErr)

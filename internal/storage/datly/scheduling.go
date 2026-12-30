@@ -90,7 +90,7 @@ func (s *Store) workChanged(out *workflow.Output, action string) {
 			previous := state.pending[key]
 			refresh := previous.Reconcile
 			switch action {
-			case "schedule_poll", "finish_status", "retry_delivery", "finish_delivery", "elicitation_queue", "elicitation_finish":
+			case "schedule_poll", "defer_slack_authorization", "finish_status", "retry_delivery", "finish_delivery", "elicitation_queue", "elicitation_finish":
 				refresh = true
 			}
 			state.pending[key] = gateway.WorkCandidate{IntegrationID: id, Thread: key,

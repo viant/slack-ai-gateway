@@ -161,6 +161,12 @@ func (w Worker) step(ctx context.Context, j *GatewayJob) (result error) {
 	}
 	d, err := w.Policy.Authorize(ctx, j.Message, b)
 	if err != nil {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if IsTransientSlack(err) {
+			return w.deferSlackAuthorization(ctx, j, err)
+		}
 		if handled, authErr := w.handleUserAuthentication(ctx, j, err); handled {
 			return authErr
 		}
@@ -355,6 +361,34 @@ func (w Worker) pauseUnavailable(ctx context.Context, j *GatewayJob) (bool, erro
 		return false, nil
 	}
 	return true, w.deferUnavailable(ctx, j)
+}
+
+const SlackAuthorizationDeferred = "slack_authorization_deferred"
+
+func (w Worker) deferSlackAuthorization(ctx context.Context, j *GatewayJob, cause error) error {
+	// A Slack outage must not start or renew the backend uncertainty budget.
+	// If a backend outage already exhausted it, this was the final check.
+	if !w.finalSince.IsZero() {
+		return w.closeThread(ctx, j, "reconciliation_deadline")
+	}
+	now := time.Now()
+	delay := StatusRetry
+	if !j.BackendObservationUncertainSince.IsZero() {
+		deadline := j.BackendObservationUncertainSince.Add(w.Timing.defaults().MaxWait)
+		delay = min(delay, deadline.Sub(now))
+	}
+	// A server-specified Retry-After also applies to the final check.
+	retryAt := now.Add(SlackRetryDelay(cause, delay))
+	return w.finishBeforeSubmission(ctx, j, func(local Store) error {
+		if err := local.DeferSlackAuthorization(ctx, j.ID, j.ClaimCount, retryAt); err != nil {
+			return err
+		}
+		if w.Log != nil {
+			attrs := []any{"job_id", j.ID, "retry_at", retryAt, "submitted", !j.BackendSubmissionStartedAt.IsZero()}
+			w.Log.Warn(SlackAuthorizationDeferred, append(attrs, SlackLogAttrs(cause)...)...)
+		}
+		return nil
+	})
 }
 
 func (w Worker) deferUnavailable(ctx context.Context, j *GatewayJob) error {

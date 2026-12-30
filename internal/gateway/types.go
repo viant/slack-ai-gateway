@@ -371,6 +371,9 @@ type Store interface {
 	SetConversation(context.Context, int64, string) error
 	BeginQuery(context.Context, int64) error
 	SchedulePoll(context.Context, int64, time.Time) error
+	// DeferSlackAuthorization releases a prompt claim for another access check
+	// without changing its submission marker or backend observation history.
+	DeferSlackAuthorization(ctx context.Context, jobID int64, claimCount int, retryAt time.Time) error
 	Complete(context.Context, int64, string, string, []ReplyPart, ...ProtocolSnapshot) error
 	// CloseThread ends local handling of unresolved work and its queued questions.
 	// It returns true only when this invocation newly closed the physical thread.

@@ -76,8 +76,8 @@ func TestDirectoryReadOnlyIdentityAndFieldPresence(t *testing.T) {
 						if err != nil {
 							t.Fatal(err)
 						}
-					} else if !errors.Is(err, gateway.ErrMetadataUnavailable) {
-						t.Fatalf("absence accepted: %v", err)
+					} else if !errors.Is(err, gateway.ErrMetadataUnavailable) || !gateway.IsTransientSlack(err) {
+						t.Fatalf("missing security field should defer authorization: %v", err)
 					}
 				})
 			}

@@ -81,7 +81,7 @@ func (*Workflow) Exec(ctx context.Context, session handler.Session, in *Input, o
 				return nil
 			case "elicitation_observe", "elicitation_queue", "elicitation_activate", "elicitation_finish":
 				return gateway.ErrConflict
-			case "begin_attachment_upload", "save_attachment_upload", "reject_attachments", "enqueue", "bind_job", "begin_create", "set_conversation", "begin_query", "schedule_poll", "complete", "observe", "close_thread", "reject", "fail_unstarted":
+			case "begin_attachment_upload", "save_attachment_upload", "reject_attachments", "enqueue", "bind_job", "begin_create", "set_conversation", "begin_query", "schedule_poll", "defer_slack_authorization", "complete", "observe", "close_thread", "reject", "fail_unstarted":
 				return gateway.ErrConflict
 			}
 		}
@@ -136,7 +136,7 @@ func (x *execution) execute(ctx context.Context, in *Input, out *Output) error {
 		return x.failCleanup(ctx, in.Text)
 	case "close_thread":
 		return x.closeThread(ctx, in, out)
-	case "claim_job", "claim_account_job", "bind_job", "begin_query", "schedule_poll", "complete", "reject":
+	case "claim_job", "claim_account_job", "bind_job", "begin_query", "schedule_poll", "defer_slack_authorization", "complete", "reject":
 		return x.jobs(ctx, in, out)
 	case "get_binding", "begin_create", "set_conversation":
 		return x.bindings(ctx, in, out)

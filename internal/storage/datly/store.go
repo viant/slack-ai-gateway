@@ -362,6 +362,9 @@ func (s *Store) BeginQuery(ctx context.Context, id int64) error {
 func (s *Store) SchedulePoll(ctx context.Context, id int64, at time.Time) error {
 	return s.apply(ctx, &workflow.Input{Action: "schedule_poll", ID: id, At: at})
 }
+func (s *Store) DeferSlackAuthorization(ctx context.Context, id int64, claimCount int, at time.Time) error {
+	return s.apply(ctx, &workflow.Input{Action: "defer_slack_authorization", ID: id, JobClaim: claimCount, At: at})
+}
 func (s *Store) CloseThread(ctx context.Context, id int64, reason string) (bool, error) {
 	out, err := s.call(ctx, &workflow.Input{Action: "close_thread", ID: id, Text: reason, At: time.Now()})
 	if err != nil {

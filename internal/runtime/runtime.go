@@ -340,7 +340,8 @@ func (r *Runtime) runPrepared(ctx context.Context, scheduler *workScheduler) err
 	var outbound *gateway.OutboundWorker
 	integrationID := r.Store.(gateway.WorkPlanner).IntegrationID()
 	sourceJoined := false
-	startup := time.NewTimer(30 * time.Second)
+	// The source retries temporary preflight and connection errors. Only a
+	// verified Socket Mode hello can enable workers, even after a long outage.
 	select {
 	case <-ready:
 		files, _ := r.Source.(gateway.FileDownloader)
@@ -414,13 +415,10 @@ func (r *Runtime) runPrepared(ctx context.Context, scheduler *workScheduler) err
 		}
 	case <-ctx.Done():
 	case runErr = <-fatal:
-	case <-startup.C:
-		runErr = runtimeFailure("Slack did not become ready within 30 seconds", true)
 	case err := <-sourceDone:
 		sourceJoined = true
 		runErr = sourceFailure(err, "Slack source failed before readiness")
 	}
-	startup.Stop()
 	// Stop ingestion and new claims first. Already started operations can finish
 	// and persist their results, but shutdown never drains the entire queue.
 	close(stopClaims)

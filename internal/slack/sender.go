@@ -182,6 +182,7 @@ func operationFailure(err error, tokenType, phase string, cause error) *gateway.
 	classified := classifyOperationError(err, tokenType, phase)
 	diagnostic := gateway.NewSlackFailure(tokenType, phase, cause)
 	diagnostic.Code, diagnostic.Category, diagnostic.HTTPStatus = classified.Code, classified.Category, classified.HTTPStatus
+	diagnostic.RetryAfter = classified.RetryAfter
 	diagnostic.Operation, diagnostic.Stage, diagnostic.ErrorOrigin = classified.Operation, classified.Stage, classified.ErrorOrigin
 	diagnostic.Diagnostics = gateway.SafeDeliveryDiagnostics(classified.Diagnostics)
 	return diagnostic

@@ -86,6 +86,7 @@ func (w Worker) sendElicitation(ctx context.Context, record *ElicitationRecord) 
 	defer cancelAttempt()
 	service := ElicitationService{Store: w.Store, Policy: w.Policy, Clients: w.Clients}
 	client, err := service.client(attempt, record)
+	authorizationDeferred := IsTransientSlack(err)
 	if err == nil {
 		pending, readErr := client.ListPendingElicitations(attempt, record.Binding.ConversationID)
 		err = readErr
@@ -122,6 +123,9 @@ func (w Worker) sendElicitation(ctx context.Context, record *ElicitationRecord) 
 	} else if err != nil {
 		var mismatch *BackendAccountMismatchError
 		switch {
+		case authorizationDeferred:
+			state, reason = "pending", SlackAuthorizationDeferred
+			next = time.Now().Add(SlackRetryDelay(err, StatusRetry))
 		case errors.Is(err, ErrElicitationInvalid):
 			state, reason = "failed", "invalid_response"
 		case errors.Is(err, ErrUserAuthenticationRequired) || errors.As(err, &mismatch):

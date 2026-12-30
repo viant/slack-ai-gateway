@@ -7,7 +7,9 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/viant/slack-ai-gateway/internal/gateway"
@@ -19,10 +21,15 @@ import (
 type Directory struct {
 	client                    *http.Client
 	baseURL, token, workspace string
+	mu                        sync.Mutex
+	retryAt                   map[string]time.Time
 }
 
 func NewDirectory(token, workspace string) *Directory {
-	return &Directory{client: &http.Client{Timeout: 10 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}, baseURL: "https://slack.com/api/", token: token, workspace: workspace}
+	return &Directory{
+		client:  &http.Client{Timeout: 10 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }},
+		baseURL: "https://slack.com/api/", token: token, workspace: workspace, retryAt: make(map[string]time.Time),
+	}
 }
 
 func (d *Directory) Channel(ctx context.Context, workspace, id string, _ bool) (gateway.ChannelInfo, error) {
@@ -53,14 +60,14 @@ func (d *Directory) Channel(ctx context.Context, workspace, id string, _ bool) (
 	}
 	c := response.Channel
 	if c.ID == "" {
-		return gateway.ChannelInfo{}, gateway.ErrMetadataUnavailable
+		return gateway.ChannelInfo{}, incompleteMetadata("conversations.info")
 	}
 	if c.ID != id || (c.Team != "" && c.Team != workspace) {
 		return gateway.ChannelInfo{}, gateway.ErrDenied
 	}
 	if c.IM != nil && *c.IM {
 		if c.User == "" {
-			return gateway.ChannelInfo{}, gateway.ErrMetadataUnavailable
+			return gateway.ChannelInfo{}, incompleteMetadata("conversations.info")
 		}
 		if (c.MPIM != nil && *c.MPIM) || (c.External != nil && *c.External) || (c.PendingExternal != nil && *c.PendingExternal) {
 			return gateway.ChannelInfo{}, gateway.ErrDenied
@@ -68,7 +75,7 @@ func (d *Directory) Channel(ctx context.Context, workspace, id string, _ bool) (
 		return gateway.ChannelInfo{WorkspaceID: workspace, ID: id, IM: true, PeerID: c.User}, nil
 	}
 	if c.Private == nil || c.Member == nil || c.Archived == nil || c.External == nil || c.PendingExternal == nil || c.IM == nil || c.MPIM == nil {
-		return gateway.ChannelInfo{}, gateway.ErrMetadataUnavailable
+		return gateway.ChannelInfo{}, incompleteMetadata("conversations.info")
 	}
 	return gateway.ChannelInfo{WorkspaceID: workspace, ID: id, Private: *c.Private, Member: *c.Member, Archived: *c.Archived,
 		ExternalShared: *c.External, PendingExternalShared: *c.PendingExternal, IM: *c.IM, MPIM: *c.MPIM}, nil
@@ -105,14 +112,14 @@ func (d *Directory) User(ctx context.Context, workspace, id string) (gateway.Use
 	}
 	u := response.User
 	if u.ID == "" || (u.Team == "" && len(u.Enterprise.Teams) == 0) {
-		return gateway.UserInfo{}, gateway.ErrMetadataUnavailable
+		return gateway.UserInfo{}, incompleteMetadata("users.info")
 	}
 	if u.ID != id || (u.Team != workspace && !slices.Contains(u.Enterprise.Teams, workspace)) ||
 		(u.External != nil && *u.External) || (u.Stranger != nil && *u.Stranger) {
 		return gateway.UserInfo{}, gateway.ErrDenied
 	}
 	if u.Deleted == nil || u.Bot == nil || u.Guest == nil || u.Single == nil {
-		return gateway.UserInfo{}, gateway.ErrMetadataUnavailable
+		return gateway.UserInfo{}, incompleteMetadata("users.info")
 	}
 	// Names are optional display metadata. A missing or malformed cosmetic
 	// field must not change the admission result of the security projection.
@@ -133,6 +140,16 @@ func (d *Directory) User(ctx context.Context, workspace, id string) (gateway.Use
 }
 
 func (d *Directory) read(ctx context.Context, method, key, id string, result any) error {
+	// This directory belongs to a single app and workspace. Slack applies
+	// Retry-After to the method across all channels and users of that app.
+	d.mu.Lock()
+	wait := time.Until(d.retryAt[method])
+	d.mu.Unlock()
+	if wait > 0 {
+		failure := metadataFailure(method, gateway.ErrMetadataUnavailable, "rate_limited", "", 0)
+		failure.Stage, failure.ErrorOrigin, failure.RetryAfter = "policy", "local", wait
+		return failure
+	}
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	endpoint := d.baseURL + method + "?" + url.Values{key: {id}}.Encode()
@@ -154,13 +171,38 @@ func (d *Directory) read(ctx context.Context, method, key, id string, result any
 		return metadataFailure(method, gateway.ErrSlackAuth, "http_error", "", response.StatusCode)
 	}
 	if response.StatusCode != http.StatusOK {
-		return metadataFailure(method, gateway.ErrMetadataUnavailable, "http_error", "", response.StatusCode)
+		failure := metadataFailure(method, gateway.ErrMetadataUnavailable, "http_error", "", response.StatusCode)
+		if response.StatusCode == http.StatusTooManyRequests || response.StatusCode == http.StatusServiceUnavailable {
+			failure.RetryAfter = d.deferMethod(method, response.Header.Get("Retry-After"))
+		}
+		return failure
 	}
 	data, err := io.ReadAll(io.LimitReader(response.Body, (1<<20)+1))
 	if err != nil || len(data) > 1<<20 || json.Unmarshal(data, result) != nil {
 		return metadataFailure(method, gateway.ErrMetadataUnavailable, "invalid_json", "", response.StatusCode)
 	}
 	return nil
+}
+
+func (d *Directory) deferMethod(method, header string) time.Duration {
+	seconds, err := strconv.ParseUint(strings.TrimSpace(header), 10, 31)
+	if err != nil || seconds == 0 {
+		return 0
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	now := time.Now()
+	until := now.Add(time.Duration(seconds) * time.Second)
+	if until.After(d.retryAt[method]) {
+		d.retryAt[method] = until
+	}
+	return d.retryAt[method].Sub(now)
+}
+
+// An incomplete response cannot authorize this user or channel. Keep the
+// operation identifiable so another lookup can retry without stale data.
+func incompleteMetadata(method string) *gateway.SlackFailure {
+	return metadataFailure(method, gateway.ErrMetadataUnavailable, "incomplete_metadata", "", http.StatusOK)
 }
 
 func metadataFailure(method string, cause error, category, code string, status int) *gateway.SlackFailure {
@@ -174,6 +216,8 @@ func metadataFailure(method string, cause error, category, code string, status i
 		diagnostic.Stage, diagnostic.ErrorOrigin = "response", "transport"
 	case "invalid_json":
 		diagnostic.Stage, diagnostic.ErrorOrigin = "decode", "transport"
+	case "incomplete_metadata":
+		diagnostic.Stage, diagnostic.ErrorOrigin = "decode", "slack_api"
 	}
 	return diagnostic
 }
@@ -183,6 +227,8 @@ func metadataResponseError(method string, ok *bool, code string) error {
 		return nil
 	}
 	switch strings.TrimSpace(code) {
+	case "":
+		return incompleteMetadata(method)
 	case "invalid_auth", "not_authed", "token_revoked", "account_inactive", "token_expired":
 		return metadataFailure(method, gateway.ErrSlackAuth, "slack_api_error", code, http.StatusOK)
 	case "channel_not_found", "not_in_channel", "user_not_found", "is_archived":

@@ -175,6 +175,9 @@ func (x *execution) jobs(ctx context.Context, in *Input, out *Output) error {
 		row := jobUpdate(j)
 		row.SetGatewayExecutionState("processing")
 		row.SetBackendPollReady(0)
+		if j.GatewayExecutionState == "pending" && j.BackendNextPollAt != nil {
+			row.SetBackendNextPollAt(nil)
+		}
 		row.SetGatewayExecutionClaimCount(j.GatewayExecutionClaimCount + 1)
 		if e = x.writeJobs(ctx, []*jw.GatewayJob{row}); e != nil {
 			return e
@@ -229,7 +232,7 @@ func (x *execution) jobs(ctx context.Context, in *Input, out *Output) error {
 				return gateway.ErrConflict
 			}
 			return nil
-		case "schedule_poll", "reject":
+		case "schedule_poll", "defer_slack_authorization", "reject":
 			return nil
 		}
 	}
@@ -251,6 +254,18 @@ func (x *execution) jobs(ctx context.Context, in *Input, out *Output) error {
 		row.SetGatewayExecutionState("querying")
 		row.SetBackendPollReady(1)
 		row.SetBackendPollAttempts(j.BackendPollAttempts + 1)
+		row.SetBackendNextPollAt(timePointer(in.At))
+	case "defer_slack_authorization":
+		if j.GatewayExecutionState != "processing" || in.JobClaim <= 0 || in.JobClaim != j.GatewayExecutionClaimCount || in.At.IsZero() {
+			return gateway.ErrConflict
+		}
+		// Both prompt claim paths honor the same durable due time. Only a
+		// previously dispatched query can return to read-only observation.
+		row.SetGatewayExecutionState("pending")
+		if j.BackendSubmissionStartedAt != nil {
+			row.SetGatewayExecutionState("querying")
+			row.SetBackendPollReady(1)
+		}
 		row.SetBackendNextPollAt(timePointer(in.At))
 	case "complete":
 		if len(in.Parts) == 0 {
