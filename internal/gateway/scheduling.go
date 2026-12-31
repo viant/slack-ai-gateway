@@ -22,6 +22,12 @@ type WorkCandidate struct {
 	Query     WorkHint
 	Account   WorkHint
 	Outbound  WorkHint
+	// FinalAt is the earliest final verification of an already submitted
+	// backend job. It is the only query allowed while Slack is unavailable.
+	FinalAt time.Time
+	// FormOnly distinguishes elicitation responses from account commands
+	// sharing the same control lane.
+	FormOnly bool
 }
 
 type WorkCursor struct {

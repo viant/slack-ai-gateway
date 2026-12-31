@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"reflect"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 
@@ -93,8 +94,15 @@ func (s *Store) workChanged(out *workflow.Output, action string) {
 			case "schedule_poll", "defer_slack_authorization", "finish_status", "retry_delivery", "finish_delivery", "elicitation_queue", "elicitation_finish":
 				refresh = true
 			}
-			state.pending[key] = gateway.WorkCandidate{IntegrationID: id, Thread: key,
-				Query: gateway.WorkHint{ProbeNow: previous.Query.ProbeNow || !out.AccountWork}, Account: gateway.WorkHint{ProbeNow: previous.Account.ProbeNow || out.AccountWork}, Outbound: gateway.WorkHint{ProbeNow: true}, Reconcile: refresh}
+			previous.IntegrationID, previous.Thread = id, key
+			previous.Reconcile = refresh
+			if out.AccountWork {
+				addControlHint(&previous, gateway.WorkHint{ProbeNow: true}, strings.HasPrefix(action, "elicitation_"))
+			} else {
+				previous.Query.ProbeNow = true
+			}
+			previous.Outbound.ProbeNow = true
+			state.pending[key] = previous
 		}
 	}
 	state.mu.Unlock()
@@ -185,10 +193,21 @@ func workRows(rows []*workread.WorkTiming, now time.Time) []gateway.WorkCandidat
 			byKey[k] = item
 		}
 		switch row.Kind {
-		case "query":
+		case "query", "uncertain_query":
 			addWorkTime(&item.Query, row.CandidateAt, now)
-		case "account":
-			addWorkTime(&item.Account, row.CandidateAt, now)
+			if row.Kind == "uncertain_query" && row.RefreshAt != nil {
+				// The reader keeps the start of uncertainty separate from the
+				// poll deadline. Neither can shorten the other during an outage.
+				at := row.RefreshAt.Add(gateway.ReconciliationMaxWait)
+				if row.CandidateAt != nil && row.CandidateAt.After(at) {
+					at = *row.CandidateAt
+				}
+				addFinalAt(item, at)
+			}
+		case "account", "elicitation":
+			var hint gateway.WorkHint
+			addWorkTime(&hint, row.CandidateAt, now)
+			addControlHint(item, hint, row.Kind == "elicitation")
 		case "outbound":
 			addWorkTime(&item.Outbound, row.CandidateAt, now)
 			if deadline := row.RefreshAt; deadline != nil && deadline.After(now) {
@@ -277,12 +296,13 @@ func (s *Store) WorkCandidates(ctx context.Context, now time.Time) ([]gateway.Wo
 			continue
 		}
 		dest.Query.ProbeNow = dest.Query.ProbeNow || c.Query.ProbeNow
-		dest.Account.ProbeNow = dest.Account.ProbeNow || c.Account.ProbeNow
+		addControlHint(dest, c.Account, c.FormOnly)
+		addFinalAt(dest, c.FinalAt)
 		dest.Outbound.ProbeNow = dest.Outbound.ProbeNow || c.Outbound.ProbeNow
 		for _, pair := range []struct {
 			target *gateway.WorkHint
 			source gateway.WorkHint
-		}{{&dest.Query, c.Query}, {&dest.Account, c.Account}, {&dest.Outbound, c.Outbound}} {
+		}{{&dest.Query, c.Query}, {&dest.Outbound, c.Outbound}} {
 			if !pair.source.NextAt.IsZero() && (pair.target.NextAt.IsZero() || pair.source.NextAt.Before(pair.target.NextAt)) {
 				pair.target.NextAt = pair.source.NextAt
 			}
@@ -297,6 +317,23 @@ func (s *Store) WorkCandidates(ctx context.Context, now time.Time) ([]gateway.Wo
 }
 
 var identityWorkTarget = dexec.ComponentTarget{Component: spec.Key{Kind: spec.KindComponent, Scope: reflect.TypeFor[topologyread.ReaderComponent]().PkgPath(), Name: "reader"}, Route: spec.RouteRef{Method: "GET", Path: "/internal/gateway/topology"}}
+
+func addFinalAt(candidate *gateway.WorkCandidate, at time.Time) {
+	if !at.IsZero() && (candidate.FinalAt.IsZero() || at.Before(candidate.FinalAt)) {
+		candidate.FinalAt = at.UTC()
+	}
+}
+
+func addControlHint(candidate *gateway.WorkCandidate, hint gateway.WorkHint, form bool) {
+	if hint == (gateway.WorkHint{}) {
+		return
+	}
+	candidate.FormOnly = form && (candidate.Account == (gateway.WorkHint{}) || candidate.FormOnly)
+	candidate.Account.ProbeNow = candidate.Account.ProbeNow || hint.ProbeNow
+	if !hint.NextAt.IsZero() && (candidate.Account.NextAt.IsZero() || hint.NextAt.Before(candidate.Account.NextAt)) {
+		candidate.Account.NextAt = hint.NextAt
+	}
+}
 
 func addWorkTime(hint *gateway.WorkHint, at *time.Time, now time.Time) {
 	if at == nil || !at.After(now) {

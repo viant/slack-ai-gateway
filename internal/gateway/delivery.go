@@ -59,6 +59,7 @@ func (e *DeliveryIssue) Error() string { return fmt.Sprintf("delivery %d: %s", e
 
 type DeliveryWorker struct {
 	Store           Store
+	Slack           SlackAvailability
 	Sender          SlackSender
 	Policy          DeliveryPolicy
 	DisplayName     string
@@ -101,6 +102,9 @@ func (w *DeliveryWorker) Step(ctx context.Context) (bool, error) {
 // Prepare claims and captures authorization metadata. The returned closures do
 // not retain local: a local native facade is valid only during this command.
 func (w *DeliveryWorker) Prepare(ctx context.Context, local Store) (*PreparedOutbound, error) {
+	if w.Slack != nil && w.Slack.Blocked() {
+		return nil, nil
+	}
 	claimed, err := local.ClaimDelivery(ctx)
 	if err != nil || claimed == nil {
 		return nil, err

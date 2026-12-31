@@ -215,7 +215,20 @@ func (s *Store) GetBinding(ctx context.Context, k gateway.ThreadKey) (*gateway.C
 	return o.ConversationBinding, nil
 }
 func (s *Store) ClaimJob(ctx context.Context) (*gateway.GatewayJob, error) {
-	o, e := s.call(ctx, &workflow.Input{Action: "claim_job"})
+	return s.claimJob(ctx, time.Time{})
+}
+
+// ClaimFinalJob rechecks a scheduler hint under the normal thread lock. An
+// obsolete hint must never admit a new prompt or ordinary poll during an outage.
+func (s *Store) ClaimFinalJob(ctx context.Context, cutoff time.Time) (*gateway.GatewayJob, error) {
+	if cutoff.IsZero() {
+		return nil, gateway.ErrConflict
+	}
+	return s.claimJob(ctx, cutoff)
+}
+
+func (s *Store) claimJob(ctx context.Context, cutoff time.Time) (*gateway.GatewayJob, error) {
+	o, e := s.call(ctx, &workflow.Input{Action: "claim_job", At: cutoff})
 	if e != nil {
 		return nil, e
 	}

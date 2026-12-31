@@ -47,10 +47,15 @@ func ClassifyJob(m Message) JobKind {
 }
 
 const accountUsage = "Use !account login, !account logout, or !account status in a direct message. Send commands without attachments."
+const AccountSlackUnavailable = "Slack access could not be checked. Your account was not changed. Try the command again."
 
 // StepAccount runs outside backend preparation and conversation binding. Its
 // durable claim and result still use the physical thread's existing owner.
 func (w Worker) StepAccount(ctx context.Context) (bool, error) {
+	var epoch uint64
+	if w.Slack != nil {
+		epoch = w.Slack.Epoch()
+	}
 	store, ok := w.Store.(AccountStore)
 	if !ok {
 		return false, nil
@@ -70,6 +75,9 @@ func (w Worker) StepAccount(ctx context.Context) (bool, error) {
 	if !ok {
 		return true, w.Store.Reject(ctx, j.ID, "policy_denied")
 	}
+	if slackInterrupted(w.Slack, epoch) {
+		return true, finish(AccountSlackUnavailable)
+	}
 	check, cancel := context.WithTimeout(ctx, 3*time.Second)
 	err = policy.AuthorizeAccount(check, j.Message)
 	cancel()
@@ -80,7 +88,10 @@ func (w Worker) StepAccount(ctx context.Context) (bool, error) {
 		if errors.Is(err, ErrDenied) {
 			return true, w.Store.Reject(ctx, j.ID, "policy_denied")
 		}
-		return true, finish("Slack access could not be checked. Your account was not changed. Try the command again.")
+		return true, finish(AccountSlackUnavailable)
+	}
+	if slackInterrupted(w.Slack, epoch) {
+		return true, finish(AccountSlackUnavailable)
 	}
 	if j.JobKind == JobAccountInvalid {
 		return true, finish(accountUsage)

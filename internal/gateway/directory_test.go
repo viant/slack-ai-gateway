@@ -42,6 +42,33 @@ func (d *cacheSource) User(_ context.Context, w, u string) (UserInfo, error) {
 	return UserInfo{WorkspaceID: w, ID: u}, nil
 }
 
+type recoveringCacheSource struct {
+	cacheSource
+	epoch uint64
+}
+
+func (s *recoveringCacheSource) Epoch() uint64 { return s.epoch }
+func (s *recoveringCacheSource) Blocked() bool { return false }
+
+func TestDirectoryRecoveryRequiresFreshAuthorization(t *testing.T) {
+	source := &recoveringCacheSource{}
+	d := NewCachedDirectory(source)
+	for epoch := range uint64(2) {
+		source.epoch = epoch
+		for range 2 {
+			if _, err := d.Channel(t.Context(), "T", "C", false); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := d.User(t.Context(), "T", "U"); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if source.calls.Load() != int64(2*(epoch+1)) {
+			t.Fatalf("expected a single fresh channel and user lookup in epoch %d", epoch)
+		}
+	}
+}
+
 func TestDirectoryTTLRefreshFailureAndCapacity(t *testing.T) {
 	ctx := context.Background()
 	source := &cacheSource{}

@@ -306,22 +306,41 @@ Slack rate limits. Socket Mode keeps retrying connection failures even when
 startup takes longer than 30 seconds. Workers start after the gateway verifies
 the app identity in the Socket Mode hello (`slack_connection state=ready`).
 
-During operation, timeouts, network errors, incomplete metadata, temporary
-service errors and rate limits on `conversations.info` or `users.info` defer
-access checks. The integration keeps receiving events. Affected work requires
-successful authorization before it can proceed. Look for
-`slack_authorization_deferred` with `job_id`,
-`submitted` and `retry_at`, or `job_progress reason=policy_unavailable` with
-the operation and error category.
+During operation, the first shared network failure, timeout, temporary service
+error or rate limit on `conversations.info` or `users.info` pauses work that
+requires Slack access in that integration. Other integrations continue.
+Socket Mode can still admit events while connected. A denial for one user or
+channel, incomplete data for one object, or a caller's own cancellation does
+not open the circuit for everyone.
 
-The next access check normally runs after 30 seconds. A longer Slack
-`Retry-After` takes precedence. Pending questions keep their order in the
-thread. For a submitted question the gateway resumes observation using the
-original conversation and request IDs. A Slack timeout alone does not start
-the backend reconciliation deadline. If the backend was already unreachable,
-the existing deadline and final check still apply. A queued form answer keeps
-its response attempt budget while Slack authorization is deferred.
-Account commands report a failed access check so the user can retry explicitly.
+Each affected method has one recovery loop. It repeats the failed read after
+30 seconds, then about 1 minute, 2 minutes and finally every 5 minutes for as
+long as needed. After the first delay, jitter can shorten each interval by up
+to 5%. A longer Slack `Retry-After` takes precedence. The probe bypasses the
+cache and writes no job, progress, form or delivery records. It consumes no
+delivery or form attempts. Work already in flight still records its result.
+Ordinary work discovery, retention and new event intake remain active. The
+controller lives in memory. Persisted job and delivery deadlines still apply
+after a process restart.
+
+| Work at the time of the failure | What happens |
+| --- | --- |
+| Question known to be unsubmitted, including queued questions and new arrivals during the outage | The gateway records `completed` with outcome `not_submitted` and reason `slack_unavailable`, and queues a resend notice immediately. The user must resend the question and any files in the same thread. There is no grace period or automatic submission. |
+| Already submitted question | Observation resumes with the original conversation and request IDs. A Slack outage alone never starts the 20-minute backend uncertainty window. An existing deadline and any later persisted poll time remain in force. If authorization is still unavailable at the final check, the thread closes locally. |
+| Saved form answer, reply or progress update | New claims pause. Once access returns, the gateway rechecks the original author's policy and honors stored ordering, deadlines and attempt limits. |
+| Account command received during the outage | The gateway records a try-again notice. The user must repeat the command. |
+
+Delivery of a notice requires Slack connectivity and authorization. Messages
+that never reached the gateway depend on Slack's own event retries. For a
+question deferred before submission by an older release, the gateway records
+the resend notice when its persisted retry time becomes due.
+
+Look for `slack_api_degraded` on the first failure, `slack_api_unavailable`
+on the first failed probe and `slack_api_recovery_attempt` on later failures.
+Each records the operation, category and next probe time. A reachable method
+logs `slack_api_recovered`. After all affected methods recover and pending
+questions have been settled, `slack_queue_resumed` signals that the scheduler
+can resume. Each request still needs its own authorization.
 
 ## Slack credential diagnostics
 

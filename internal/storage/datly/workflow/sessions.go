@@ -52,7 +52,8 @@ func projectSession(a *sessionsread.SlackAgentSessionPublication) gateway.Gatewa
 		closedThread = closedThread || gateway.ConversationClosed(reason)
 		pending, bad := deref(j.Pending), deref(j.Bad)
 		rank := 0
-		live := deref(j.IntegrationActive) != 0 && j.BindingState != "closed" && !gateway.ConversationClosed(reason) && !gateway.IntegrationTermination(reason)
+		// A queued resend notice is not a running or suspended execution.
+		live := deref(j.IntegrationActive) != 0 && j.BindingState != "closed" && reason != gateway.SlackUnavailableReason && !gateway.ConversationClosed(reason) && !gateway.IntegrationTermination(reason)
 		if live && (state != "completed" && state != "rejected" || pending > 0) {
 			rank = 1
 		}

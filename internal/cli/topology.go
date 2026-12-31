@@ -269,9 +269,14 @@ func runTopology(ctx context.Context, c config.Config, root storage.Store, out i
 		if deps.directory != nil {
 			directory = deps.directory(tokens, route)
 		}
+		recovery, ok := directory.(gateway.SlackRecovery)
+		if ok {
+			// Recovery probes bypass cached authorization results.
+			directory = gateway.NewCachedDirectory(directory)
+		}
 		splitDepth := local.MarkdownMaxSplitDepth()
 		runtime := &runner.Runtime{StatusMode: local.StatusMode(), StatusRefreshInterval: local.StatusRefreshInterval(), MaxMarkdownSplitDepth: &splitDepth, Store: scope, Route: route, Backend: backend,
-			Source: source, Sender: sender, AgentID: local.Agently.AgentID, DisplayName: integration.DisplayName, Log: integrationLog, ResponseMode: local.ResponseMode(),
+			Source: source, Sender: sender, Slack: recovery, AgentID: local.Agently.AgentID, DisplayName: integration.DisplayName, Log: integrationLog, ResponseMode: local.ResponseMode(),
 			Policy: gateway.ConfiguredPolicy{Route: route, PrincipalID: local.Agently.PrincipalID, Directory: directory}}
 		if integration.Backend.Auth.Mode == "user_oauth" {
 			broker, err := agently.NewBrowserBroker(local.Agently.BaseURL, local.Agently.AgentID, nil)

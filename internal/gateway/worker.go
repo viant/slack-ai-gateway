@@ -18,6 +18,7 @@ type Worker struct {
 	Policy             AccessPolicy
 	Clients            AgentlyClientFactory
 	Backend            BackendLifecycle
+	Slack              SlackAvailability
 	UserAuthentication UserAuthentication
 	Files              FileDownloader
 	ElicitationUI      ElicitationUI
@@ -35,6 +36,7 @@ type Worker struct {
 	finalSince     time.Time
 	finalDeadline  time.Time
 	contextLease   *queryContextLease
+	slackEpoch     uint64
 }
 
 type queryContextLease struct {
@@ -86,7 +88,22 @@ func (w Worker) Step(ctx context.Context) (worked bool, resultErr error) {
 	closedUnbound := false
 	err := InThread(ctx, w.Store, func(local Store) error {
 		var err error
-		j, err = local.ClaimJob(ctx)
+		if w.Slack != nil {
+			w.slackEpoch = w.Slack.Epoch()
+		}
+		if w.Slack != nil && w.Slack.Blocked() {
+			// The outage sweep owns pending prompts. An existing uncertainty
+			// deadline must still expire even when normal work is paused.
+			final, ok := local.(interface {
+				ClaimFinalJob(context.Context, time.Time) (*GatewayJob, error)
+			})
+			if !ok {
+				return nil
+			}
+			j, err = final.ClaimFinalJob(ctx, time.Now().Add(-w.Timing.defaults().MaxWait))
+		} else {
+			j, err = local.ClaimJob(ctx)
+		}
 		if err != nil || j == nil {
 			return err
 		}
@@ -124,6 +141,9 @@ func (w Worker) Step(ctx context.Context) (worked bool, resultErr error) {
 			final.Execute = nil
 			final.finalSince = j.BackendObservationUncertainSince
 			final.finalDeadline = time.Now().Add(w.Timing.defaults().Timeout)
+			if final.slackInterrupted() {
+				return final.closeThread(ctx, j, "reconciliation_deadline")
+			}
 			if err := final.waitForBackend(ctx); err != nil {
 				if ctx.Err() != nil {
 					return ctx.Err()
@@ -165,7 +185,7 @@ func (w Worker) step(ctx context.Context, j *GatewayJob) (result error) {
 			return ctx.Err()
 		}
 		if IsTransientSlack(err) {
-			return w.deferSlackAuthorization(ctx, j, err)
+			return w.slackUnavailable(ctx, j, err)
 		}
 		if handled, authErr := w.handleUserAuthentication(ctx, j, err); handled {
 			return authErr
@@ -180,6 +200,9 @@ func (w Worker) step(ctx context.Context, j *GatewayJob) (result error) {
 			return w.closeThread(ctx, j, "policy_denied")
 		}
 		return w.finishBeforeSubmission(ctx, j, func(local Store) error { return w.closeThreadStore(ctx, local, j, "policy_unavailable") })
+	}
+	if w.slackInterrupted() {
+		return w.slackUnavailable(ctx, j, nil)
 	}
 	if strings.TrimSpace(j.Text) == "" && !j.HasAttachments && len(j.Attachments) == 0 {
 		text := "Mention the bot and include a question."
@@ -228,6 +251,9 @@ func (w Worker) step(ctx context.Context, j *GatewayJob) (result error) {
 		}
 		preparing = false
 		return w.execute(func() error {
+			if w.slackInterrupted() {
+				return w.slackUnavailable(runtimeContext, j, nil)
+			}
 			return w.observeAttempt(runtimeContext, j, func(attempt context.Context, observe func(Turn) error) (Turn, error) {
 				return client.ReadTurn(attempt, b.ConversationID, j.GatewayRequestID, observe)
 			})
@@ -284,6 +310,9 @@ func (w Worker) step(ctx context.Context, j *GatewayJob) (result error) {
 		}
 		b.ConversationID = id
 		created = true
+		if w.slackInterrupted() {
+			return w.slackUnavailable(persistCtx, j, nil)
+		}
 		// Creation may have outlived the authenticated client generation. Obtain
 		// its replacement outside the thread owner before durable submission.
 		client, err = w.Clients.ForIdentity(ctx, identity)
@@ -327,7 +356,13 @@ func (w Worker) step(ctx context.Context, j *GatewayJob) (result error) {
 	preparing = false
 	return w.execute(func() error {
 		return w.observeAttempt(runtimeContext, j, func(attempt context.Context, observe func(Turn) error) (Turn, error) {
-			turn, queryErr := client.Query(attempt, Query{ConversationID: b.ConversationID, MessageID: j.GatewayRequestID, AgentID: w.AgentID, Text: j.Text, Attachments: attachments, ProtocolMessages: b.ProtocolMessages, ProtocolState: b.ProtocolState}, observe)
+			// BeginQuery and the runtime continuation are separate. If Slack
+			// failed in between, only this invocation can prove no dispatch.
+			var turn Turn
+			queryErr := ErrQueryNotSent
+			if !w.slackInterrupted() {
+				turn, queryErr = client.Query(attempt, Query{ConversationID: b.ConversationID, MessageID: j.GatewayRequestID, AgentID: w.AgentID, Text: j.Text, Attachments: attachments, ProtocolMessages: b.ProtocolMessages, ProtocolState: b.ProtocolState}, observe)
+			}
 			if errors.Is(queryErr, ErrQueryNotSent) {
 				// Only this fresh invocation can authorize releasing its provisional
 				// marker. Reconciliation through ReadTurn never reconstructs proof.
@@ -346,17 +381,30 @@ func (w Worker) withReady(ctx context.Context, fn func(Store) error) error {
 
 func (w Worker) withReadyEpoch(ctx context.Context, fn func(Store, uint64, bool) error) error {
 	return InThread(ctx, w.Store, func(local Store) error {
+		ready := func(epoch uint64, known bool) error {
+			if w.slackInterrupted() {
+				return ErrBackendUnavailable
+			}
+			return fn(local, epoch, known)
+		}
 		if epochs, ok := w.Backend.(ReadyEpochLifecycle); ok {
-			return epochs.WithReadyEpoch(func(epoch uint64) error { return fn(local, epoch, true) })
+			return epochs.WithReadyEpoch(func(epoch uint64) error { return ready(epoch, true) })
 		}
 		if w.Backend != nil {
-			return w.Backend.WithReady(func() error { return fn(local, 0, false) })
+			return w.Backend.WithReady(func() error { return ready(0, false) })
 		}
-		return fn(local, 0, false)
+		return ready(0, false)
 	})
 }
 
+func (w Worker) slackInterrupted() bool {
+	return slackInterrupted(w.Slack, w.slackEpoch)
+}
+
 func (w Worker) pauseUnavailable(ctx context.Context, j *GatewayJob) (bool, error) {
+	if w.slackInterrupted() {
+		return true, w.slackUnavailable(ctx, j, nil)
+	}
 	if w.Backend == nil || w.Backend.State() == BackendReady {
 		return false, nil
 	}
@@ -365,7 +413,14 @@ func (w Worker) pauseUnavailable(ctx context.Context, j *GatewayJob) (bool, erro
 
 const SlackAuthorizationDeferred = "slack_authorization_deferred"
 
-func (w Worker) deferSlackAuthorization(ctx context.Context, j *GatewayJob, cause error) error {
+func (w Worker) slackUnavailable(ctx context.Context, j *GatewayJob, cause error) error {
+	if j.BackendSubmissionStartedAt.IsZero() {
+		if w.Log != nil {
+			attrs := []any{"job_id", j.ID, "gateway_request_id", j.GatewayRequestID}
+			w.Log.Warn(SlackUnavailableReason, append(attrs, SlackLogAttrs(cause)...)...)
+		}
+		return w.rejectUnstarted(ctx, j, SlackUnavailableReason)
+	}
 	// A Slack outage must not start or renew the backend uncertainty budget.
 	// If a backend outage already exhausted it, this was the final check.
 	if !w.finalSince.IsZero() {
@@ -379,7 +434,7 @@ func (w Worker) deferSlackAuthorization(ctx context.Context, j *GatewayJob, caus
 	}
 	// A server-specified Retry-After also applies to the final check.
 	retryAt := now.Add(SlackRetryDelay(cause, delay))
-	return w.finishBeforeSubmission(ctx, j, func(local Store) error {
+	return InThread(ctx, w.Store, func(local Store) error {
 		if err := local.DeferSlackAuthorization(ctx, j.ID, j.ClaimCount, retryAt); err != nil {
 			return err
 		}
@@ -392,6 +447,9 @@ func (w Worker) deferSlackAuthorization(ctx context.Context, j *GatewayJob, caus
 }
 
 func (w Worker) deferUnavailable(ctx context.Context, j *GatewayJob) error {
+	if w.slackInterrupted() {
+		return w.slackUnavailable(ctx, j, nil)
+	}
 	if !j.BackendSubmissionStartedAt.IsZero() {
 		if err := w.observer(ctx, j)(Turn{ID: j.GatewayRequestID, State: "unknown"}); err != nil {
 			return err
@@ -405,6 +463,10 @@ func (w Worker) deferUnavailable(ctx context.Context, j *GatewayJob) error {
 	if w.Backend != nil && w.Backend.State() == BackendBlocked {
 		reason = "backend_blocked"
 	}
+	return w.rejectUnstarted(ctx, j, reason)
+}
+
+func (w Worker) rejectUnstarted(ctx context.Context, j *GatewayJob, reason string) error {
 	err := w.Store.Reject(ctx, j.ID, reason)
 	if errors.Is(err, ErrBackendUnavailable) {
 		return nil // The transition already closed this exact question.
@@ -413,7 +475,7 @@ func (w Worker) deferUnavailable(ctx context.Context, j *GatewayJob) error {
 }
 
 func (w Worker) finishBeforeSubmission(ctx context.Context, j *GatewayJob, fn func(Store) error) error {
-	if w.Backend == nil || !j.BackendSubmissionStartedAt.IsZero() {
+	if w.Backend == nil && w.Slack == nil || !j.BackendSubmissionStartedAt.IsZero() {
 		return InThread(ctx, w.Store, fn)
 	}
 	err := w.withReady(ctx, fn)
@@ -592,6 +654,8 @@ func (w Worker) settleUnsubmittedQuery(ctx context.Context, j *GatewayJob, cause
 		err = w.Store.RejectUnsubmittedQuery(ctx, *j.QueryNotSent, "policy_denied")
 	case errors.Is(cause, ErrBackendProtocol), errors.Is(cause, ErrBackendAuth) && w.Backend == nil:
 		return false, nil // Preserve confirmed identity and protocol failures.
+	case w.slackInterrupted():
+		err = w.Store.RejectUnsubmittedQuery(ctx, *j.QueryNotSent, SlackUnavailableReason)
 	default:
 		if handled, authErr := w.handleUserAuthentication(ctx, j, cause); handled {
 			err = authErr

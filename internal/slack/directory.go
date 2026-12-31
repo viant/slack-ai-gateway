@@ -22,13 +22,26 @@ type Directory struct {
 	client                    *http.Client
 	baseURL, token, workspace string
 	mu                        sync.Mutex
-	retryAt                   map[string]time.Time
+	methods                   map[string]*directoryMethod
+	recoveryEnabled, running  bool
+	epoch                     uint64
+	changes                   chan struct{}
 }
+
+const (
+	channelMethod = "conversations.info"
+	userMethod    = "users.info"
+)
 
 func NewDirectory(token, workspace string) *Directory {
 	return &Directory{
 		client:  &http.Client{Timeout: 10 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }},
-		baseURL: "https://slack.com/api/", token: token, workspace: workspace, retryAt: make(map[string]time.Time),
+		baseURL: "https://slack.com/api/", token: token, workspace: workspace,
+		methods: map[string]*directoryMethod{
+			channelMethod: {wake: make(chan struct{}, 1)},
+			userMethod:    {wake: make(chan struct{}, 1)},
+		},
+		changes: make(chan struct{}, 1),
 	}
 }
 
@@ -36,6 +49,11 @@ func (d *Directory) Channel(ctx context.Context, workspace, id string, _ bool) (
 	if workspace != d.workspace || workspace == "" || id == "" {
 		return gateway.ChannelInfo{}, gateway.ErrDenied
 	}
+	return directoryLookup(ctx, d, channelMethod, id, d.fetchChannel)
+}
+
+func (d *Directory) fetchChannel(ctx context.Context, id string) (gateway.ChannelInfo, error) {
+	workspace := d.workspace
 	var response struct {
 		OK      *bool  `json:"ok"`
 		Error   string `json:"error"`
@@ -52,10 +70,10 @@ func (d *Directory) Channel(ctx context.Context, workspace, id string, _ bool) (
 			MPIM            *bool  `json:"is_mpim"`
 		} `json:"channel"`
 	}
-	if err := d.read(ctx, "conversations.info", "channel", id, &response); err != nil {
+	if err := d.read(ctx, channelMethod, "channel", id, &response); err != nil {
 		return gateway.ChannelInfo{}, err
 	}
-	if err := metadataResponseError("conversations.info", response.OK, response.Error); err != nil {
+	if err := metadataResponseError(channelMethod, response.OK, response.Error); err != nil {
 		return gateway.ChannelInfo{}, err
 	}
 	c := response.Channel
@@ -85,6 +103,11 @@ func (d *Directory) User(ctx context.Context, workspace, id string) (gateway.Use
 	if workspace != d.workspace || workspace == "" || id == "" {
 		return gateway.UserInfo{}, gateway.ErrDenied
 	}
+	return directoryLookup(ctx, d, userMethod, id, d.fetchUser)
+}
+
+func (d *Directory) fetchUser(ctx context.Context, id string) (gateway.UserInfo, error) {
+	workspace := d.workspace
 	var response struct {
 		OK    *bool  `json:"ok"`
 		Error string `json:"error"`
@@ -104,10 +127,10 @@ func (d *Directory) User(ctx context.Context, workspace, id string) (gateway.Use
 			} `json:"enterprise_user"`
 		} `json:"user"`
 	}
-	if err := d.read(ctx, "users.info", "user", id, &response); err != nil {
+	if err := d.read(ctx, userMethod, "user", id, &response); err != nil {
 		return gateway.UserInfo{}, err
 	}
-	if err := metadataResponseError("users.info", response.OK, response.Error); err != nil {
+	if err := metadataResponseError(userMethod, response.OK, response.Error); err != nil {
 		return gateway.UserInfo{}, err
 	}
 	u := response.User
@@ -140,16 +163,6 @@ func (d *Directory) User(ctx context.Context, workspace, id string) (gateway.Use
 }
 
 func (d *Directory) read(ctx context.Context, method, key, id string, result any) error {
-	// This directory belongs to a single app and workspace. Slack applies
-	// Retry-After to the method across all channels and users of that app.
-	d.mu.Lock()
-	wait := time.Until(d.retryAt[method])
-	d.mu.Unlock()
-	if wait > 0 {
-		failure := metadataFailure(method, gateway.ErrMetadataUnavailable, "rate_limited", "", 0)
-		failure.Stage, failure.ErrorOrigin, failure.RetryAfter = "policy", "local", wait
-		return failure
-	}
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	endpoint := d.baseURL + method + "?" + url.Values{key: {id}}.Encode()
@@ -172,7 +185,7 @@ func (d *Directory) read(ctx context.Context, method, key, id string, result any
 	}
 	if response.StatusCode != http.StatusOK {
 		failure := metadataFailure(method, gateway.ErrMetadataUnavailable, "http_error", "", response.StatusCode)
-		if response.StatusCode == http.StatusTooManyRequests || response.StatusCode == http.StatusServiceUnavailable {
+		if gateway.IsTransientSlack(failure) {
 			failure.RetryAfter = d.deferMethod(method, response.Header.Get("Retry-After"))
 		}
 		return failure
@@ -185,18 +198,27 @@ func (d *Directory) read(ctx context.Context, method, key, id string, result any
 }
 
 func (d *Directory) deferMethod(method, header string) time.Duration {
-	seconds, err := strconv.ParseUint(strings.TrimSpace(header), 10, 31)
-	if err != nil || seconds == 0 {
+	header = strings.TrimSpace(header)
+	if header == "" {
+		return 0
+	}
+	now := time.Now()
+	var until time.Time
+	if seconds, err := strconv.ParseUint(header, 10, 31); err == nil {
+		until = now.Add(time.Duration(seconds) * time.Second)
+	} else {
+		until, _ = http.ParseTime(header)
+	}
+	if !until.After(now) {
 		return 0
 	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	now := time.Now()
-	until := now.Add(time.Duration(seconds) * time.Second)
-	if until.After(d.retryAt[method]) {
-		d.retryAt[method] = until
+	state := d.methods[method]
+	if until.After(state.retryAt) {
+		state.retryAt = until
 	}
-	return d.retryAt[method].Sub(now)
+	return state.retryAt.Sub(now)
 }
 
 // An incomplete response cannot authorize this user or channel. Keep the

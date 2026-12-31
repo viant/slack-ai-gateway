@@ -38,7 +38,9 @@ func Execute(ctx context.Context, args []string, out io.Writer) error {
 			return slack.Connect(ctx, tokens, route, log)
 		},
 		directory: func(tokens config.SlackTokens, route gateway.Route) gateway.SlackDirectory {
-			return gateway.NewCachedDirectory(slack.NewDirectory(tokens.Bot, route.WorkspaceID))
+			directory := slack.NewDirectory(tokens.Bot, route.WorkspaceID)
+			directory.EnableRecovery()
+			return directory
 		},
 	})
 }

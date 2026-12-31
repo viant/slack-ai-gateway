@@ -55,7 +55,7 @@ func IsTransientSlack(err error) bool {
 	switch failure.Category {
 	case "timeout", "network_error", "invalid_json", "incomplete_metadata", "rate_limited":
 		return true
-	case "canceled":
+	case "circuit_open", "canceled":
 		// A coalesced lookup can outlive the caller that initiated it.
 		return failure.Phase == "metadata"
 	}

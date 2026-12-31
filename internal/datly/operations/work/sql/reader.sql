@@ -85,8 +85,10 @@ WITH bot_deadlines AS (
  FROM bot_deadlines GROUP BY slack_app_id,slack_workspace_id
 ), source_work AS (
  SELECT i.id AS integration_id,i.slack_app_id,i.slack_workspace_id,
-  candidate.slack_channel_id,candidate.slack_thread_root_message_id,'query' AS kind,
-  candidate.backend_next_poll_at AS candidate_at,NULL AS refresh_at
+  candidate.slack_channel_id,candidate.slack_thread_root_message_id,
+  CASE WHEN candidate.gateway_execution_state='querying' AND candidate.backend_submission_started_at IS NOT NULL
+   AND candidate.backend_observation_uncertain_since IS NOT NULL THEN 'uncertain_query' ELSE 'query' END AS kind,
+  candidate.backend_next_poll_at AS candidate_at,candidate.backend_observation_uncertain_since AS refresh_at
  FROM integration i JOIN gateway_job candidate ON candidate.integration_id=i.id
  WHERE i.active=1
 AND (candidate.conversation_binding_id IS NULL OR NOT EXISTS (
@@ -166,7 +168,7 @@ AND (candidate.gateway_job_kind NOT IN ('account_login','account_logout')
 
  UNION ALL
  SELECT i.id,i.slack_app_id,i.slack_workspace_id,candidate.slack_channel_id,candidate.slack_thread_root_message_id,
-  'account',e.next_attempt_at,NULL
+  'elicitation',e.next_attempt_at,NULL
  FROM integration i JOIN gateway_job candidate ON candidate.integration_id=i.id JOIN gateway_elicitation e ON e.job_id=candidate.id
  WHERE i.active=1 AND candidate.gateway_execution_state IN ('processing','querying')
  AND candidate.backend_submission_started_at IS NOT NULL AND e.elicitation_state IN ('staged','pending')
@@ -281,7 +283,8 @@ AND NOT EXISTS (SELECT 1 FROM conversation_binding retired JOIN integration reti
  FROM source_work w LEFT JOIN bot_cooldown c ON c.slack_app_id=w.slack_app_id AND c.slack_workspace_id=w.slack_workspace_id
 ), gated_work AS (
  SELECT w.integration_id,w.slack_app_id,w.slack_workspace_id,w.slack_channel_id,w.slack_thread_root_message_id,w.kind,w.candidate_at,
-  CASE WHEN w.refresh_at IS NULL THEN NULL WHEN w.candidate_at>w.refresh_at THEN w.candidate_at ELSE w.refresh_at END AS refresh_at
+  CASE WHEN w.kind<>'outbound' OR w.refresh_at IS NULL THEN w.refresh_at
+   WHEN w.candidate_at>w.refresh_at THEN w.candidate_at ELSE w.refresh_at END AS refresh_at
  FROM gated_work_base w
 ), grouped_work AS (
  SELECT integration_id,slack_app_id,slack_workspace_id,slack_channel_id,slack_thread_root_message_id,kind,
@@ -299,7 +302,7 @@ FROM (
   UNION ALL
   SELECT w.integration_id,w.slack_app_id,w.slack_workspace_id,w.slack_channel_id,w.slack_thread_root_message_id,w.kind,
    w.refresh_at AS candidate_at,w.refresh_at
-  FROM grouped_work w WHERE w.refresh_at>$Now
+  FROM grouped_work w WHERE w.kind='outbound' AND w.refresh_at>$Now
  ) w
 ) d WHERE d.position_in_kind=1
 ORDER BY d.kind

@@ -73,6 +73,14 @@ func (x *execution) enqueue(ctx context.Context, in *Input, out *Output) error {
 			return gateway.ErrConflict
 		}
 		row.SlackProgressState = "settled"
+		if m.BackendReason == gateway.SlackUnavailableReason {
+			// Persist the command's local result before ACK. Never perform a
+			// delayed login or logout on the user's behalf after recovery.
+			notice := gateway.AccountSlackUnavailable
+			row.GatewayExecutionState, row.GatewayExecutionReason = "completed", m.BackendReason
+			row.GatewayExecutionFinishedAt, row.GatewayExecutionResultText = &now, &notice
+			row.SlackOutgoingMessages = []*jw.SlackOutgoingMessage{{SlackMessageIndex: -1, SlackMessageKind: gateway.DeliveryAuthenticationNotice, SlackMessageText: &notice, SlackMessageFormat: string(gateway.ReplyPlain), SlackDeliveryState: "pending", CreatedAt: now, UpdatedAt: now}}
+		}
 		if err = x.writeJobs(ctx, []*jw.GatewayJob{row}); err != nil {
 			return err
 		}
@@ -172,12 +180,24 @@ func (x *execution) jobs(ctx context.Context, in *Input, out *Output) error {
 		if j.GatewayExecutionState != "pending" && (j.GatewayExecutionState != "querying" || j.BackendPollReady != 1) {
 			return nil
 		}
+		// A blocked integration may only settle a submitted query whose
+		// uncertainty deadline has elapsed. The claim reader still enforces
+		// backend_next_poll_at, including a longer Slack Retry-After.
+		if in.Action == "claim_job" && !in.At.IsZero() && (j.GatewayExecutionState != "querying" ||
+			j.BackendSubmissionStartedAt == nil || j.BackendObservationUncertainSince == nil ||
+			j.BackendObservationUncertainSince.After(in.At)) {
+			return nil
+		}
 		row := jobUpdate(j)
+		if in.Action == "claim_job" && j.GatewayExecutionState == "pending" && j.BackendNextPollAt != nil && j.BackendSubmissionStartedAt == nil {
+			// A previous gateway version deferred unsubmitted prompts on a
+			// Slack timeout. A persisted timer is not consent to replay one.
+			closeUnstarted(row, gateway.SlackUnavailableReason, timestamp(time.Now()))
+			x.affectJob(j)
+			return x.writeJobs(ctx, []*jw.GatewayJob{row})
+		}
 		row.SetGatewayExecutionState("processing")
 		row.SetBackendPollReady(0)
-		if j.GatewayExecutionState == "pending" && j.BackendNextPollAt != nil {
-			row.SetBackendNextPollAt(nil)
-		}
 		row.SetGatewayExecutionClaimCount(j.GatewayExecutionClaimCount + 1)
 		if e = x.writeJobs(ctx, []*jw.GatewayJob{row}); e != nil {
 			return e
@@ -256,16 +276,11 @@ func (x *execution) jobs(ctx context.Context, in *Input, out *Output) error {
 		row.SetBackendPollAttempts(j.BackendPollAttempts + 1)
 		row.SetBackendNextPollAt(timePointer(in.At))
 	case "defer_slack_authorization":
-		if j.GatewayExecutionState != "processing" || in.JobClaim <= 0 || in.JobClaim != j.GatewayExecutionClaimCount || in.At.IsZero() {
+		if j.GatewayExecutionState != "processing" || j.BackendSubmissionStartedAt == nil || in.JobClaim <= 0 || in.JobClaim != j.GatewayExecutionClaimCount || in.At.IsZero() {
 			return gateway.ErrConflict
 		}
-		// Both prompt claim paths honor the same durable due time. Only a
-		// previously dispatched query can return to read-only observation.
-		row.SetGatewayExecutionState("pending")
-		if j.BackendSubmissionStartedAt != nil {
-			row.SetGatewayExecutionState("querying")
-			row.SetBackendPollReady(1)
-		}
+		row.SetGatewayExecutionState("querying")
+		row.SetBackendPollReady(1)
 		row.SetBackendNextPollAt(timePointer(in.At))
 	case "complete":
 		if len(in.Parts) == 0 {

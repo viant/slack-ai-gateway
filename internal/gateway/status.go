@@ -174,6 +174,7 @@ func StatusText(s GatewayJobProgress, now time.Time, displayName string) string 
 
 type StatusWorker struct {
 	Store           Store
+	Slack           SlackAvailability
 	Sender          StatusSender
 	Policy          DeliveryPolicy
 	Backend         BackendAvailability
@@ -211,6 +212,9 @@ func (w *StatusWorker) Step(ctx context.Context, kind string) (bool, error) {
 // Prepare performs only native claims/context reads. Policy and Slack calls are
 // deferred until Send, after the owner and its DB executor have been released.
 func (w *StatusWorker) Prepare(ctx context.Context, local Store, kind string) (*PreparedOutbound, error) {
+	if w.Slack != nil && w.Slack.Blocked() {
+		return nil, nil
+	}
 	if w.Backend != nil && kind != "terminal" && kind != "integration_terminal" {
 		switch w.Backend.State() {
 		case BackendStarting, BackendRecovering:

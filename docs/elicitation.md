@@ -35,7 +35,10 @@ original task. A validation rejection lets the user correct the saved draft.
 While input is pending, the gateway checks the task every 30 seconds. This
 confirmed wait leaves the backend outage budget available for actual connection
 failures. Account commands stay available during the wait. Follow-up questions
-remain queued in the thread.
+remain queued in the thread during normal operation. During a
+[Slack metadata outage](operations.md#slack-connection-and-access-checks),
+saved form answers wait for authorization without consuming Core attempts.
+Unsubmitted follow-up questions require a manual resend.
 
 ## Storage
 

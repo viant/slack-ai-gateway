@@ -48,6 +48,9 @@ func (w Worker) StepControl(ctx context.Context) (bool, error) {
 }
 
 func (w Worker) StepElicitation(ctx context.Context) (worked bool, resultErr error) {
+	if w.Slack != nil && w.Slack.Blocked() {
+		return false, nil
+	}
 	if _, ok := w.Store.(ElicitationStore); !ok {
 		return false, nil
 	}
@@ -57,6 +60,9 @@ func (w Worker) StepElicitation(ctx context.Context) (worked bool, resultErr err
 	var record *ElicitationRecord
 	var releaseContext func()
 	err := InThread(ctx, w.Store, func(store Store) error {
+		if w.Slack != nil && w.Slack.Blocked() {
+			return nil
+		}
 		forms, ok := store.(ElicitationStore)
 		if !ok {
 			return ErrBackendProtocol

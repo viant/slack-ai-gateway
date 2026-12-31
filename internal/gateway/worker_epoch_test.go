@@ -196,6 +196,45 @@ func TestWorkerOutageDuringCreateCannotSubmitAfterRecovery(t *testing.T) {
 	}
 }
 
+type slackEpochTest uint64
+
+func (epoch *slackEpochTest) Epoch() uint64 { return uint64(*epoch) }
+func (*slackEpochTest) Blocked() bool       { return false }
+
+func TestSlackUnavailableAcrossCreatePreservesConfirmedID(t *testing.T) {
+	s := newEpochWorkerStore()
+	var epoch slackEpochTest
+	client := &epochWorkerClient{create: func(context.Context) (string, error) {
+		epoch++ // Slack failed and recovered while the backend created the conversation.
+		return "confirmed", nil
+	}}
+	backend := &epochWorkerBackend{state: BackendReady, store: s, client: client}
+	worked, err := (Worker{Store: s, Policy: epochWorkerPolicy{}, Clients: backend, Backend: backend, Slack: &epoch}).Step(t.Context())
+	if err != nil || !worked || s.binding.ConversationID != "confirmed" || s.rejected != SlackUnavailableReason ||
+		s.started != 0 || client.queries != 0 || s.retained != 0 {
+		t.Fatalf("Slack recovery replayed preparation: worked=%v id=%q reason=%q starts=%d queries=%d err=%v", worked, s.binding.ConversationID, s.rejected, s.started, client.queries, err)
+	}
+}
+
+type interruptedEnqueue struct {
+	interruptedStore
+	epoch slackEpochTest
+}
+
+func (s *interruptedEnqueue) Enqueue(ctx context.Context, m Message) (bool, error) {
+	s.epoch++
+	return s.interruptedStore.Enqueue(ctx, m)
+}
+
+func TestSlackUnavailableWhileEnqueueCommits(t *testing.T) {
+	s := &interruptedEnqueue{}
+	i := Intake{Store: s, Slack: &s.epoch, Route: Route{AppID: "A", WorkspaceID: "T", Resolver: resolver(t, ChannelScope{Enabled: true, Scope: "selected", Allowlist: []string{"C"}}, AccessRules{Users: &UserRule{Scope: "workspace_members_only"}})}}
+	result, err := i.Accept(t.Context(), Message{ThreadKey: ThreadKey{WorkspaceID: "T", ChannelID: "C", RootTS: "1"}, AppID: "A", EventID: "event", MessageTS: "1", AuthorID: "alice", Mentioned: true, Text: "prompt"})
+	if err != nil || !result.Accepted || s.sweeps != 1 || s.enqueued.BackendReason != "" {
+		t.Fatalf("missed outage while inserting the question: result=%+v sweeps=%d err=%v", result, s.sweeps, err)
+	}
+}
+
 func TestWorkerUsesFreshClientAndRetainsAsyncContinuation(t *testing.T) {
 	s := newEpochWorkerStore()
 	original := &epochWorkerClient{create: func(context.Context) (string, error) { return "confirmed", nil }}

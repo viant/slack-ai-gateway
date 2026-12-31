@@ -28,6 +28,7 @@ type SlackDirectory interface {
 type metadataKey struct {
 	workspace, id string
 	user          bool
+	epoch         uint64
 }
 type metadataEntry struct {
 	channel ChannelInfo
@@ -65,6 +66,11 @@ func (d *CachedDirectory) User(ctx context.Context, workspace, id string) (UserI
 func (d *CachedDirectory) get(ctx context.Context, key metadataKey, fresh bool) (metadataEntry, error) {
 	if err := ctx.Err(); err != nil {
 		return metadataEntry{}, err
+	}
+	// A short outage can end before the one-minute TTL. Neither a positive
+	// entry nor a still-running lookup from before it should authorize new work.
+	if slack, ok := d.Source.(SlackAvailability); ok {
+		key.epoch = slack.Epoch()
 	}
 	d.mu.Lock()
 	if e, ok := d.entries[key]; ok && !fresh && d.now().Sub(e.at) < time.Minute {

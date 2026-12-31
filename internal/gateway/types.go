@@ -344,7 +344,12 @@ func BackendReason(state BackendState) string {
 	return "backend_unavailable"
 }
 
+const SlackUnavailableReason = "slack_unavailable"
+
 func BackendNotice(reason string) string {
+	if reason == SlackUnavailableReason {
+		return "Slack was temporarily unavailable. Your question was not submitted. Please send it again in this thread, including any files."
+	}
 	if reason == "backend_blocked" {
 		return "The agent is currently unavailable. An administrator needs to resolve the connection issue. Your question was not submitted. Please try again after the connection is restored."
 	}
@@ -371,8 +376,8 @@ type Store interface {
 	SetConversation(context.Context, int64, string) error
 	BeginQuery(context.Context, int64) error
 	SchedulePoll(context.Context, int64, time.Time) error
-	// DeferSlackAuthorization releases a prompt claim for another access check
-	// without changing its submission marker or backend observation history.
+	// DeferSlackAuthorization releases a submitted query for another access
+	// check without changing its marker or backend observation history.
 	DeferSlackAuthorization(ctx context.Context, jobID int64, claimCount int, retryAt time.Time) error
 	Complete(context.Context, int64, string, string, []ReplyPart, ...ProtocolSnapshot) error
 	// CloseThread ends local handling of unresolved work and its queued questions.

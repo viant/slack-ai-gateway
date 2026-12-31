@@ -27,6 +27,7 @@ type Runtime struct {
 	Policy                gateway.AccessPolicy
 	Clients               gateway.AgentlyClientFactory
 	Backend               gateway.BackendLifecycle
+	Slack                 gateway.SlackRecovery
 	UserAuthentication    gateway.UserAuthentication
 	Sender                gateway.SlackSender
 	AgentID               string
@@ -130,6 +131,9 @@ func (r *Runtime) prepareUnavailable(ctx context.Context) error {
 // Terminal drain reuses the scheduler's physical-bot permit and HTTP/receipt
 // stages after normal admission has stopped. Global metadata remains read-only.
 func (r *Runtime) drainTerminal(ctx context.Context, scheduler *workScheduler, outbound *gateway.OutboundWorker, report func(context.Context, error) bool, fatal func(error)) error {
+	if slack := outbound.Status.Slack; slack != nil && slack.Blocked() {
+		return nil
+	}
 	planner, native := r.Store.(gateway.ThreadWorkPlanner)
 	if !native {
 		for ctx.Err() == nil {
@@ -154,7 +158,7 @@ func (r *Runtime) drainTerminal(ctx context.Context, scheduler *workScheduler, o
 				continue
 			}
 			var reported bool
-			terminal := &scheduledRuntime{id: integration, ctx: ctx, canStart: func() bool { return ctx.Err() == nil },
+			terminal := &scheduledRuntime{id: integration, ctx: ctx, slack: outbound.Status.Slack, canStart: func() bool { return ctx.Err() == nil },
 				threadStore: func(key gateway.PhysicalThreadKey) gateway.Store { return gateway.ForThread(r.Store, key) },
 				prepareOutbound: func(ctx context.Context, _ gateway.PhysicalThreadKey, local gateway.Store) (*gateway.PreparedOutbound, error) {
 					return outbound.Status.Prepare(ctx, local, "terminal")
@@ -242,13 +246,19 @@ func (r *Runtime) runPrepared(ctx context.Context, scheduler *workScheduler) err
 	ready := make(chan struct{})
 	var once sync.Once
 	sourceDone := make(chan error, 1)
+	var slack gateway.SlackAvailability
+	var admission *slackAdmission
+	if r.Slack != nil {
+		admission = &slackAdmission{recovery: r.Slack}
+		slack = admission
+	}
 	if source, ok := r.Source.(interface {
 		SetElicitationHandler(gateway.ElicitationInteractionHandler)
 	}); ok {
 		source.SetElicitationHandler(&gateway.ElicitationService{Store: r.Store, Policy: r.Policy, Clients: r.Clients, DisplayName: r.DisplayName})
 	}
 	go func() {
-		sourceDone <- r.Source.Run(sourceCtx, gateway.Intake{Store: r.Store, Route: r.Route, StatusMode: r.StatusMode, Backend: r.Backend}, func() { once.Do(func() { close(ready) }) })
+		sourceDone <- r.Source.Run(sourceCtx, gateway.Intake{Store: r.Store, Route: r.Route, StatusMode: r.StatusMode, Backend: r.Backend, Slack: slack}, func() { once.Do(func() { close(ready) }) })
 	}()
 	var backendAuth atomic.Bool
 	var slackUnavailable atomic.Bool
@@ -346,20 +356,20 @@ func (r *Runtime) runPrepared(ctx context.Context, scheduler *workScheduler) err
 	case <-ready:
 		files, _ := r.Source.(gateway.FileDownloader)
 		elicitationUI, _ := r.Source.(gateway.ElicitationUI)
-		w := gateway.Worker{Store: r.Store, Policy: r.Policy, Clients: r.Clients, Backend: r.Backend, UserAuthentication: r.UserAuthentication, Files: files, AgentID: r.AgentID, Execute: execute,
+		w := gateway.Worker{Store: r.Store, Policy: r.Policy, Clients: r.Clients, Backend: r.Backend, Slack: slack, UserAuthentication: r.UserAuthentication, Files: files, AgentID: r.AgentID, Execute: execute,
 			ElicitationUI: elicitationUI,
 			ResponseMode:  r.ResponseMode, DisplayName: r.DisplayName, Log: log,
 			OnThreadClosed: func(jobID int64, requestID, reason string) {
 				log.Warn("thread_closed", "job_id", jobID, "gateway_request_id", requestID, "reason", reason)
 			}}
-		delivery := gateway.DeliveryWorker{Store: r.Store, Sender: r.Sender, Policy: deliveryPolicy, DisplayName: r.DisplayName, MaxMarkdownSplitDepth: r.MaxMarkdownSplitDepth, Log: log, OnDelivered: func(d gateway.SlackOutgoingMessage) {
+		delivery := gateway.DeliveryWorker{Store: r.Store, Sender: r.Sender, Slack: slack, Policy: deliveryPolicy, DisplayName: r.DisplayName, MaxMarkdownSplitDepth: r.MaxMarkdownSplitDepth, Log: log, OnDelivered: func(d gateway.SlackOutgoingMessage) {
 			r.delivered.Add(1)
 			log.Info("reply_delivered", "delivery_id", d.ID, "job_id", d.JobID, "kind", d.Kind, "workspace_id", d.WorkspaceID, "channel_id", d.ChannelID, "slack_thread_root_message_id", d.RootTS, "slack_message_id", d.SlackTS)
 		}}
 		if provider, ok := r.Clients.(gateway.ConversationURLProvider); ok {
 			delivery.ConversationURL = provider.ConversationURL
 		}
-		statuses := &gateway.StatusWorker{Store: r.Store, Sender: statusSender, Policy: deliveryPolicy, Backend: r.Backend, RefreshInterval: r.StatusRefreshInterval, DisplayName: r.DisplayName, Log: log,
+		statuses := &gateway.StatusWorker{Store: r.Store, Sender: statusSender, Policy: deliveryPolicy, Backend: r.Backend, Slack: slack, RefreshInterval: r.StatusRefreshInterval, DisplayName: r.DisplayName, Log: log,
 			OnStatus: func(s gateway.GatewayJobProgress, result gateway.StatusResult, now time.Time) {
 				attrs := gateway.StatusLogAttrs(s, result, now)
 				if result.Reason != "" {
@@ -369,7 +379,7 @@ func (r *Runtime) runPrepared(ctx context.Context, scheduler *workScheduler) err
 				}
 			}}
 		outbound = &gateway.OutboundWorker{SlackOutgoingMessage: &delivery, Status: statuses, Interval: time.Second}
-		scheduler.register(&scheduledRuntime{id: integrationID, ctx: workCtx, canStart: canStart,
+		scheduler.register(&scheduledRuntime{id: integrationID, ctx: workCtx, slack: slack, canStart: canStart,
 			query: w.Step, account: w.StepControl, outbound: outbound.Step, nextSend: outbound.NextReadyAt,
 			threadStore: func(key gateway.PhysicalThreadKey) gateway.Store { return gateway.ForThread(r.Store, key) },
 			queryThread: func(ctx context.Context, key gateway.PhysicalThreadKey) (bool, error) {
@@ -386,6 +396,17 @@ func (r *Runtime) runPrepared(ctx context.Context, scheduler *workScheduler) err
 				return outbound.Prepare(ctx, local)
 			},
 			report: report, fatal: recordFatal, workers: &workers})
+		if admission != nil {
+			workers.Add(2)
+			go func() {
+				defer workers.Done()
+				report(sourceCtx, r.Slack.RunRecovery(sourceCtx, log))
+			}()
+			go func() {
+				defer workers.Done()
+				report(sourceCtx, admission.watch(sourceCtx, r.Store, func() { scheduler.slackChanged(integrationID) }, log))
+			}()
+		}
 		if backend, ok := r.Backend.(interface{ StateChanges() <-chan struct{} }); ok {
 			// The manager coalesces changes for its lifetime. A backend may close
 			// its notification channel when that lifetime ends.

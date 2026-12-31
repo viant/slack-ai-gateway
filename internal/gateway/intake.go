@@ -12,6 +12,13 @@ type Intake struct {
 	StatusMode StatusMode
 	Route      Route
 	Backend    BackendLifecycle
+	Slack      SlackAvailability
+}
+
+// A complete outage and recovery can occur while work waits for its thread
+// owner or performs I/O. Never admit an earlier prompt on the new connection.
+func slackInterrupted(slack SlackAvailability, epoch uint64) bool {
+	return slack != nil && (slack.Blocked() || slack.Epoch() != epoch)
 }
 
 // Route is a local allowlist, independent of conversation authorization. A
@@ -64,17 +71,33 @@ func (i Intake) Accept(ctx context.Context, m Message) (AcceptResult, error) {
 	}
 	m.JobKind = ClassifyJob(m)
 	m.StatusMode = i.StatusMode
-	store := ForThread(i.Store, m.PhysicalThread())
-	var inserted bool
 	// Keep the arrival disposition even if readiness changes while queued.
-	if !m.JobKind.IsAccount() && i.Backend != nil && i.Backend.State() != BackendReady {
-		m.BackendReason = BackendReason(i.Backend.State())
-		if m.BackendReason == "" {
-			m.BackendReason = "backend_unavailable"
+	var epoch uint64
+	if i.Slack != nil {
+		epoch = i.Slack.Epoch()
+		if i.Slack.Blocked() {
+			m.BackendReason = SlackUnavailableReason
 		}
 	}
+	if !m.JobKind.IsAccount() && m.BackendReason == "" && i.Backend != nil {
+		m.BackendReason = BackendReason(i.Backend.State())
+	}
+	store := ForThread(i.Store, m.PhysicalThread())
+	var inserted bool
 	err := InThread(ctx, store, func(local Store) error {
-		enqueue := func() error { var err error; inserted, err = local.Enqueue(ctx, m); return err }
+		enqueue := func() error {
+			if slackInterrupted(i.Slack, epoch) {
+				m.BackendReason = SlackUnavailableReason
+			}
+			var err error
+			inserted, err = local.Enqueue(ctx, m)
+			// A concurrent sweep may have scanned this key before the insert
+			// committed. Finish the new prompt before releasing its owner.
+			if err == nil && inserted && !m.JobKind.IsAccount() && m.BackendReason == "" && slackInterrupted(i.Slack, epoch) {
+				return local.FailUnstarted(ctx, SlackUnavailableReason)
+			}
+			return err
+		}
 		if m.JobKind.IsAccount() || i.Backend == nil || m.BackendReason != "" {
 			return enqueue()
 		}

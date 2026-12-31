@@ -13,7 +13,7 @@ import (
 const schedulingSlots = 4
 const reconciliationInterval = 5 * time.Second
 
-type workVersion struct{ root, integration, backend, reconciliation uint64 }
+type workVersion struct{ root, integration, backend, reconciliation, slack uint64 }
 type scheduledLane struct {
 	hint          gateway.WorkHint
 	parked        bool
@@ -25,6 +25,7 @@ type scheduledLane struct {
 type scheduledRuntime struct {
 	id                                   int64
 	ctx                                  context.Context
+	slack                                gateway.SlackAvailability
 	canStart                             func() bool
 	query, outbound, account             func(context.Context) (bool, error)
 	threadStore                          func(gateway.PhysicalThreadKey) gateway.Store
@@ -42,11 +43,20 @@ type scheduledRuntime struct {
 	parent                               *scheduledRuntime
 	key                                  gateway.PhysicalThreadKey
 	seen                                 uint64
+	finalAt                              time.Time
+	consumedFinalAt                      time.Time
+	formOnly                             bool
 }
+
+func (r *scheduledRuntime) slackBlocked() bool {
+	return r.slack != nil && r.slack.Blocked()
+}
+
 type schedulingCommand struct {
 	registration *scheduledRuntime
 	id           int64
 	remove, wake bool
+	slackChanged bool
 	ack          chan struct{}
 	terminal     *terminalRequest
 }
@@ -63,6 +73,7 @@ type scheduledTask struct {
 	registration *scheduledRuntime
 	query        bool
 	account      bool
+	allowBlocked bool
 	version      workVersion
 	flight       *outboundFlight
 }
@@ -163,6 +174,15 @@ func (s *workScheduler) wake(id int64) {
 	}
 }
 
+// slackChanged invalidates discovery even when the backend generation did
+// not change. It is also used on recovery to resume form and outbound work.
+func (s *workScheduler) slackChanged(id int64) {
+	select {
+	case s.commands <- schedulingCommand{id: id, slackChanged: true}:
+	case <-s.ctx.Done():
+	}
+}
+
 // terminal publishes shutdown-only progress through the same physical-bot
 // permit and HTTP executors as healthy integrations. An admitted request joins
 // its receipt even when its caller deadline expires.
@@ -204,7 +224,7 @@ func (s *workScheduler) worker(jobs <-chan scheduledTask) {
 			continue
 		}
 		worked := false
-		if r.enabled.Load() && (r.parent == nil || r.parent.enabled.Load()) && r.canStart() {
+		if r.enabled.Load() && (r.parent == nil || r.parent.enabled.Load()) && r.canStart() && (task.allowBlocked || !r.slackBlocked()) {
 			var err error
 			if task.account && r.accountThread != nil {
 				worked, err = r.accountThread(r.ctx, r.key)
@@ -264,7 +284,11 @@ func (s *workScheduler) run() {
 		if r.parent != nil {
 			backend = r.parent.backend
 		}
-		return workVersion{s.planner.WorkRevision(0), revision, backend, reconciliation}
+		var epoch uint64
+		if r.slack != nil {
+			epoch = r.slack.Epoch()
+		}
+		return workVersion{s.planner.WorkRevision(0), revision, backend, reconciliation, epoch}
 	}
 	wake := func(r *scheduledRuntime) {
 		v := version(r)
@@ -323,7 +347,7 @@ func (s *workScheduler) run() {
 		}
 		r := parent
 		if c.Thread.Valid() {
-			r = &scheduledRuntime{id: parent.id, ctx: parent.ctx, canStart: parent.canStart, query: parent.query, outbound: parent.outbound, account: parent.account,
+			r = &scheduledRuntime{id: parent.id, ctx: parent.ctx, slack: parent.slack, canStart: parent.canStart, query: parent.query, outbound: parent.outbound, account: parent.account,
 				threadStore: parent.threadStore, queryThread: parent.queryThread, prepareOutbound: parent.prepareOutbound, nextSend: parent.nextSend,
 				accountThread: parent.accountThread,
 				report:        parent.report, fatal: parent.fatal, workers: parent.workers, parent: parent, key: c.Thread}
@@ -342,6 +366,16 @@ func (s *workScheduler) run() {
 			return
 		}
 		r.seen = round
+		if !direct || !c.FinalAt.IsZero() {
+			r.finalAt = c.FinalAt
+		}
+		// A coalesced account command takes precedence over a form in the
+		// same thread, even if a discovery started before the command.
+		if c.Account.ProbeNow {
+			r.formOnly = c.FormOnly && (!r.accountLane.wakePending || r.formOnly)
+		} else if !r.accountLane.wakePending && (!direct || !c.Account.NextAt.IsZero()) {
+			r.formOnly = c.FormOnly
+		}
 		for _, pair := range []struct {
 			lane *scheduledLane
 			hint gateway.WorkHint
@@ -472,6 +506,9 @@ func (s *workScheduler) run() {
 		prepareCtx, cancel := context.WithTimeout(r.ctx, 3*time.Second)
 		r.workers.Add(1)
 		accepted := async.TryInThread(prepareCtx, func(local gateway.Store) error {
+			if r.slackBlocked() {
+				return nil
+			}
 			var err error
 			f.prepared, err = r.prepareOutbound(prepareCtx, r.key, local)
 			if err == nil && f.prepared != nil {
@@ -507,7 +544,7 @@ func (s *workScheduler) run() {
 		now := time.Now()
 		for i := 0; i < len(terminals); {
 			request := terminals[i]
-			if err := request.runtime.ctx.Err(); err != nil {
+			if err := request.runtime.ctx.Err(); err != nil || request.runtime.slackBlocked() {
 				request.reply <- terminalResult{err: err}
 				terminals = append(terminals[:i], terminals[i+1:]...)
 				continue
@@ -578,6 +615,13 @@ func (s *workScheduler) run() {
 						}
 						lane, limit = &r.accountLane, 1
 					}
+					// A final backend check remains deadline-bound even during
+					// a Slack outage. Its claim rechecks eligibility in storage.
+					final := query && !r.finalAt.IsZero() && !r.finalAt.After(now) && !r.finalAt.Equal(r.consumedFinalAt)
+					allowBlocked := final || account && !r.formOnly
+					if !allowBlocked && r.slackBlocked() {
+						continue
+					}
 					v := version(r)
 					due := lane.wakePending || !lane.hint.NextAt.IsZero() && !lane.hint.NextAt.After(now) && !lane.hint.NextAt.Equal(lane.consumedTimer)
 					immediate := lane.hint.ProbeNow && (!lane.parked || lane.parkedVersion != v)
@@ -599,7 +643,12 @@ func (s *workScheduler) run() {
 					} else {
 						*active++
 						r.workers.Add(1)
-						jobs <- scheduledTask{registration: r, query: query, account: account, version: v}
+						jobs <- scheduledTask{registration: r, query: query, account: account, allowBlocked: allowBlocked, version: v}
+						if final {
+							// Discovery can still return the old deadline while
+							// this claim is in flight. Consume that hint only once.
+							r.consumedFinalAt = r.finalAt
+						}
 					}
 					lane.wakePending = false
 					if due && !lane.hint.NextAt.IsZero() && !lane.hint.NextAt.After(now) {
@@ -644,8 +693,22 @@ func (s *workScheduler) run() {
 			if !r.enabled.Load() || r.parent != nil && !r.parent.enabled.Load() || !r.canStart() {
 				continue
 			}
+			blocked := r.slackBlocked()
+			if blocked {
+				// WorkPage returns one global future deadline. When it belongs
+				// to a blocked integration, rediscover at that instant so it
+				// cannot hide the next eligible integration's deadline.
+				for _, at := range []time.Time{r.queryLane.hint.NextAt, r.outboundLane.hint.NextAt, r.finalAt} {
+					if at.After(now) && at.Before(deadline) {
+						deadline = at
+					}
+				}
+			}
 			for _, operation := range []struct{ query, account bool }{{true, false}, {false, false}, {false, true}} {
 				query, account := operation.query, operation.account
+				if blocked && (!account || r.formOnly) {
+					continue
+				}
 				lane, limit, active := &r.outboundLane, 1, outboundActive
 				if query {
 					lane, limit, active = &r.queryLane, schedulingSlots, queryActive
@@ -756,6 +819,21 @@ func (s *workScheduler) run() {
 					}
 					dirty = true
 				}
+			case command.slackChanged:
+				if r := registrations[command.id]; r != nil {
+					dirty, restartDiscovery = true, true
+					if !r.slackBlocked() {
+						for _, entry := range order {
+							if entry.id == r.id {
+								for _, lane := range []*scheduledLane{&entry.queryLane, &entry.outboundLane, &entry.accountLane} {
+									if lane.parked || lane.active > 0 || lane.hint.ProbeNow {
+										lane.wakePending = true
+									}
+								}
+							}
+						}
+					}
+				}
 			}
 			if command.ack != nil {
 				close(command.ack)
@@ -851,6 +929,10 @@ func (s *workScheduler) run() {
 			lane, active := &r.outboundLane, &outboundActive
 			if result.task.query {
 				lane, active = &r.queryLane, &queryActive
+				if result.task.allowBlocked && !result.worked {
+					// Allow the next authoritative refresh to retry an empty claim.
+					r.consumedFinalAt = time.Time{}
+				}
 			}
 			if result.task.account {
 				lane, active = &r.accountLane, &accountActive

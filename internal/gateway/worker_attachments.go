@@ -84,10 +84,16 @@ func (w Worker) prepareAttachments(ctx context.Context, j *GatewayJob, b *Conver
 			refs = append(refs, ref)
 			continue
 		}
+		if w.slackInterrupted() {
+			return nil, true, w.slackUnavailable(ctx, j, nil)
+		}
 		content, err := w.Files.DownloadFile(ctx, a.SlackFile)
 		if err != nil {
 			if ctx.Err() != nil {
 				return nil, false, ctx.Err()
+			}
+			if w.slackInterrupted() || IsTransientSlack(err) {
+				return nil, true, errors.Join(w.slackUnavailable(ctx, j, err), slackAttachmentAuth(err))
 			}
 			reason := "attachment_download_failed"
 			var failure *AttachmentError

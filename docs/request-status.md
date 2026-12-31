@@ -280,7 +280,7 @@ retain their single attempt. See [access policy](access-policy.md).
 | Native setter permanently rejected | `failed`; final delivery continues |
 | Deleted/uneditable message or permanent rejection | `failed`; no replacement message |
 | Valid `429` | Persist retry/cooldown across restart |
-| Temporary Slack metadata failure | Keep receiving events and retry ordinary status checks after 30 seconds or a longer `Retry-After` |
+| Shared Slack metadata outage | Pause new status claims. [Per-method checks](operations.md#slack-connection-and-access-checks) resume after 30 seconds and back off to about 5 minutes, respecting longer `Retry-After` values. |
 | Rejected Slack credentials or permanent metadata failure | Stop the affected integration safely |
 | Temporary Agently/IdP failure | Keep Slack connected, recover authentication and observe started requests without replay |
 | Shared `oob_session` authentication/readiness refusal | Keep Slack connected; retry after 60–75 seconds or longer `Retry-After`, without replay |
